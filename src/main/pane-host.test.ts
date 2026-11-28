@@ -148,6 +148,7 @@ describe("a pane's console", () => {
       | 'consoleFailed'
       | 'contextDestroyed'
       | 'detached'
+      | 'exceptionRevoked'
       | 'loadFailed'
       | 'pageReplaced',
       ReturnType<typeof vi.fn>
@@ -169,6 +170,7 @@ describe("a pane's console", () => {
       consoleFailed: vi.fn(),
       contextDestroyed: vi.fn(),
       detached: vi.fn(),
+      exceptionRevoked: vi.fn(),
       loadFailed: vi.fn(),
       pageReplaced: vi.fn()
     }
@@ -219,6 +221,8 @@ describe("a pane's console", () => {
       'http://localhost:3000/',
       expect.any(Function),
       // A string is no object: there is nothing to hold beside the entry.
+      null,
+      // Nor is it an exception, so nothing can revoke it.
       null
     )
     // A bundle is fetched through the pane's own session.
@@ -230,6 +234,32 @@ describe("a pane's console", () => {
     expect(guest.session.fetch).toHaveBeenCalledWith('http://localhost:3000/assets/app.js', {
       signal
     })
+  })
+
+  it('names a rejection by its id, so the page handling it later can give its error back', async () => {
+    const { guest, attachment } = attachedGuest()
+    const { pane, panes } = hostFor(guest)
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
+
+    attachment.emit('message', {}, 'Runtime.exceptionThrown', {
+      timestamp: 0,
+      exceptionDetails: {
+        exceptionId: 4,
+        text: 'Uncaught (in promise)',
+        lineNumber: 0,
+        columnNumber: 0,
+        executionContextId: 1
+      }
+    })
+    attachment.emit('message', {}, 'Runtime.exceptionRevoked', {
+      reason: 'Handler added to rejected promise',
+      exceptionId: 4
+    })
+
+    expect(panes.console).toHaveBeenCalledTimes(1)
+    expect(panes.console.mock.calls[0][1]).toMatchObject({ rejection: true })
+    expect(panes.console.mock.calls[0][5]).toBe(4)
+    expect(panes.exceptionRevoked).toHaveBeenCalledWith(pane, 4)
   })
 
   it('hands over the handles behind what it heard, asked about over the same attachment', async () => {

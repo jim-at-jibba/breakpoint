@@ -40,6 +40,14 @@ export const PAGE_REPLACED = 'Runtime.executionContextsCleared'
 /** What the attachment hears when one execution context goes, a frame's say. */
 export const CONTEXT_DESTROYED = 'Runtime.executionContextDestroyed'
 
+/**
+ * What the attachment hears when the page handles a rejection V8 had already reported as
+ * unhandled, naming it by the `exceptionId` it was thrown with. V8 decides a rejection is
+ * unhandled at the end of a microtask checkpoint, so a handler added a task later is the
+ * usual cause. Not an entry: the rejection happened, and the log keeps it ([ADR-0006]).
+ */
+export const EXCEPTION_REVOKED = 'Runtime.exceptionRevoked'
+
 /** Frames kept of a stack: enough to find the call site, bounded whatever the page does. */
 export const MAX_STACK_FRAMES = 32
 
@@ -214,6 +222,27 @@ export function handlesIn(method: string, params: unknown): HeardHandles | null 
   )
   if (handles.every((handle) => handle === null)) return null
   return { context: typeof context === 'number' ? context : null, handles }
+}
+
+/**
+ * The id V8 gave an exception it reported, which a later `EXCEPTION_REVOKED` names, or
+ * `null` for anything else. Kept beside the log, never in it ([ADR-0021]): it means
+ * something only to the page that threw.
+ */
+export function exceptionIdIn(method: string, params: unknown): number | null {
+  if (!isRecord(params)) return null
+  switch (method) {
+    case 'Runtime.exceptionThrown':
+      return isRecord(params.exceptionDetails) ? idOf(params.exceptionDetails.exceptionId) : null
+    case EXCEPTION_REVOKED:
+      return idOf(params.exceptionId)
+    default:
+      return null
+  }
+}
+
+function idOf(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) ? value : null
 }
 
 /**

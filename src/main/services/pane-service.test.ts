@@ -1057,6 +1057,62 @@ describe("hearing a pane's console", () => {
     expect(panes.statuses()[mobile.id].errors).toBe(1)
   })
 
+  const rejected: ConsoleEntryBody = {
+    type: 'console.exception',
+    rejection: true,
+    text: 'Uncaught (in promise) Error: later',
+    error: 'Error: later',
+    location: null,
+    stack: []
+  }
+
+  it('gives an unhandled rejection back when the page handles it, and keeps its entry', async () => {
+    const [mobile, tablet] = await openShop()
+    const { cursor } = projects.snapshot()
+    await panes.console(mobile.id, message, PAGE, offline)
+    await panes.console(mobile.id, rejected, PAGE, offline, null, 1)
+    await panes.console(tablet.id, rejected, PAGE, offline, null, 1)
+    expect(panes.statuses()[mobile.id].errors).toBe(2)
+
+    panes.exceptionRevoked(mobile.id, 1)
+
+    expect(panes.statuses()[mobile.id].errors).toBe(1)
+    // A revocation is the page's that threw it: an id in another pane is another rejection.
+    expect(panes.statuses()[tablet.id].errors).toBe(1)
+    // The log is history, and the rejection happened.
+    expect(log.read({ since: cursor }).entries).toEqual([
+      expect.objectContaining({ pane: mobile.id, type: 'console.message' }),
+      expect.objectContaining({ pane: mobile.id, ...rejected }),
+      expect.objectContaining({ pane: tablet.id, ...rejected })
+    ])
+  })
+
+  it('gives back only a rejection the count still holds, and only once', async () => {
+    const [mobile] = await openShop()
+    await panes.console(mobile.id, rejected, PAGE, offline, null, 1)
+    // An uncaught exception cannot be handled later, whatever its id.
+    await panes.console(mobile.id, thrownFrom(`${ORIGIN}/src/App.tsx`), PAGE, offline, null, 2)
+
+    panes.exceptionRevoked(mobile.id, 1)
+    panes.exceptionRevoked(mobile.id, 1)
+    panes.exceptionRevoked(mobile.id, 2)
+    panes.exceptionRevoked(mobile.id, 3)
+
+    expect(panes.statuses()[mobile.id].errors).toBe(1)
+  })
+
+  it('gives nothing back for a rejection of a page that has been replaced', async () => {
+    const [mobile] = await openShop()
+    await panes.console(mobile.id, rejected, PAGE, offline, null, 1)
+    panes.pageReplaced(mobile.id)
+    // The next page's first rejection can have the same id as the last page's.
+    await panes.console(mobile.id, message, PAGE, offline)
+
+    panes.exceptionRevoked(mobile.id, 1)
+
+    expect(panes.statuses()[mobile.id].errors).toBe(1)
+  })
+
   it('says nothing for a pane the open project no longer has', async () => {
     await openShop()
     const { cursor } = projects.snapshot()

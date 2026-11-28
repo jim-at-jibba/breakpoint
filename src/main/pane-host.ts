@@ -3,6 +3,8 @@ import {
   CONSOLE_ENABLE_COMMANDS,
   ConsoleCapture,
   CONTEXT_DESTROYED,
+  EXCEPTION_REVOKED,
+  exceptionIdIn,
   EVALUATE_COMMAND,
   EVALUATION_GROUP,
   evaluateParams,
@@ -360,11 +362,16 @@ export class PaneHost {
           this.panes.contextDestroyed(pane, executionContextId)
         }
       }
+      if (method === EXCEPTION_REVOKED && this.isCurrent(pane, guest)) {
+        const exceptionId = exceptionIdIn(method, params)
+        if (exceptionId !== null) this.panes.exceptionRevoked(pane, exceptionId)
+      }
       const body = capture.hear(method, params)
       if (body && this.isCurrent(pane, guest)) {
         const heard = handlesIn(method, params)
         const objects: LiveHandles | null = heard && { ...heard, properties }
-        void this.panes.console(pane, body, guest.getURL(), fetchText, objects)
+        const exceptionId = exceptionIdIn(method, params)
+        void this.panes.console(pane, body, guest.getURL(), fetchText, objects, exceptionId)
       }
     }
     guest.debugger.on('message', onMessage)
