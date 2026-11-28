@@ -1,6 +1,6 @@
 import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
-import type { EventLog } from '../../shared/event-log'
+import type { Entry, EventLog } from '../../shared/event-log'
 import type { SourceOpened } from '../../shared/routes'
 
 /**
@@ -19,11 +19,20 @@ import type { SourceOpened } from '../../shared/routes'
 export type SourceOpener = (file: string, line: number, column: number) => void
 
 export class SourceService {
+  private readonly repos = new WeakMap<Entry, string>()
+
   constructor(
     private readonly log: EventLog,
     private readonly repoPath: () => string | null,
     private readonly opener: SourceOpener
-  ) {}
+  ) {
+    log.subscribe(({ entry }) => {
+      if (entry.type !== 'console.message' && entry.type !== 'console.exception') return
+      if (entry.location?.resolution !== 'resolved') return
+      const repo = repoPath()
+      if (repo !== null) this.repos.set(entry, repo)
+    })
+  }
 
   /**
    * Opens the file an entry's location names, at its line. `opened` is false, rather than
@@ -38,7 +47,12 @@ export class SourceService {
         ? entry.location
         : null
     const repo = this.repoPath()
-    if (!location || location.resolution !== 'resolved' || repo === null) {
+    if (
+      !entry ||
+      location?.resolution !== 'resolved' ||
+      repo === null ||
+      this.repos.get(entry) !== repo
+    ) {
       return { opened: false, path: null }
     }
     const file = resolve(repo, location.path)
@@ -47,6 +61,7 @@ export class SourceService {
       const [root, target] = await Promise.all([realpath(repo), realpath(file)])
       if (!inRepo(root, target)) return { opened: false, path: null }
       if (!(await stat(target)).isFile()) return { opened: false, path: location.path }
+      if (this.repoPath() !== repo) return { opened: false, path: null }
       this.opener(target, location.line, location.column)
     } catch (error) {
       if (

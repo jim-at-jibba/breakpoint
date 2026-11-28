@@ -30,13 +30,7 @@ let log: EventLog
 let opened: [string, number, number][]
 let repoPath: string | null
 
-function sources(): SourceService {
-  return new SourceService(
-    log,
-    () => repoPath,
-    (file, line, column) => opened.push([file, line, column])
-  )
-}
+let sourceService: SourceService
 
 beforeEach(async () => {
   repo = await realpath(await mkdtemp(join(tmpdir(), 'breakpoint-sources-')))
@@ -45,6 +39,13 @@ beforeEach(async () => {
   log = new EventLog()
   opened = []
   repoPath = repo
+  sourceService = new SourceService(
+    log,
+    () => repoPath,
+    (file, line, column) => {
+      opened.push([file, line, column])
+    }
+  )
 })
 
 afterEach(async () => {
@@ -55,7 +56,7 @@ describe('opening an entry’s location', () => {
   it('opens the file it resolved to, in the repo, at its line and column', async () => {
     const { cursor } = log.append('mobile', message(resolved('src/App.tsx', 12, 5)))
 
-    expect(await sources().open(cursor)).toEqual({ opened: true, path: 'src/App.tsx' })
+    expect(await sourceService.open(cursor)).toEqual({ opened: true, path: 'src/App.tsx' })
     expect(opened).toEqual([[join(repo, 'src', 'App.tsx'), 12, 5]])
   })
 
@@ -70,7 +71,7 @@ describe('opening an entry’s location', () => {
       stack: []
     })
 
-    expect(await sources().open(cursor)).toEqual({ opened: true, path: 'src/App.tsx' })
+    expect(await sourceService.open(cursor)).toEqual({ opened: true, path: 'src/App.tsx' })
     expect(opened).toEqual([[join(repo, 'src', 'App.tsx'), 3, 1]])
   })
 
@@ -90,7 +91,7 @@ describe('opening an entry’s location', () => {
     ],
     ['a cursor the log does not hold', () => 999]
   ])('answers not opened for %s, and opens nothing', async (_, append) => {
-    expect(await sources().open(append())).toEqual({ opened: false, path: null })
+    expect(await sourceService.open(append())).toEqual({ opened: false, path: null })
     expect(opened).toEqual([])
   })
 
@@ -98,14 +99,14 @@ describe('opening an entry’s location', () => {
     const { cursor } = log.append('mobile', message(resolved('src/App.tsx')))
     repoPath = null
 
-    expect(await sources().open(cursor)).toEqual({ opened: false, path: null })
+    expect(await sourceService.open(cursor)).toEqual({ opened: false, path: null })
     expect(opened).toEqual([])
   })
 
   it('answers not opened, naming the file, once the file is no longer there', async () => {
     const { cursor } = log.append('mobile', message(resolved('src/Gone.tsx')))
 
-    expect(await sources().open(cursor)).toEqual({ opened: false, path: 'src/Gone.tsx' })
+    expect(await sourceService.open(cursor)).toEqual({ opened: false, path: 'src/Gone.tsx' })
     expect(opened).toEqual([])
   })
 
@@ -113,8 +114,8 @@ describe('opening an entry’s location', () => {
     const escaping = log.append('mobile', message(resolved('../outside.txt'))).cursor
     const absolute = log.append('mobile', message(resolved('/etc/hosts'))).cursor
 
-    expect(await sources().open(escaping)).toEqual({ opened: false, path: null })
-    expect(await sources().open(absolute)).toEqual({ opened: false, path: null })
+    expect(await sourceService.open(escaping)).toEqual({ opened: false, path: null })
+    expect(await sourceService.open(absolute)).toEqual({ opened: false, path: null })
     expect(opened).toEqual([])
   })
 
@@ -123,7 +124,17 @@ describe('opening an entry’s location', () => {
     await writeFile(join(repo, 'outside.txt'), '')
     await symlink(join(repo, 'outside.txt'), join(repoPath, 'linked.txt'))
     const { cursor } = log.append('mobile', message(resolved('linked.txt')))
-    expect(await sources().open(cursor)).toEqual({ opened: false, path: null })
+    expect(await sourceService.open(cursor)).toEqual({ opened: false, path: null })
+    expect(opened).toEqual([])
+  })
+
+  it('does not reinterpret a retained location under another project', async () => {
+    const { cursor } = log.append('mobile', message(resolved('src/App.tsx')))
+    const other = join(repo, 'other')
+    await mkdir(join(other, 'src'), { recursive: true })
+    await writeFile(join(other, 'src', 'App.tsx'), '')
+    repoPath = other
+    expect(await sourceService.open(cursor)).toEqual({ opened: false, path: null })
     expect(opened).toEqual([])
   })
 })
