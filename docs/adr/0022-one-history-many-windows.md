@@ -20,5 +20,11 @@ The floor is a route and appears in the snapshot so a window can restore it — 
 is the precedent — but that is a window restoring its own view, never a surface publishing a
 filter to other surfaces.
 
-`PaneStatus.errors` follows the same rule and resets on its pane's navigation only. A count
-that any view action can zero is a count no surface can trust.
+`PaneStatus.errors` counts errors for the current page in one pane. It resets when that
+page is replaced or the pane loses its current guest. No view action resets it.
+
+Replacing a pane's guest replaces its page (#64). A new `<webview>` loads its page
+afresh, so the old guest's errors belong to a page no longer on
+screen. A pane whose current guest has gone has no page to count for. Neither is a view
+action: layout and Focus key panes by id and never
+remount them, and the app menu leaves out the reload that would.
