@@ -118,7 +118,8 @@ export interface PaneStatus {
    * What has gone wrong with the page in this pane, which is what the pane header counts:
    * a load that failed, and everything the console heard that `isConsoleError` counts. It
    * starts again when the page is replaced and on nothing else ([ADR-0022]), so no view of
-   * it, in any window, can make a pane look clean.
+   * it, in any window, can make a pane look clean. A new guest, or none, is a replaced
+   * page: the old guest's errors were heard of a page no longer on screen.
    */
   errors: number
 }
@@ -211,7 +212,8 @@ export function foldPaneStatus(status: PaneStatus, observation: PaneObservation)
   switch (observation.type) {
     case 'guestCreated':
     case 'guestDestroyed':
-      // Everything observed was observed of the old guest.
+      // Everything observed was observed of the old guest, errors included: a new guest
+      // loads its page afresh, so it is a replaced page as well ([ADR-0022], #64).
       return initialPaneStatus()
     case 'attached':
       return { ...status, attachment: 'attached', degraded: without(status, 'attachment') }

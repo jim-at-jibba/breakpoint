@@ -113,10 +113,16 @@ describe('a pane status', () => {
     }
   })
 
-  it('forgets the errors of a guest that has been replaced', () => {
-    const failed = foldPaneStatus(initialPaneStatus(), { type: 'loadFailed' })
-    expect(foldPaneStatus(failed, { type: 'guestCreated' }).errors).toBe(0)
-  })
+  // A new guest loads its page afresh, so replacing the guest replaces the page (#64).
+  it.each(['guestCreated', 'guestDestroyed'] as const)(
+    'starts the count again on %s, since the old guest was a page no longer on screen',
+    (type) => {
+      const failed = foldPaneStatus(initialPaneStatus(), { type: 'loadFailed' })
+      const erred = foldPaneStatus(failed, { type: 'errorHeard' })
+      expect(erred.errors).toBe(2)
+      expect(foldPaneStatus(erred, { type }).errors).toBe(0)
+    }
+  )
 
   it('follows its page from loading to loaded and back again', () => {
     const loaded = foldPaneStatus(foldPaneStatus(initialPaneStatus(), { type: 'loading' }), {

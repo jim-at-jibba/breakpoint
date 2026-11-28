@@ -706,6 +706,25 @@ describe('counting a pane’s errors', () => {
     panes.guestCreated(mobile.id, 'http://x/')
     expect(panes.statuses()[mobile.id].errors).toBe(0)
   })
+
+  it('starts the count again when its guest goes, since no page is left to count for', async () => {
+    const [mobile] = await openShop()
+
+    panes.loadFailed({ pane: mobile.id, url: 'http://x/', code: -102, message: 'refused' })
+    panes.guestDestroyed({ pane: mobile.id, current: true })
+
+    expect(panes.statuses()[mobile.id].errors).toBe(0)
+  })
+
+  it('keeps the new guest’s count when the guest it replaced goes afterwards', async () => {
+    const [mobile] = await openShop()
+
+    panes.guestCreated(mobile.id, 'http://x/')
+    panes.loadFailed({ pane: mobile.id, url: 'http://x/', code: -102, message: 'refused' })
+    panes.guestDestroyed({ pane: mobile.id, current: false })
+
+    expect(panes.statuses()[mobile.id].errors).toBe(1)
+  })
 })
 
 describe("hearing a pane's console", () => {

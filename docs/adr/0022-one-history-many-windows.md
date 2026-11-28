@@ -22,3 +22,9 @@ filter to other surfaces.
 
 `PaneStatus.errors` follows the same rule and resets on its pane's navigation only. A count
 that any view action can zero is a count no surface can trust.
+
+Navigation here means the page in the pane being replaced, which a pane also is when its
+guest is (#64). A new `<webview>` loads its page afresh with an empty console, so the old
+guest's errors belong to a page no longer on screen, and a pane whose guest has gone has no
+page to count for. Neither is a view action: layout and Focus key panes by id and never
+remount them, and the app menu leaves out the reload that would.
