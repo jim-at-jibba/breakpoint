@@ -251,6 +251,40 @@ test('--wait does not resolve for a pane that loaded but is the wrong size', asy
   expect(readiness(JSON.parse(run.stdout) as StateSnapshot)).toEqual({ ready: true })
 })
 
+test('a frame loading inside a loaded page leaves the pane loaded, and --wait resolves (#63)', async () => {
+  launched = await launchApp(sandbox)
+  const app = launched.app
+  const page = await app.firstWindow()
+  const shop = makeRepo('shop', `${fixture.a}/`)
+  const [mobile] = shop.panes
+  await runCli(sandbox, ['.', '--wait'], shop.repoPath)
+  await expect.poll(async () => readiness(await state())).toEqual({ ready: true })
+
+  // An iframe injected after load: a lazy embed or a refreshing ad does the same.
+  const id = await page
+    .locator(`webview[data-pane="${mobile.id}"]`)
+    .evaluate((element) =>
+      (element as unknown as { getWebContentsId(): number }).getWebContentsId()
+    )
+  const script = `new Promise((resolve) => {
+    const frame = document.createElement('iframe')
+    frame.onload = () => resolve(true)
+    frame.src = '/delay?ms=300'
+    document.body.append(frame)
+  })`
+  await app.evaluate(
+    ({ webContents }, { id, script }) => webContents.fromId(id)!.executeJavaScript(script),
+    { id, script }
+  )
+
+  // Long enough for a load the pane wrongly counted as its own to have shown up.
+  await delay(1_000)
+  expect((await state()).panes[mobile.id].load).toBe('loaded')
+  const run = await runCli(sandbox, ['state', '--wait', '--json'])
+  expect(run.code).toBe(0)
+  expect(readiness(JSON.parse(run.stdout) as StateSnapshot)).toEqual({ ready: true })
+})
+
 test('handing a repo to a running app brings the window forward, and --background does not', async () => {
   launched = await launchApp(sandbox)
   const shop = makeRepo('shop', `${fixture.a}/`)

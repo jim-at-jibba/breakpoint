@@ -262,11 +262,14 @@ export class PaneHost {
     // A failed load is followed by `did-finish-load` for Chromium's own error page, which
     // is not the pane's page loading. Each load starts clean.
     let failed = false
-    guest.on('did-start-loading', () => {
+    guest.on('did-start-navigation', (event) => {
+      // The main document only. `did-start-loading` fires for every frame in the tree,
+      // and `did-finish-load` only for the main one, so a frame loading after the page
+      // left the pane loading for good (#63). A pane following a link inside itself is
+      // loading, though: what it finished before is not what it is on now, and this is
+      // what stops `--wait` resolving on a page the pane has already left.
+      if (!event.isMainFrame || event.isSameDocument) return
       failed = false
-      // Every load, not only a navigation: a pane following a link inside itself is
-      // loading too, and what it finished loading before is not what it is on now. This
-      // is what stops `--wait` resolving on a page the pane has already left.
       if (current()) this.panes.loading(pane)
     })
     guest.on('did-finish-load', () => {

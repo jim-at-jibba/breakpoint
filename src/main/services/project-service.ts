@@ -346,7 +346,7 @@ export class ProjectService {
     const navigated = this.log.append(null, { type: 'project.navigated', url })
     this.appState.navigated(navigated.cursor)
     // Reset readiness before announcing the navigation. Waiting callers can poll as soon
-    // as the route answers, before Electron has emitted did-start-loading for each guest.
+    // as the route answers, before Electron has emitted did-start-navigation for each guest.
     for (const pane of project.panes) this.panes.loading(pane.id)
     this.feed.publish({ type: 'project.url', url })
     // The pane set is what it was: navigating moves the pages, not the panes.
