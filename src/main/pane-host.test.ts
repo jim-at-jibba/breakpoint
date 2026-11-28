@@ -149,6 +149,8 @@ describe("a pane's console", () => {
       | 'contextDestroyed'
       | 'detached'
       | 'loadFailed'
+      | 'loading'
+      | 'loaded'
       | 'pageReplaced',
       ReturnType<typeof vi.fn>
     >
@@ -170,6 +172,8 @@ describe("a pane's console", () => {
       contextDestroyed: vi.fn(),
       detached: vi.fn(),
       loadFailed: vi.fn(),
+      loading: vi.fn(),
+      loaded: vi.fn(),
       pageReplaced: vi.fn()
     }
     const host = new PaneHost(panes as unknown as PaneService, feed)
@@ -382,6 +386,51 @@ describe("a pane's console", () => {
     first.attachment.emit('message', {}, 'Runtime.consoleAPICalled', call)
 
     expect(panes.console).not.toHaveBeenCalled()
+  })
+
+  it('is loading only while its main document is, never for a frame inside it (#63)', async () => {
+    const { guest } = attachedGuest()
+    const { pane, panes } = hostFor(guest)
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
+    const start = (details: { isMainFrame: boolean; isSameDocument: boolean }): void => {
+      guest.emit('did-start-navigation', { url: 'http://localhost:3000/', ...details })
+    }
+
+    start({ isMainFrame: true, isSameDocument: false })
+    expect(panes.loading).toHaveBeenCalledExactlyOnceWith(pane)
+    guest.emit('did-finish-load')
+    expect(panes.loaded).toHaveBeenCalledExactlyOnceWith(pane, 'http://localhost:3000/')
+
+    // An iframe, a lazy embed, an ad refreshing: none of them is the pane's page loading.
+    guest.emit('did-start-loading')
+    start({ isMainFrame: false, isSameDocument: false })
+    // Nor is a history push, which never reaches did-finish-load to end it.
+    start({ isMainFrame: true, isSameDocument: true })
+    expect(panes.loading).toHaveBeenCalledOnce()
+  })
+
+  it('reports the next load after a failed one, once its main document starts', async () => {
+    const { guest } = attachedGuest()
+    const { pane, panes } = hostFor(guest)
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
+
+    guest.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'http://localhost:3000/', true)
+    // A frame starting cannot clear the failure: Chromium's error page is still showing.
+    guest.emit('did-start-navigation', {
+      url: 'http://localhost:3000/frame',
+      isMainFrame: false,
+      isSameDocument: false
+    })
+    guest.emit('did-finish-load')
+    expect(panes.loaded).not.toHaveBeenCalled()
+
+    guest.emit('did-start-navigation', {
+      url: 'http://localhost:3000/',
+      isMainFrame: true,
+      isSameDocument: false
+    })
+    guest.emit('did-finish-load')
+    expect(panes.loaded).toHaveBeenCalledExactlyOnceWith(pane, 'http://localhost:3000/')
   })
 
   it('says the page was replaced only when the attachment hears its contexts cleared', async () => {

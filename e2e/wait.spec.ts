@@ -16,8 +16,10 @@ import {
   closeApp,
   isRunning,
   launchApp,
+  requestLine,
   runCli,
   Sandbox,
+  sendRaw,
   waitFor,
   type LaunchedApp
 } from './harness'
@@ -247,6 +249,36 @@ test('--wait does not resolve for a pane that loaded but is the wrong size', asy
   await setHeight(`${mobile.height}px`)
   const run = await waiting
 
+  expect(run.code).toBe(0)
+  expect(readiness(JSON.parse(run.stdout) as StateSnapshot)).toEqual({ ready: true })
+})
+
+test('a frame loading inside a loaded page leaves the pane loaded, and --wait resolves (#63)', async () => {
+  launched = await launchApp(sandbox)
+  const shop = makeRepo('shop', `${fixture.a}/`)
+  const [mobile] = shop.panes
+  const open = await runCli(sandbox, ['.', '--wait', '--json'], shop.repoPath)
+  expect(open.code).toBe(0)
+  expect(readiness(JSON.parse(open.stdout))).toEqual({ ready: true })
+
+  // An iframe injected after load: a lazy embed or a refreshing ad does the same.
+  const expression = `await new Promise((resolve) => {
+    const frame = document.createElement('iframe')
+    frame.onload = () => resolve(true)
+    frame.src = '/delay?ms=300'
+    document.body.append(frame)
+  })`
+  const response = await sendRaw(
+    sandbox.socketPath,
+    requestLine('panes.evaluate', { pane: mobile.id, expression })
+  )
+  expect(response).toMatchObject({
+    ok: true,
+    data: { results: [{ pane: mobile.id, outcome: 'value', text: 'true' }] }
+  })
+
+  expect((await state()).panes[mobile.id].load).toBe('loaded')
+  const run = await runCli(sandbox, ['state', '--wait', '--json'])
   expect(run.code).toBe(0)
   expect(readiness(JSON.parse(run.stdout) as StateSnapshot)).toEqual({ ready: true })
 })
