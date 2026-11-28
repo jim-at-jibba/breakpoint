@@ -199,6 +199,7 @@ test('a logged object is read in its row, nests, and says so once its page has g
   expect(new Set(await lineHeights(page))).toEqual(new Set([CONSOLE_ROW_HEIGHT]))
 
   // The page goes. The row stays, honest about what it can no longer read.
+  await row.click()
   const allowed = await sendRaw(
     sandbox.socketPath,
     requestLine('project.setAllowedOrigins', { origins: [fixture.a] })
@@ -220,7 +221,8 @@ test('a logged object is read in its row, nests, and says so once its page has g
       { timeout: 20_000 }
     )
     .toBe(true)
-  await root.click()
+  await row.click()
+  await expect(root).toHaveAttribute('aria-expanded', 'false')
   await expect(objects.and(page.locator('[data-name="customer"]'))).toHaveCount(0)
   await root.click()
   const note = page.getByTestId('console-object-note')

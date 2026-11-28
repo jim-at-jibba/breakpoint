@@ -101,7 +101,7 @@ export function ConsoleView({
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set())
   /** Every message whole, wrapped, without opening its row. This window's, like a filter. */
   const [wrap, setWrap] = useState(false)
-  const { objects, toggle: toggleObject } = useObjects()
+  const { objects, toggle: toggleObject, closeEntries } = useObjects(entries)
   const probe = useRef<HTMLDivElement>(null)
   const metrics = useConsoleMetrics(probe)
   const layout = useMemo<ConsoleLayout>(
@@ -182,6 +182,7 @@ export function ConsoleView({
   }
 
   function toggle(group: ConsoleGroup): void {
+    if (isExpanded(group, expanded)) closeEntries(group.entries)
     setExpanded((current) => {
       const next = new Set(current)
       if (isExpanded(group, current)) for (const entry of group.entries) next.delete(entry.cursor)
