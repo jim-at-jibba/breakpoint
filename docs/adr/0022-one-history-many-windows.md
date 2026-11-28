@@ -24,7 +24,7 @@ filter to other surfaces.
 page is replaced or the pane loses its current guest. No view action resets it.
 
 Replacing a pane's guest replaces its page (#64). A new `<webview>` loads its page
-afresh with an empty console, so the old guest's errors belong to a page no longer on
+afresh, so the old guest's errors belong to a page no longer on
 screen. A pane whose current guest has gone has no page to count for. Neither is a view
 action: layout and Focus key panes by id and never
 remount them, and the app menu leaves out the reload that would.
