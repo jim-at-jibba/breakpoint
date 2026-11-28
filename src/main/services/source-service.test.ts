@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -39,7 +39,7 @@ function sources(): SourceService {
 }
 
 beforeEach(async () => {
-  repo = await mkdtemp(join(tmpdir(), 'breakpoint-sources-'))
+  repo = await realpath(await mkdtemp(join(tmpdir(), 'breakpoint-sources-')))
   await mkdir(join(repo, 'src'))
   await writeFile(join(repo, 'src', 'App.tsx'), 'export {}\n')
   log = new EventLog()
@@ -115,6 +115,15 @@ describe('opening an entry’s location', () => {
 
     expect(await sources().open(escaping)).toEqual({ opened: false, path: null })
     expect(await sources().open(absolute)).toEqual({ opened: false, path: null })
+    expect(opened).toEqual([])
+  })
+
+  it('checks the canonical target against the active repo', async () => {
+    repoPath = join(repo, 'src')
+    await writeFile(join(repo, 'outside.txt'), '')
+    await symlink(join(repo, 'outside.txt'), join(repoPath, 'linked.txt'))
+    const { cursor } = log.append('mobile', message(resolved('linked.txt')))
+    expect(await sources().open(cursor)).toEqual({ opened: false, path: null })
     expect(opened).toEqual([])
   })
 })

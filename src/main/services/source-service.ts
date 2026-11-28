@@ -1,5 +1,5 @@
-import { stat } from 'node:fs/promises'
-import { isAbsolute, relative, resolve } from 'node:path'
+import { realpath, stat } from 'node:fs/promises'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { EventLog } from '../../shared/event-log'
 import type { SourceOpened } from '../../shared/routes'
 
@@ -42,20 +42,27 @@ export class SourceService {
       return { opened: false, path: null }
     }
     const file = resolve(repo, location.path)
-    const within = relative(repo, file)
-    if (within === '' || within.startsWith('..') || isAbsolute(within)) {
-      return { opened: false, path: null }
+    if (!inRepo(repo, file)) return { opened: false, path: null }
+    try {
+      const [root, target] = await Promise.all([realpath(repo), realpath(file)])
+      if (!inRepo(root, target)) return { opened: false, path: null }
+      if (!(await stat(target)).isFile()) return { opened: false, path: location.path }
+      this.opener(target, location.line, location.column)
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        'code' in error &&
+        (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+      ) {
+        return { opened: false, path: location.path }
+      }
+      throw error
     }
-    if (!(await isFile(file))) return { opened: false, path: location.path }
-    this.opener(file, location.line, location.column)
     return { opened: true, path: location.path }
   }
 }
 
-async function isFile(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isFile()
-  } catch {
-    return false
-  }
+function inRepo(repo: string, file: string): boolean {
+  const path = relative(repo, file)
+  return path !== '' && path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path)
 }
