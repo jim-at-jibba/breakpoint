@@ -196,9 +196,10 @@ export class PaneService {
    * patch per pane.
    */
   open(project: Project): void {
+    const previous = this.current
     this.project = project
-    this.current = paneStatusesFor(project, this.current)
-    for (const pane of this.held.keys()) if (!this.has(pane)) this.forget(pane)
+    this.current = paneStatusesFor(project, previous)
+    for (const pane of Object.keys(previous)) if (!this.has(pane)) this.forget(pane)
     for (const pane of this.evaluators.keys()) if (!this.has(pane)) this.evaluators.delete(pane)
     for (const pane of this.devTools.keys()) if (!this.has(pane)) this.devTools.delete(pane)
   }
@@ -428,6 +429,7 @@ export class PaneService {
    * nothing.
    */
   loadFailed({ pane, url, code, message }: LoadFailure): void {
+    this.rejections.delete(pane)
     this.record(pane, { type: 'pane.loadFailed', url, code, message })
     this.observe(pane, { type: 'loadFailed' })
   }
