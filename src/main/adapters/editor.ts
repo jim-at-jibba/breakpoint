@@ -14,9 +14,12 @@ export const openInEditor: SourceOpener = (file, line, column) => {
   const fallBack = (): void => {
     if (fellBack) return
     fellBack = true
+    const report = (failure: unknown): void => {
+      console.error(`[breakpoint] could not open ${file}: ${String(failure)}`)
+    }
     void shell.openPath(file).then((failure) => {
-      if (failure) console.error(`[breakpoint] could not open ${file}: ${failure}`)
-    })
+      if (failure) report(failure)
+    }, report)
   }
   launchEditor(`${file}:${line}:${column}`, (_, message) => {
     // A terminal editor guessed from `EDITOR` has no terminal to draw in from a GUI app,
