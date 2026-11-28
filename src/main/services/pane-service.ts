@@ -171,6 +171,12 @@ export class PaneService {
    * page is, so an entry still resolving when that happens finds its table gone.
    */
   private held = new Map<string, HandleTable>()
+  /**
+   * Per pane, the ids of the unhandled rejections its count holds, so the page handling
+   * one later can take it back out. Kept here rather than on the entry ([ADR-0021]), and
+   * let go of with the page that threw them.
+   */
+  private rejections = new Map<string, Set<number>>()
   /** Per pane, the way to evaluate in its page, while it has an attachment to do it over. */
   private evaluators = new Map<string, Evaluator>()
   /** Per pane, the way to open DevTools on its page, while it has a page to open it on. */
@@ -191,9 +197,10 @@ export class PaneService {
    * patch per pane.
    */
   open(project: Project): void {
+    const previous = this.current
     this.project = project
-    this.current = paneStatusesFor(project, this.current)
-    for (const pane of this.held.keys()) if (!this.has(pane)) this.forget(pane)
+    this.current = paneStatusesFor(project, previous)
+    for (const pane of Object.keys(previous)) if (!this.has(pane)) this.forget(pane)
     for (const pane of this.evaluators.keys()) if (!this.has(pane)) this.evaluators.delete(pane)
     for (const pane of this.devTools.keys()) if (!this.has(pane)) this.devTools.delete(pane)
   }
@@ -430,6 +437,7 @@ export class PaneService {
    * nothing.
    */
   loadFailed({ pane, url, code, message }: LoadFailure): void {
+    this.rejections.delete(pane)
     this.record(pane, { type: 'pane.loadFailed', url, code, message })
     this.observe(pane, { type: 'loadFailed' })
   }
@@ -525,17 +533,28 @@ export class PaneService {
    * just before it went is kept, ahead of its going. An error is counted now too: waiting
    * until resolution finished could put one heard just before a load onto the next page.
    * The handles behind its arguments are held against its cursor once it has one, unless
-   * the page that minted them was replaced while it resolved. Settles once appended.
+   * the page that minted them was replaced while it resolved. `exceptionId` is the id V8
+   * gave an exception, by which an unhandled rejection can later be revoked. Settles once
+   * appended.
    */
   async console(
     pane: string,
     body: ConsoleEntryBody,
     page: string,
     fetchText: FetchText,
-    objects: LiveHandles | null = null
+    objects: LiveHandles | null = null,
+    exceptionId: number | null = null
   ): Promise<void> {
     if (!this.has(pane)) return
     if (isConsoleError(body)) this.observe(pane, { type: 'errorHeard' })
+    if (body.type === 'console.exception' && body.rejection && exceptionId !== null) {
+      let rejections = this.rejections.get(pane)
+      if (!rejections) {
+        rejections = new Set()
+        this.rejections.set(pane, rejections)
+      }
+      rejections.add(exceptionId)
+    }
     const context = { repoPath: this.project?.repoPath ?? null, page }
     const table = objects ? this.tableFor(pane) : undefined
     const objectContext = objects?.context
@@ -568,9 +587,20 @@ export class PaneService {
     }
   }
 
-  /** Every handle a pane's page minted, once nothing it minted can be asked about. */
+  /**
+   * The page has handled a rejection it had left unhandled, so the pane's count gives it
+   * back. Its entry stays in the append-only event log ([ADR-0006]).
+   * Only a rejection this page's count still holds is given back, and only once.
+   */
+  exceptionRevoked(pane: string, exceptionId: number): void {
+    if (!this.rejections.get(pane)?.delete(exceptionId)) return
+    this.observe(pane, { type: 'errorRevoked' })
+  }
+
+  /** Everything a pane's page minted, once nothing it minted can be asked about. */
   private forget(pane: string): void {
     this.held.delete(pane)
+    this.rejections.delete(pane)
   }
 
   private tableFor(pane: string): HandleTable {

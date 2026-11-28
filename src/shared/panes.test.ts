@@ -75,6 +75,16 @@ describe('a pane status', () => {
     expect(erred.degraded).toEqual([])
   })
 
+  it('gives one error back when the page handles a rejection it had left unhandled', () => {
+    const erred = foldPaneStatus(foldPaneStatus(initialPaneStatus(), { type: 'errorHeard' }), {
+      type: 'errorHeard'
+    })
+    const revoked = foldPaneStatus(erred, { type: 'errorRevoked' })
+    expect(revoked.errors).toBe(1)
+    // Never below none, whatever order the page's events arrive in.
+    expect(foldPaneStatus(initialPaneStatus(), { type: 'errorRevoked' }).errors).toBe(0)
+  })
+
   it('starts the count again when the page is replaced', () => {
     const erred = foldPaneStatus(foldPaneStatus(initialPaneStatus(), { type: 'errorHeard' }), {
       type: 'errorHeard'

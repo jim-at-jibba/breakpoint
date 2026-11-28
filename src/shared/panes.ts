@@ -189,6 +189,11 @@ export type PaneObservation =
   | { type: 'loadFailed' }
   /** Something went wrong with the page, heard over the console: one error, counted. */
   | { type: 'errorHeard' }
+  /**
+   * An unhandled rejection already counted has since been handled by the page: one error
+   * fewer. The count is what is wrong with the page now; the log keeps what happened.
+   */
+  | { type: 'errorRevoked' }
   | { type: 'emulationPending'; capabilities: readonly EmulationCapability[] }
   | { type: 'emulated'; results: readonly EmulationResult[] }
   | { type: 'guestDestroyed' }
@@ -230,6 +235,8 @@ export function foldPaneStatus(status: PaneStatus, observation: PaneObservation)
       return { ...status, load: 'failed', errors: 1 }
     case 'errorHeard':
       return { ...status, errors: status.errors + 1 }
+    case 'errorRevoked':
+      return { ...status, errors: Math.max(0, status.errors - 1) }
     case 'attachFailed':
       return {
         ...status,

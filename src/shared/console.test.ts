@@ -10,6 +10,7 @@ import {
   MAX_EXPANDED_PROPERTIES,
   MAX_PROPERTY_TEXT_BYTES,
   MAX_STACK_FRAMES,
+  exceptionIdIn,
   handlesIn,
   propertyHandle,
   propertiesOf
@@ -733,5 +734,31 @@ describe('an evaluation', () => {
   it('is bounded, so an enormous string still crosses the socket', () => {
     const { text } = evaluationOf({ result: { type: 'string', value: 'x'.repeat(100_000) } })
     expect(jsonByteLength(text)).toBeLessThanOrEqual(MAX_EVALUATION_TEXT_BYTES)
+  })
+})
+
+describe('the id of an exception', () => {
+  it('is the one V8 reported it with, so a later revocation can name it', () => {
+    expect(
+      exceptionIdIn('Runtime.exceptionThrown', {
+        exceptionDetails: { exceptionId: 7, text: 'Uncaught (in promise)' }
+      })
+    ).toBe(7)
+    expect(
+      exceptionIdIn('Runtime.exceptionRevoked', {
+        reason: 'Handler added to rejected promise',
+        exceptionId: 7
+      })
+    ).toBe(7)
+  })
+
+  it.each([
+    ['Runtime.exceptionThrown', { exceptionDetails: { text: 'Uncaught' } }],
+    ['Runtime.exceptionThrown', { exceptionDetails: null }],
+    ['Runtime.exceptionRevoked', { exceptionId: '7' }],
+    ['Runtime.consoleAPICalled', { exceptionId: 7 }],
+    ['Runtime.exceptionRevoked', undefined]
+  ])('is null for %s %j', (method, params) => {
+    expect(exceptionIdIn(method, params)).toBeNull()
   })
 })
