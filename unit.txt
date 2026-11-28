@@ -1,0 +1,10 @@
+
+ RUN  v3.2.7 /Users/mrbest/code/other/breakpoint/fix-63-a-frame-loading-inside-a-pane-s-page-lea
+
+ ✓ src/main/pane-host.test.ts (22 tests) 1097ms
+
+ Test Files  1 passed (1)
+      Tests  22 passed (22)
+   Start at  20:08:47
+   Duration  1.35s (transform 61ms, setup 0ms, collect 80ms, tests 1.10s, environment 0ms, prepare 35ms)
+

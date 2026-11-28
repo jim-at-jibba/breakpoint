@@ -1,0 +1,15 @@
+
+Running 11 tests using 1 worker
+
+[1/11] e2e/wait.spec.ts:98:5 › --wait blocks until every pane has loaded and passed its geometry check
+[2/11] e2e/wait.spec.ts:121:5 › open --wait blocks for the navigation it just started
+[3/11] e2e/wait.spec.ts:137:5 › --wait against an unreachable URL exits 1 with TIMEOUT, naming the pane it waited on
+[4/11] e2e/wait.spec.ts:154:5 › state --json carries the project, URL, panes, layout, zoom and cursor
+[5/11] e2e/wait.spec.ts:191:5 › a degraded pane is degraded in the payload, not quietly healthy
+[6/11] e2e/wait.spec.ts:217:5 › --wait is a usage error on a command with no panes to wait for
+[7/11] e2e/wait.spec.ts:226:5 › --wait does not resolve for a pane that loaded but is the wrong size
+[8/11] e2e/wait.spec.ts:254:5 › a frame loading inside a loaded page leaves the pane loaded, and --wait resolves (#63)
+[9/11] e2e/wait.spec.ts:288:5 › handing a repo to a running app brings the window forward, and --background does not
+[10/11] e2e/wait.spec.ts:321:5 › opening a repo recreates the window after the last one closes on macOS
+[11/11] e2e/wait.spec.ts:344:5 › --background starts the app when nothing is running, and the project opens
+  11 passed (49.6s)
