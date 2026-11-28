@@ -1,0 +1,14 @@
+
+ RUN  v3.2.7 /Users/mrbest/code/other/breakpoint/fix-65-an-unhandled-rejection-that-the-page-lat
+
+ ✓ src/shared/panes.test.ts (39 tests) 5ms
+ ✓ src/shared/console.test.ts (74 tests) 6ms
+ ✓ src/main/pane-host.test.ts (21 tests) 1039ms
+ ✓ src/main/services/pane-service.test.ts (92 tests) 1018ms
+   ✓ expanding a logged object > holds at most 1000 entries’ handles per pane, dropping the oldest  715ms
+
+ Test Files  4 passed (4)
+      Tests  226 passed (226)
+   Start at  20:05:36
+   Duration  1.42s (transform 308ms, setup 0ms, collect 461ms, tests 2.07s, environment 0ms, prepare 224ms)
+

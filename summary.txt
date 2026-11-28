@@ -1,0 +1,8 @@
+state0                           cursor=12 errors per pane=[0, 0, 0]
+state after two rejections       cursor=18 errors per pane=[2, 2, 2]
+state after A handled            cursor=18 errors per pane=[1, 1, 1]
+logs                             error entries in log=6 rejection=6
+state after A again              cursor=18 errors per pane=[1, 1, 1]
+state after uncaught             cursor=21 errors per pane=[2, 2, 2]
+state after B handled            cursor=21 errors per pane=[1, 1, 1]
+logs final                       error entries in log=9 rejection=6
