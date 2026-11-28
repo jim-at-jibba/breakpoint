@@ -396,6 +396,11 @@ export class ProjectService {
     this.panes.open(project)
   }
 
+  /** The open project's repo, or `null` with none open or one opened by URL ([ADR-0015]). */
+  repoPath(): string | null {
+    return this.current?.repoPath ?? null
+  }
+
   snapshot(): StateSnapshot {
     return {
       revision: this.feed.revision,

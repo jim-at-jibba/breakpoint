@@ -598,6 +598,14 @@ describe('panes.expand', () => {
     [
       { cursor: 12, arg: 2 },
       { cursor: 12, arg: 2 }
+    ],
+    [
+      { cursor: 12, arg: 2, path: ['user', 'address'] },
+      { cursor: 12, arg: 2, path: ['user', 'address'] }
+    ],
+    [
+      { cursor: 12, path: [] },
+      { cursor: 12, path: [] }
     ]
   ])('takes %j and answers with what the pane service says', async (params, asked) => {
     const { dispatch, expand } = expander()
@@ -618,7 +626,10 @@ describe('panes.expand', () => {
     ['a fractional cursor', { cursor: 1.5 }],
     ['an argument that is not an index', { cursor: 1, arg: 'first' }],
     ['a negative argument', { cursor: 1, arg: -1 }],
-    ['a field it does not take', { cursor: 1, objectId: 'x' }]
+    ['a field it does not take', { cursor: 1, objectId: 'x' }],
+    ['a path that is not a list', { cursor: 1, path: 'user' }],
+    ['a path with something other than names in it', { cursor: 1, path: ['user', 2] }],
+    ['a path deeper than it reaches', { cursor: 1, path: Array(33).fill('next') }]
   ])('refuses %s', async (_, params) => {
     const { dispatch, expand } = expander()
 
@@ -629,6 +640,45 @@ describe('panes.expand', () => {
 
     expect(response).toMatchObject({ ok: false, error: { code: 'INVALID_PARAMS' } })
     expect(expand).not.toHaveBeenCalled()
+  })
+})
+
+describe('sources.open', () => {
+  function opener(): { dispatch: Dispatch; open: ReturnType<typeof vi.fn> } {
+    const open = vi.fn().mockResolvedValue({ opened: true, path: 'src/App.tsx' })
+    return {
+      dispatch: createDispatch(createRouteTable({ sources: { open } } as unknown as Services)),
+      open
+    }
+  }
+
+  it('takes an entry’s cursor and answers with what the source service says', async () => {
+    const { dispatch, open } = opener()
+
+    const { response } = await dispatch(
+      { id: '1', route: 'sources.open', params: { cursor: 12 } },
+      { surface: 'window' }
+    )
+
+    expect(open).toHaveBeenCalledWith(12)
+    expect(response).toEqual({ id: '1', ok: true, data: { opened: true, path: 'src/App.tsx' } })
+  })
+
+  it.each([
+    ['nothing', undefined],
+    ['a cursor that is not a position', { cursor: -1 }],
+    ['a path instead of a cursor', { path: '/etc/hosts' }],
+    ['a field it does not take', { cursor: 1, path: 'src/App.tsx' }]
+  ])('refuses %s', async (_, params) => {
+    const { dispatch, open } = opener()
+
+    const { response } = await dispatch(
+      { id: '1', route: 'sources.open', params },
+      { surface: 'cli' }
+    )
+
+    expect(response).toMatchObject({ ok: false, error: { code: 'INVALID_PARAMS' } })
+    expect(open).not.toHaveBeenCalled()
   })
 })
 

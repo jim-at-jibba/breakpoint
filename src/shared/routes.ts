@@ -54,7 +54,8 @@ export const ROUTE_NAMES = [
   'project.setAllowedOrigins',
   'project.setLayout',
   'project.setZoom',
-  'project.state'
+  'project.state',
+  'sources.open'
 ] as const
 
 export type RouteName = (typeof ROUTE_NAMES)[number]
@@ -265,6 +266,14 @@ export interface RouteSignatures {
   'project.setZoom': { params: { zoom: Zoom }; payload: { zoom: Zoom } }
   /** The snapshot every surface renders from. `project` is null until one is opened. */
   'project.state': { params: undefined; payload: StateSnapshot }
+  /**
+   * Opens the file a console entry's location names, at its line, in the developer's
+   * editor or else with the system's default handler ([ADR-0027]). Named by the entry's
+   * cursor, so it opens only what the log says happened, in the open project's repo.
+   * `opened` is false when there is nothing to open: the entry is gone or has no resolved
+   * location, the project has no repo, or the file is no longer there.
+   */
+  'sources.open': { params: { cursor: number }; payload: SourceOpened }
 }
 
 export type PaneListing = Pane & { status: PaneStatus }
@@ -306,10 +315,22 @@ export interface EvaluationRequest {
   pane?: string
 }
 
-/** An entry by its cursor, and one of its arguments: the first, unless another is named. */
+/** Whether a location reached its file, and which file it named, repo-relative. */
+export interface SourceOpened {
+  opened: boolean
+  path: string | null
+}
+
+/**
+ * An entry by its cursor, and one of its arguments: the first, unless another is named.
+ * `path` names properties from that argument down, so an expansion nests: `["user",
+ * "address"]` reads the properties of the argument's `user.address`. Empty, or left out,
+ * reads the argument itself.
+ */
 export interface ExpansionRequest {
   cursor: number
   arg?: number
+  path?: string[]
 }
 
 /** A pane from a preset, or one at a size the developer typed. Never both. */

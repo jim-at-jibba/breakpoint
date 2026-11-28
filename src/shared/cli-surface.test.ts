@@ -569,6 +569,7 @@ describe('the log as a terminal reads it', () => {
           source: 'console',
           text: 'slow render',
           args: ['slow render'],
+          objects: [],
           url: null,
           location: at,
           stack: [{ ...at, function: 'render' }]
@@ -582,6 +583,7 @@ describe('the log as a terminal reads it', () => {
           source: 'network',
           text: 'Failed to load resource: net::ERR_FAILED',
           args: [],
+          objects: [],
           url: 'http://127.0.0.1:4000/data.json',
           location: null,
           stack: []
@@ -594,6 +596,7 @@ describe('the log as a terminal reads it', () => {
           rejection: false,
           text: 'Uncaught TypeError: nope\n  second line',
           error: 'TypeError: nope\n  second line',
+          objects: [],
           location: resolved,
           stack: []
         },
@@ -605,6 +608,7 @@ describe('the log as a terminal reads it', () => {
           rejection: true,
           text: 'Uncaught (in promise) no session',
           error: 'no session',
+          objects: [],
           location: null,
           stack: []
         }
@@ -634,6 +638,7 @@ describe('the log as a terminal reads it', () => {
           source: 'network',
           text: 'before\u001b]52;c;copied\u0007\rspoof\t\u202ereversed\nafter',
           args: [],
+          objects: [],
           url: 'http://localhost/resource\u001b[2J',
           location: {
             url: 'http://localhost/source\u009b2J',

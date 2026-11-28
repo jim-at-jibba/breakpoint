@@ -191,6 +191,12 @@ export type ConsoleEntryBody =
       readonly text: string
       /** One static preview per argument, in order. Empty for a browser message. */
       readonly args: readonly string[]
+      /**
+       * The indices of the arguments that were objects, in order: the ones `panes.expand`
+       * can be asked about while the page that logged them lives. True for good, which is
+       * why it is kept where the object itself is not ([ADR-0021]).
+       */
+      readonly objects: readonly number[]
       /** What a browser message is about, such as the resource that failed; else `null`. */
       readonly url: string | null
       readonly location: SourceLocation | null
@@ -204,6 +210,8 @@ export type ConsoleEntryBody =
       readonly text: string
       /** A preview of the value thrown, without its stack; `null` when there was none. */
       readonly error: string | null
+      /** `[0]` when what was thrown was an object `panes.expand` can be asked about, else `[]`. */
+      readonly objects: readonly number[]
       readonly location: SourceLocation | null
       readonly stack: readonly StackFrame[]
     }
@@ -547,6 +555,25 @@ export class EventLog {
     return Object.freeze({ entries: Object.freeze(carried), cursor, ...dropped })
   }
 
+  /**
+   * The entry at one position, as stored, or `undefined` once it has been evicted or was
+   * never there. A ring is in cursor order, so each is searched by halving.
+   */
+  at(cursor: number): Entry | undefined {
+    for (const { entries } of this.rings.values()) {
+      let low = 0
+      let high = entries.length - 1
+      while (low <= high) {
+        const middle = (low + high) >> 1
+        const found = entries[middle].cursor
+        if (found === cursor) return entries[middle]
+        if (found < cursor) low = middle + 1
+        else high = middle - 1
+      }
+    }
+    return undefined
+  }
+
   private ringFor(pane: string | null): Ring {
     const existing = this.rings.get(pane)
     if (existing) return existing
@@ -644,6 +671,7 @@ function copyBody(body: EntryBody): EntryBody {
         source: body.source,
         text: body.text,
         args: Object.freeze([...body.args]),
+        objects: Object.freeze([...body.objects]),
         url: body.url,
         location: copyLocation(body.location),
         stack: copyStack(body.stack)
@@ -654,6 +682,7 @@ function copyBody(body: EntryBody): EntryBody {
         rejection: body.rejection,
         text: body.text,
         error: body.error,
+        objects: Object.freeze([...body.objects]),
         location: copyLocation(body.location),
         stack: copyStack(body.stack)
       }

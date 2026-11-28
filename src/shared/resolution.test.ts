@@ -31,6 +31,7 @@ function exception(stack: StackFrame[]): ConsoleEntryBody {
     rejection: false,
     text: 'Uncaught TypeError: nope',
     error: 'TypeError: nope',
+    objects: [],
     location: first ? at(first.url, first.line, first.column) : null,
     stack
   }
@@ -186,6 +187,7 @@ describe('resolveEntry', () => {
       source: 'console',
       text: 'careful',
       args: ['careful'],
+      objects: [],
       url: null,
       location: at(APP, 7),
       stack: []

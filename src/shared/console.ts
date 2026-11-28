@@ -72,7 +72,15 @@ export interface HeardHandles {
 export interface ObjectProperty {
   name: string
   value: string
+  /**
+   * Whether the value is itself an object that can be expanded, by naming this property
+   * at the end of an expansion's `path`. Never says how: the handle stays in the page.
+   */
+  expandable: boolean
 }
+
+/** How deep an expansion's `path` may reach: deep enough to read, bounded whatever asks. */
+export const MAX_EXPANSION_DEPTH = 32
 
 /**
  * What expanding a logged object answers. `live` is false whenever there is no object
@@ -209,9 +217,7 @@ export function handlesIn(method: string, params: unknown): HeardHandles | null 
     default:
       return null
   }
-  const handles = args.map((arg) =>
-    isRecord(arg) && typeof arg.objectId === 'string' ? arg.objectId : null
-  )
+  const handles = args.map(handleOf)
   if (handles.every((handle) => handle === null)) return null
   return { context: typeof context === 'number' ? context : null, handles }
 }
@@ -241,12 +247,35 @@ export function propertiesOf(result: unknown): {
         : 'undefined'
     const short = {
       name: truncateText(name, MAX_PROPERTY_TEXT_BYTES),
-      value: truncateText(value, MAX_PROPERTY_TEXT_BYTES)
+      value: truncateText(value, MAX_PROPERTY_TEXT_BYTES),
+      expandable: valueHandle(descriptor) !== null
     }
     if (short.name !== name || short.value !== value) truncated = true
     properties.push(short)
   }
   return { properties, truncated }
+}
+
+/**
+ * The handle behind one property of an answer to `EXPAND_COMMAND`, which is how an
+ * expansion walks its `path` one name at a time; `null` when there is no such property
+ * or its value is not an object, so there is nothing further to expand.
+ */
+export function propertyHandle(result: unknown, name: string): string | null {
+  const answer = isRecord(result) ? result : {}
+  for (const list of [answer.result, answer.internalProperties]) {
+    if (!Array.isArray(list)) continue
+    for (const descriptor of list) {
+      if (isRecord(descriptor) && descriptor.name === name) return valueHandle(descriptor)
+    }
+  }
+  return null
+}
+
+function valueHandle(descriptor: Record<string, unknown>): string | null {
+  const value = descriptor.value
+  if (!isRecord(value) || value.subtype === 'null') return null
+  return handleOf(value)
 }
 
 /** Inside an object a string is quoted, which is how it is told from a word. */
@@ -274,6 +303,7 @@ function consoleCall(params: Record<string, unknown>): ConsoleEntryBody | null {
     source: 'console',
     text: formatArgs(args),
     args: args.map(preview),
+    objects: objectIndices(args),
     url: null,
     location: innermost(stack),
     stack
@@ -294,6 +324,7 @@ function exception(details: Record<string, unknown>): ConsoleEntryBody {
     rejection: headline.startsWith('Uncaught (in promise)'),
     text: thrown === null || alreadySaid ? headline : `${headline} ${thrown}`,
     error: thrown,
+    objects: objectIndices([details.exception]),
     location: innermost(stack) ?? reportedLocation(details),
     stack
   }
@@ -301,14 +332,14 @@ function exception(details: Record<string, unknown>): ConsoleEntryBody {
 
 function browserMessage(entry: Record<string, unknown>): ConsoleEntryBody {
   const stack = stackOf(entry.stackTrace)
+  const args = Array.isArray(entry.args) ? (entry.args.filter(isRecord) as RemoteObject[]) : []
   return {
     type: 'console.message',
     level: logLevel(entry.level),
     source: logSource(entry.source),
     text: typeof entry.text === 'string' ? entry.text : '',
-    args: Array.isArray(entry.args)
-      ? (entry.args.filter(isRecord) as RemoteObject[]).map(preview)
-      : [],
+    args: args.map(preview),
+    objects: objectIndices(args),
     url: typeof entry.url === 'string' && entry.url !== '' ? entry.url : null,
     location: innermost(stack) ?? reportedLocation(entry),
     stack
@@ -437,6 +468,19 @@ function formatArgs(args: readonly RemoteObject[]): string {
     }
   })
   return [formatted, ...remaining.map(preview)].join(' ')
+}
+
+/**
+ * Which of a message's arguments were objects: the ones with a handle behind them, as
+ * `handlesIn` holds them, so an entry says which arguments can be expanded without ever
+ * holding what expands them ([ADR-0021]).
+ */
+function objectIndices(args: readonly unknown[]): number[] {
+  return args.flatMap((arg, index) => (handleOf(arg) === null ? [] : [index]))
+}
+
+function handleOf(arg: unknown): string | null {
+  return isRecord(arg) && typeof arg.objectId === 'string' ? arg.objectId : null
 }
 
 /** One argument as the console prints it: a string bare, anything else as it reads. */

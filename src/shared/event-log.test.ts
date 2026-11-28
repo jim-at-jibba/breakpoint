@@ -233,6 +233,23 @@ describe('a read too large to carry', () => {
   })
 })
 
+describe('an entry by its cursor', () => {
+  it('is the entry as stored, from whichever pane it came, and nothing once evicted', () => {
+    const log = new EventLog({ limit: 3 })
+    const first = log.append('pane-1', failure('/a'))
+    const untagged = log.append(null, failure('/app'))
+    for (const path of ['/b', '/c', '/d']) log.append('pane-1', failure(path))
+    const other = log.append('pane-2', failure('/e'))
+
+    expect(log.at(untagged.cursor)).toBe(untagged)
+    expect(log.at(other.cursor)).toBe(other)
+    expect(log.at(4)?.cursor).toBe(4)
+    expect(log.at(first.cursor)).toBeUndefined()
+    expect(log.at(0)).toBeUndefined()
+    expect(log.at(99)).toBeUndefined()
+  })
+})
+
 describe('eviction', () => {
   it('drops the oldest of a pane past the limit and leaves other panes alone', () => {
     const log = new EventLog({ limit: 3 })
@@ -311,6 +328,7 @@ function said(level: ConsoleLevel, text: string = level): ConsoleEntryBody {
     source: 'console',
     text,
     args: [text],
+    objects: [],
     url: null,
     location: null,
     stack: []
@@ -322,6 +340,7 @@ const THROWN: ConsoleEntryBody = {
   rejection: false,
   text: 'Uncaught TypeError: x is undefined',
   error: 'TypeError: x is undefined',
+  objects: [],
   location: null,
   stack: []
 }
@@ -433,6 +452,7 @@ describe('a read of changes', () => {
       source: 'network',
       text: 'Failed to load resource: 500',
       args: [],
+      objects: [],
       url: '/api',
       location: null,
       stack: []
@@ -713,6 +733,7 @@ describe('console entries', () => {
       source: 'console',
       text: 'hello',
       args: ['hello'],
+      objects: [],
       url: null,
       location: {
         url: 'http://localhost:3000/app.js',
@@ -774,6 +795,7 @@ describe('console entries', () => {
       rejection: false,
       text: `Uncaught Error: ${huge}`,
       error: `Error: ${huge}`,
+      objects: [],
       location: { url, line: 3, column: 1, resolution: 'failed', path: null },
       stack: [frame(url, 3), frame('http://localhost:3000/a.js', 9)]
     })
@@ -837,6 +859,7 @@ describe('listening to appends', () => {
     source: 'console',
     text: 'hi',
     args: ['hi'],
+    objects: [],
     url: null,
     location: null,
     stack: []

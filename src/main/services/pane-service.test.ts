@@ -728,6 +728,7 @@ describe("hearing a pane's console", () => {
       rejection: false,
       text: 'Uncaught TypeError: nope',
       error: 'TypeError: nope',
+      objects: [],
       location: { url: urls[0], line: 4, column: 11, resolution: 'failed', path: null },
       stack
     }
@@ -747,6 +748,7 @@ describe("hearing a pane's console", () => {
     source: 'console',
     text: 'boom',
     args: ['boom'],
+    objects: [],
     url: null,
     location: null,
     stack: []
@@ -986,6 +988,7 @@ describe("hearing a pane's console", () => {
       rejection: true,
       text: 'Uncaught (in promise) Error: nobody caught this',
       error: 'Error: nobody caught this',
+      objects: [],
       location: null,
       stack: []
     }
@@ -1102,6 +1105,7 @@ describe('expanding a logged object', () => {
     source: 'console',
     text: 'an order {id: 7} 3',
     args: ['an order', '{id: 7}', '3'],
+    objects: [1],
     url: null,
     location: null,
     stack: []
@@ -1140,9 +1144,63 @@ describe('expanding a logged object', () => {
 
     expect(await panes.expand({ cursor, arg: 1 })).toEqual({
       live: true,
-      properties: [{ name: 'id', value: '7' }],
+      properties: [{ name: 'id', value: '7', expandable: false }],
       truncated: false
     })
+  })
+
+  it('nests: a path of property names reads the object at the end of it, asked of the page each step', async () => {
+    const [mobile] = await openShop()
+    const CUSTOMER = 'customer'
+    const ADDRESS = 'address'
+    const answers: Record<string, unknown> = {
+      [ORDER]: {
+        result: [
+          { name: 'id', value: { type: 'number', value: 7, description: '7' } },
+          { name: 'customer', value: { type: 'object', description: 'Object', objectId: CUSTOMER } }
+        ]
+      },
+      [CUSTOMER]: {
+        result: [
+          { name: 'address', value: { type: 'object', description: 'Object', objectId: ADDRESS } }
+        ]
+      },
+      [ADDRESS]: { result: [{ name: 'city', value: { type: 'string', value: 'Leeds' } }] }
+    }
+    const asked: string[] = []
+    const cursor = await logObject(mobile.id, {
+      context: 3,
+      handles: [null, ORDER, null],
+      properties: (objectId) => {
+        asked.push(objectId)
+        return Promise.resolve(answers[objectId])
+      }
+    })
+
+    expect(await panes.expand({ cursor, arg: 1 })).toMatchObject({
+      live: true,
+      properties: [
+        { name: 'id', value: '7', expandable: false },
+        { name: 'customer', value: 'Object', expandable: true }
+      ]
+    })
+    expect(await panes.expand({ cursor, arg: 1, path: ['customer', 'address'] })).toEqual({
+      live: true,
+      properties: [{ name: 'city', value: "'Leeds'", expandable: false }],
+      truncated: false
+    })
+    expect(asked.slice(-3)).toEqual([ORDER, CUSTOMER, ADDRESS])
+    // A name that is not there, or is not an object, has nothing behind it to read.
+    expect(await panes.expand({ cursor, arg: 1, path: ['id'] })).toEqual({ live: false })
+    expect(await panes.expand({ cursor, arg: 1, path: ['nope'] })).toEqual({ live: false })
+  })
+
+  it('answers "no longer live" for a nested path once the page has gone', async () => {
+    const [mobile] = await openShop()
+    const cursor = await logObject(mobile.id)
+    panes.pageReplaced(mobile.id)
+
+    expect(await panes.expand({ cursor, arg: 1, path: ['customer'] })).toEqual({ live: false })
   })
 
   it('keeps no handle in the entry, which stays as JSON says it is', async () => {

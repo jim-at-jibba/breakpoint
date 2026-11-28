@@ -3,6 +3,7 @@ import {
   evaluationOf,
   isConsoleError,
   propertiesOf,
+  propertyHandle,
   type Evaluation,
   type Expansion,
   type HeardHandles
@@ -340,14 +341,21 @@ export class PaneService {
    * an answer rather than a failure ([ADR-0021]): whether the page has gone, the page has
    * let go of the object, or the argument was never an object, there is nothing to read.
    */
-  async expand({ cursor, arg = 0 }: ExpansionRequest): Promise<Expansion> {
+  async expand({ cursor, arg = 0, path = [] }: ExpansionRequest): Promise<Expansion> {
     for (const [pane, table] of this.held) {
       const objects = table.entries.get(cursor)
       const handle = objects?.handles[arg]
       if (!objects || typeof handle !== 'string') continue
       let result: unknown
       try {
+        // Each step asks the page again, so a nested object is read as it is now and
+        // its handle never leaves the main process.
         result = await objects.properties(handle)
+        for (const name of path) {
+          const inner = propertyHandle(result, name)
+          if (inner === null || !this.isHeld(pane, table, cursor, objects)) return { live: false }
+          result = await objects.properties(inner)
+        }
       } catch (error) {
         if (!this.isHeld(pane, table, cursor, objects) || handleNoLongerLives(error)) {
           return { live: false }
