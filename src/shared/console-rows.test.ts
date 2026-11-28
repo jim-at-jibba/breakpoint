@@ -19,9 +19,8 @@ import {
   NO_CONSOLE_FILTER,
   isExpanded,
   isOpenable,
-  detailColumns,
   objectKey,
-  rowColumns,
+  rowMessageWidth,
   wrapText,
   NO_OBJECTS,
   scrollTarget,
@@ -520,39 +519,78 @@ describe('toggling one value of a filter', () => {
 })
 
 describe('wrapping a message', () => {
+  const advances = { char: 1, measure: (text: string): number => text.length }
   it('breaks after the last space that fits, keeping every word whole', () => {
-    expect(wrapText('the quick brown fox jumps', 10)).toEqual(['the quick', 'brown fox', 'jumps'])
+    expect(wrapText({ ...advances, text: 'the quick brown fox jumps', first: 10 })).toEqual([
+      'the quick',
+      'brown fox',
+      'jumps'
+    ])
   })
 
   it('breaks mid-word only when a word is longer than a line', () => {
-    expect(wrapText('abcdefghijklmnop', 5)).toEqual(['abcde', 'fghij', 'klmno', 'p'])
+    expect(wrapText({ ...advances, text: 'abcdefghijklmnop', first: 5 })).toEqual([
+      'abcde',
+      'fghij',
+      'klmno',
+      'p'
+    ])
   })
 
   it('keeps the message’s own line breaks, blank lines included, and draws a tab as spaces', () => {
-    expect(wrapText('first\n\n\tthird\r\nfourth', 20)).toEqual(['first', '', '  third', 'fourth'])
+    expect(wrapText({ ...advances, text: 'first\n\n\tthird\r\nfourth', first: 20 })).toEqual([
+      'first',
+      '',
+      '  third',
+      'fourth'
+    ])
   })
 
   it('fits the first line to the row and the rest to the wider lines beneath it', () => {
-    expect(wrapText('aaa bbb ccc ddd eee', 4, 8)).toEqual(['aaa', 'bbb ccc', 'ddd eee'])
+    expect(wrapText({ ...advances, text: 'aaa bbb ccc ddd eee', first: 4, rest: 8 })).toEqual([
+      'aaa',
+      'bbb ccc',
+      'ddd eee'
+    ])
   })
 
-  it('counts columns from what was measured, and the row gives its location what it takes', () => {
-    const metrics: ConsoleMetrics = { char: 7, message: 700, locationMax: 140, gap: 8 }
+  it('fits grapheme advances, keeping combining marks and even over-wide emoji intact', () => {
+    const widths = new Map([
+      ['界', 1.5],
+      ['e\u0301', 1],
+      ['👩🏽‍💻', 4]
+    ])
+    const measure = (segment: string): number => widths.get(segment) ?? Infinity
+    expect(wrapText({ text: '界界界e\u0301👩🏽‍💻x', first: 3, char: 1, measure })).toEqual([
+      '界界',
+      '界e\u0301',
+      '👩🏽‍💻',
+      'x'
+    ])
+  })
 
-    expect(detailColumns(metrics)).toBe(100)
-    expect(rowColumns(null, metrics)).toBe(100)
-    // `App.tsx:1:1` is 11 characters: 77px, and the gap before it.
-    expect(rowColumns('App.tsx:1:1', metrics)).toBe(Math.floor((700 - 77 - 8) / 7))
-    // A location longer than its share of the row is clipped to that share.
-    expect(rowColumns('x'.repeat(100), metrics)).toBe(Math.floor((700 - 140 - 8) / 7))
-    // Before anything is measured, nothing is wrapped but the message's own line breaks.
-    expect(detailColumns(null)).toBe(Infinity)
-    expect(rowColumns('App.tsx:1:1', null)).toBe(Infinity)
+  it('reserves the measured location advance up to its cap, plus its gap', () => {
+    const metrics: ConsoleMetrics = {
+      char: 7,
+      message: 700,
+      locationMax: 140,
+      gap: 8,
+      measure: (text: string): number => (text === '界.js' ? 35 : 280)
+    }
+    expect(rowMessageWidth(null, metrics)).toBe(700)
+    expect(rowMessageWidth('界.js', metrics)).toBe(657)
+    expect(rowMessageWidth('x'.repeat(40), metrics)).toBe(552)
   })
 })
 
 describe('opening a row', () => {
-  const metrics: ConsoleMetrics = { char: 1, message: 10, locationMax: 4, gap: 0 }
+  const metrics: ConsoleMetrics = {
+    char: 1,
+    measure: (text) => text.length,
+    message: 10,
+    locationMax: 4,
+    gap: 0
+  }
   const layout = (changes: Partial<ConsoleLayout> = {}): ConsoleLayout => ({
     wrap: false,
     metrics,

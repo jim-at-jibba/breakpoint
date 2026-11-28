@@ -642,12 +642,18 @@ function useConsoleMetrics(probe: React.RefObject<HTMLDivElement | null>): Conso
   useLayoutEffect(() => {
     const element = probe.current
     if (!element) return
+    const canvas = document.createElement('canvas').getContext('2d')
+    const sample = element.querySelector<HTMLElement>('[data-probe="char"]')
+    if (!canvas || !sample) return
     const measure = (): void => {
       const width = (selector: string): number =>
         element.querySelector<HTMLElement>(selector)?.getBoundingClientRect().width ?? 0
       const row = element.querySelector<HTMLElement>('[data-probe="message"]')
+      const style = getComputedStyle(sample)
+      canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
       const next: ConsoleMetrics = {
         char: width('[data-probe="char"]') / PROBE_CHARS,
+        measure: (text: string): number => canvas.measureText(text).width,
         message: width('[data-probe="message"] [data-probe-cell]'),
         locationMax: width('[data-probe="location"] [data-probe-cell]'),
         gap: row ? Number.parseFloat(getComputedStyle(row).columnGap) || 0 : 0

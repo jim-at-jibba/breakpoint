@@ -298,15 +298,15 @@ export function shownBadges(badges: readonly ConsolePaneBadge[]): {
  * objects it logged, each expandable into its properties and those into theirs; and, when
  * it carries several panes, one line per pane's entry.
  *
- * Wrapping is arithmetic, not measurement. The message is monospaced, so how many
- * characters fit a line is the width of the message column over the width of one
- * character, both measured once per resize rather than once per row.
+ * ASCII uses the monospaced character width; fallback glyphs use font advances.
+ * Neither requires measuring rows in the DOM.
  */
 
 /** What the view measured, once per resize, that wrapping needs. All CSS pixels. */
 export interface ConsoleMetrics {
   /** The width of one character of the message's monospaced font. */
   readonly char: number
+  readonly measure: (text: string) => number
   /** The message column's width on a line with no location: every line beneath a row. */
   readonly message: number
   /** The widest a location may be drawn, which is a share of the row. */
@@ -315,40 +315,60 @@ export interface ConsoleMetrics {
   readonly gap: number
 }
 
-/** Characters that fit a line beneath a row; unbounded until anything has been measured. */
-export function detailColumns(metrics: ConsoleMetrics | null): number {
-  if (!metrics || metrics.char <= 0) return Infinity
-  return Math.max(1, Math.floor(metrics.message / metrics.char))
-}
-
-/**
- * Characters that fit the row's own message column, which is narrower than the lines
- * beneath it by its location, drawn as wide as its text up to its share of the row.
- */
-export function rowColumns(location: string | null, metrics: ConsoleMetrics | null): number {
-  if (!metrics || metrics.char <= 0) return Infinity
-  const taken =
-    location === null
-      ? 0
-      : Math.min(location.length * metrics.char, metrics.locationMax) + metrics.gap
-  return Math.max(1, Math.floor((metrics.message - taken) / metrics.char))
+export function rowMessageWidth(location: string | null, metrics: ConsoleMetrics): number {
+  if (location === null) return metrics.message
+  const taken = Math.min(metrics.measure(location), metrics.locationMax) + metrics.gap
+  return Math.max(0, metrics.message - taken)
 }
 
 /** A tab as the console draws one, so a column count is a character count. */
 const TAB = '  '
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+const printableAscii = /^[ -~]*$/
 
-/**
- * Text as lines of at most `first` characters, then `rest`: the first is the row's own
- * message column, the rest the lines beneath it. Line breaks in the text are kept, which
- * is what opening a message is for. A line breaks after its last space that fits, or
- * mid-word when a word is longer than the line.
- */
-export function wrapText(text: string, first: number, rest: number = first): string[] {
+interface WrapOptions {
+  text: string
+  first: number
+  rest?: number
+  char: number
+  measure: ConsoleMetrics['measure']
+}
+
+export function wrapText({ text, first, rest = first, char, measure }: WrapOptions): string[] {
   const lines: string[] = []
   for (const paragraph of text.replace(/\t/g, TAB).split(/\r\n|\r|\n/)) {
+    if (!printableAscii.test(paragraph)) {
+      const units = Array.from(graphemes.segment(paragraph), ({ segment }) => ({
+        segment,
+        width: printableAscii.test(segment) ? char : measure(segment)
+      }))
+      for (let start = 0; start < units.length;) {
+        const width = lines.length === 0 ? first : rest
+        let used = 0
+        let end = start
+        let space = -1
+        while (end < units.length) {
+          const unit = units[end]
+          if (unit.segment === ' ' && end > start) space = end
+          if (end > start && used + unit.width > width) break
+          used += unit.width
+          end++
+        }
+        const trimSpace = end < units.length && space > start
+        const cut = trimSpace ? space : end
+        lines.push(
+          units
+            .slice(start, cut)
+            .map((unit) => unit.segment)
+            .join('')
+        )
+        start = trimSpace ? cut + 1 : cut
+      }
+      continue
+    }
     let remaining = paragraph
     do {
-      const width = lines.length === 0 ? first : rest
+      const width = Math.max(1, Math.floor((lines.length === 0 ? first : rest) / char))
       if (remaining.length <= width) {
         lines.push(remaining)
         break
@@ -367,23 +387,33 @@ export function wrapText(text: string, first: number, rest: number = first): str
  * rest beneath it. Cached per entry and widths, since an entry never changes and the list
  * is laid out again with every batch that arrives.
  */
-export function messageLines(
-  entry: ConsoleEntry,
-  location: string | null,
+function messageLines({
+  entry,
+  location,
+  metrics
+}: {
+  entry: ConsoleEntry
+  location: string | null
   metrics: ConsoleMetrics | null
-): readonly string[] {
-  const first = rowColumns(location, metrics)
-  const rest = detailColumns(metrics)
+}): readonly string[] {
   const cached = wrapped.get(entry)
-  if (cached && cached.first === first && cached.rest === rest) return cached.lines
-  const lines = wrapText(entry.text, first, rest)
-  wrapped.set(entry, { first, rest, lines })
+  if (cached && cached.metrics === metrics && cached.location === location) return cached.lines
+  const lines = metrics
+    ? wrapText({
+        text: entry.text,
+        first: rowMessageWidth(location, metrics),
+        rest: metrics.message,
+        char: metrics.char,
+        measure: metrics.measure
+      })
+    : entry.text.replace(/\t/g, TAB).split(/\r\n|\r|\n/)
+  wrapped.set(entry, { metrics, location, lines })
   return lines
 }
 
 const wrapped = new WeakMap<
   ConsoleEntry,
-  { first: number; rest: number; lines: readonly string[] }
+  { metrics: ConsoleMetrics | null; location: string | null; lines: readonly string[] }
 >()
 
 /**
@@ -510,7 +540,7 @@ export function isOpenable(group: ConsoleGroup, layout: ConsoleLayout = CLAMPED_
   return (
     group.entries.length > 1 ||
     entry.objects.length > 0 ||
-    messageLines(entry, rowLocation(entry), layout.metrics).length > 1
+    messageLines({ entry, location: rowLocation(entry), metrics: layout.metrics }).length > 1
   )
 }
 
@@ -544,7 +574,9 @@ export function consoleLines(
     const open = expanded.size > 0 && isExpanded(group, expanded)
     const [entry] = group.entries
     const message =
-      open || layout.wrap ? messageLines(entry, rowLocation(entry), layout.metrics) : null
+      open || layout.wrap
+        ? messageLines({ entry, location: rowLocation(entry), metrics: layout.metrics })
+        : null
     const full = message !== null && message.length > 1
     lines.push({
       kind: 'group',
