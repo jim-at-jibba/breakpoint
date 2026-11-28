@@ -1,0 +1,33 @@
+open 0 {"revision":1,"cursor":0,"project":{"name":"shop","repoPath":"/private/var/folders/_2/zddbq_c953dgnqkw_2p13mv40000gn/T/bp-repos-jyXoQF/shop","startUrl":"http://127.0.0.1:53517/resolution","allowedOrig
+AC5 location shown: src/widget.js:8:9 data-opens= true
+AC5 editor received argv[1]: /private/var/folders/_2/zddbq_c953dgnqkw_2p13mv40000gn/T/bp-repos-jyXoQF/shop/src/widget.js:8:9
+AC5 expected prefix: /var/folders/_2/zddbq_c953dgnqkw_2p13mv40000gn/T/bp-repos-jyXoQF/shop/src/widget.js
+AC5 row expanded after location click: false
+AC5 widget.js line 1..6:
+1: function inner() {
+2:   throw new RangeError('thrown from the repo');
+3: }
+4: function outer() {
+5:   inner();
+6: }
+7: window.fromTheRepo = outer;
+8: console.warn('warned from the repo');
+9: 
+AC1 initial: long aria-expanded= false  short role= null  text lines= 0
+AC1/2 clamped line heights: [22] n= 5
+AC1 after click: aria-expanded= true  extra text lines= 4
+AC1 all 120 words present once, in order: true 120
+AC2 expanded (row open) line heights: [22] n= 9
+AC1 after second click: text lines= 0
+AC2 wrap on: aria-pressed= true  long data-wrapped= true  short data-wrapped= false
+AC2 wrap-on line heights: [22] n= 9
+AC2 wrap off again: text lines= 0
+AC3 level1 id: id: 7
+AC3 level2 name: name: 'Ada'  address depth= 2
+AC3 level3 city: city: 'Leeds'
+AC3 line heights with nested objects open: [22] n= 15
+setAllowedOrigins {"id":"test","ok":true,"data":{"origins":["http://127.0.0.1:53517"]}}
+navigate away: code 0
+AC4 children after collapse: 0
+AC4 note data-note= gone  text= "no longer live: the page that logged this has gone"
+AC4 error entries after: [["console.exception",null,"Uncaught RangeError: thrown from the repo"],["console.exception",null,"Uncaught RangeError: thrown from the repo"],["console.exception",null,"Uncaught RangeError: thrown from the repo"]]

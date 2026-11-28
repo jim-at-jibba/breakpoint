@@ -1,0 +1,15 @@
+
+ RUN  v3.2.7 /Users/mrbest/code/other/breakpoint/feature-78-opening-a-row-the-full-message-wrapping
+
+ ✓ src/main/services/source-service.test.ts (9 tests) 13ms
+ ✓ src/shared/console-rows.test.ts (66 tests) 6ms
+ ✓ src/shared/cli-reference.test.ts (27 tests) 5ms
+ ✓ src/main/routes.test.ts (126 tests) 14ms
+ ✓ src/main/services/pane-service.test.ts (89 tests) 905ms
+   ✓ expanding a logged object > holds at most 1000 entries’ handles per pane, dropping the oldest  640ms
+
+ Test Files  5 passed (5)
+      Tests  317 passed (317)
+   Start at  20:10:51
+   Duration  1.21s (transform 262ms, setup 0ms, collect 496ms, tests 943ms, environment 0ms, prepare 170ms)
+
