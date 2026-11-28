@@ -1,0 +1,12 @@
+
+ RUN  v3.2.7 /Users/mrbest/code/other/breakpoint/fix-64-a-pane-s-error-count-is-zeroed-when-its
+
+ ✓ src/shared/panes.test.ts (39 tests) 4ms
+ ✓ src/main/services/pane-service.test.ts (89 tests) 955ms
+   ✓ expanding a logged object > holds at most 1000 entries’ handles per pane, dropping the oldest  660ms
+
+ Test Files  2 passed (2)
+      Tests  128 passed (128)
+   Start at  20:05:16
+   Duration  1.33s (transform 148ms, setup 0ms, collect 226ms, tests 959ms, environment 0ms, prepare 69ms)
+

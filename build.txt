@@ -1,0 +1,5 @@
+../../out/renderer/assets/inter-latin-wght-normal-Dx4kXJAl.woff2            48.26 kB
+../../out/renderer/assets/inter-latin-ext-wght-normal-DO1Apj_S.woff2        85.07 kB
+../../out/renderer/assets/index-BFNuKvRR.css                                69.72 kB
+../../out/renderer/assets/index-OVKQ-RTU.js                              1,420.23 kB
+✓ built in 1.04s

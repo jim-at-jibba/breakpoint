@@ -1,0 +1,3 @@
+errors per pane after /console: 5,5,5
+navigate pane 1 to / : {"id":"test","ok":true,"data":{"results":[{"pane":"c393da0b-0e94-46d8-8f18-97bb5f53384f","outcome":"value","text":"'http://127.0.0.1:51456/'"}]}}
+errors per pane after navigating pane 1 (page replaced): 0,5,5
