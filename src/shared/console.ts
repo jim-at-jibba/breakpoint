@@ -237,6 +237,7 @@ export function propertiesOf(result: unknown): {
     .flatMap((list) => (Array.isArray(list) ? list : []))
     .filter(isRecord)
   const properties: ObjectProperty[] = []
+  const names = new Set<string>()
   let truncated = descriptors.length > MAX_EXPANDED_PROPERTIES
   for (const descriptor of descriptors.slice(0, MAX_EXPANDED_PROPERTIES)) {
     const name = typeof descriptor.name === 'string' ? descriptor.name : ''
@@ -245,11 +246,13 @@ export function propertiesOf(result: unknown): {
       : isRecord(descriptor.get) || isRecord(descriptor.set)
         ? '(...)'
         : 'undefined'
+    const label = truncateText(name, MAX_PROPERTY_TEXT_BYTES)
     const short = {
-      name: truncateText(name, MAX_PROPERTY_TEXT_BYTES),
+      name: label,
       value: truncateText(value, MAX_PROPERTY_TEXT_BYTES),
-      expandable: valueHandle(descriptor) !== null
+      expandable: label === name && !names.has(name) && valueHandle(descriptor) !== null
     }
+    names.add(name)
     if (short.name !== name || short.value !== value) truncated = true
     properties.push(short)
   }

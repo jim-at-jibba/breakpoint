@@ -661,6 +661,16 @@ describe('an object expanded', () => {
     expect(propertiesOf(undefined)).toEqual({ properties: [], truncated: false })
     expect(propertiesOf({ result: 'nope' })).toEqual({ properties: [], truncated: false })
   })
+
+  it('offers only nodes addressable by the displayed property name', () => {
+    const object = { type: 'object', objectId: 'nested' }
+    const long = 'x'.repeat(MAX_PROPERTY_TEXT_BYTES + 1)
+    const expanded = propertiesOf({
+      result: [value(object, long), value(object, '[[Prototype]]')],
+      internalProperties: [value(object, '[[Prototype]]')]
+    })
+    expect(expanded.properties.map((property) => property.expandable)).toEqual([false, true, false])
+  })
 })
 
 describe('an evaluation', () => {
