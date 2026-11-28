@@ -349,7 +349,8 @@ export type StackFrame = SourceLocation & {
   readonly function: string
 }
 
-type TruncatedField = 'path' | 'message' | 'url' | 'text' | 'error' | 'args' | 'location' | 'stack'
+type TruncatedField =
+  'path' | 'message' | 'url' | 'text' | 'error' | 'args' | 'objects' | 'location' | 'stack'
 
 const TEXT_FIELDS = ['path', 'url', 'message', 'text', 'error'] as const
 
@@ -725,7 +726,18 @@ export function entryForRead(entry: Entry): Entry {
     const text = fields[field]
     if (typeof text === 'string') shorten(field, text, truncateText(text))
   }
-  if (entry.type === 'console.message') shorten('args', entry.args, truncateArgs(entry.args))
+  if (entry.type === 'console.message') {
+    const args = truncateArgs(entry.args)
+    shorten('args', entry.args, args)
+    let bytes = 2
+    for (const [index, arg] of entry.objects.entries()) {
+      bytes += String(arg).length + (index === 0 ? 0 : 1)
+      if (arg >= args.length || bytes > MAX_ENTRY_TEXT_BYTES) {
+        shorten('objects', entry.objects, Object.freeze(entry.objects.slice(0, index)))
+        break
+      }
+    }
+  }
   if (entry.type === 'console.message' || entry.type === 'console.exception') {
     shorten('location', entry.location, truncateLocation(entry.location))
     shorten('stack', entry.stack, truncateStack(entry.stack))

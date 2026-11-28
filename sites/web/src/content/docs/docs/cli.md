@@ -424,9 +424,9 @@ when an entry was written, so it can trail the page by up to that half second.
 A pane whose attachment failed hears nothing, and so does one whose console could not be
 captured (`pane.consoleFailed`). Both are degraded, so neither reads as a quiet pane.
 
-`text`, `error`, `args`, `location` and `stack` are shortened on reads like `message` and
-named in `truncated`. A list is shortened as a whole: `args` and `stack` keep as many
-leading items as fit.
+`text`, `error`, `args`, `objects`, `location` and `stack` are shortened on reads like
+`message` and named in `truncated`. Lists keep as many leading items as fit; `objects`
+only refers to argument previews included in the read.
 
 Every other producer, such as network, arrives with the feature that observes it, in this
 same payload and on this same cursor.

@@ -779,10 +779,13 @@ describe('console entries', () => {
 
   it('bound the number of previews as well as their length', () => {
     const log = new EventLog()
-    log.append('pane-1', message({ args: Array.from({ length: 100_000 }, () => 'ab') }))
+    const args = Array.from({ length: 100_000 }, () => '')
+    log.append('pane-1', message({ args, objects: args.map((_, index) => index) }))
     const [entry] = log.read().entries
     if (entry.type !== 'console.message') throw new Error(entry.type)
-    expect(entry.truncated).toEqual(['args'])
+    expect(entry.truncated).toEqual(['args', 'objects'])
+    expect(withinLimit(entry.objects)).toBe(true)
+    expect(entry.objects.at(-1)).toBeLessThan(entry.args.length)
     expect(withinLimit(entry.args)).toBe(true)
     expect(entry.args.length).toBeGreaterThan(1)
   })
