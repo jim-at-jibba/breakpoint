@@ -581,7 +581,7 @@ export class PaneService {
 
   /**
    * The page has handled a rejection it had left unhandled, so the pane's count gives it
-   * back. Its entry stays: the log is history, and the rejection did happen ([ADR-0006]).
+   * back. Its entry stays in the append-only event log ([ADR-0006]).
    * Only a rejection this page's count still holds is given back, and only once.
    */
   exceptionRevoked(pane: string, exceptionId: number): void {

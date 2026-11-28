@@ -1079,7 +1079,6 @@ describe("hearing a pane's console", () => {
     expect(panes.statuses()[mobile.id].errors).toBe(1)
     // A revocation is the page's that threw it: an id in another pane is another rejection.
     expect(panes.statuses()[tablet.id].errors).toBe(1)
-    // The log is history, and the rejection happened.
     await Promise.all([mobileEntry, tabletEntry])
     expect(panes.statuses()[mobile.id].errors).toBe(1)
     expect(log.read({ since: cursor }).entries).toEqual([
