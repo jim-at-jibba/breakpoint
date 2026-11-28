@@ -1,5 +1,5 @@
 import { indexAtOrAfter, type ConsoleEntry } from './console-feed'
-import type { ObjectProperty } from './console'
+import { MAX_EXPANSION_DEPTH, type ObjectProperty } from './console'
 import type { ConsoleLevel, SourceLocation } from './event-log'
 import type { Pane } from './project'
 
@@ -68,11 +68,7 @@ export function consoleRow(entry: ConsoleEntry, panes: ConsolePanes): ConsoleRow
     pane: known ? { id, label: known.name, color: known.index } : { id, label: id, color: null },
     time: formatTime(entry.time),
     message: oneLine(entry.text),
-    location: location
-      ? formatLocation(location)
-      : entry.type === 'console.message' && entry.url
-        ? lastSegment(entry.url)
-        : null,
+    location: rowLocation(entry),
     locationTitle: location
       ? (location.path ?? location.url)
       : entry.type === 'console.message'
@@ -295,8 +291,8 @@ export function shownBadges(badges: readonly ConsolePaneBadge[]): {
  * Opening a row ([#78]): what a row clamps, laid out as more lines beneath it, every one
  * of them the row's height, so opening a row adds lines rather than measuring one
  * ([ADR-0024]). An opened row shows, in order: the rest of its message, wrapped; the
- * objects it logged, each expandable into its properties and those into theirs; and, when
- * it carries several panes, one line per pane's entry.
+ * objects it logged, each expandable into its properties and those into theirs. A row
+ * carrying several panes lists each entry followed by its own objects.
  *
  * ASCII uses the monospaced character width; fallback glyphs use font advances.
  * Neither requires measuring rows in the DOM.
@@ -417,7 +413,7 @@ const wrapped = new WeakMap<
 >()
 
 /**
- * An object an opened row can read: one of its first entry's arguments, or a property
+ * An object an opened row can read: one of an entry's arguments, or a property
  * reached from one by `path`. Expanding it asks `panes.expand` while the page that logged
  * it lives, and says so once it has gone ([ADR-0021]).
  */
@@ -544,11 +540,6 @@ export function isOpenable(group: ConsoleGroup, layout: ConsoleLayout = CLAMPED_
   )
 }
 
-/** Whether a row can expand into one line per pane: only one carrying several entries. */
-export function isExpandable(group: ConsoleGroup): boolean {
-  return group.entries.length > 1
-}
-
 /**
  * Whether a row is open, given the cursors the reader opened. Any of its entries counts,
  * so a row whose first entry was evicted stays open.
@@ -564,11 +555,15 @@ function rowLocation(entry: ConsoleEntry): string | null {
   return entry.type === 'console.message' && entry.url ? lastSegment(entry.url) : null
 }
 
-export function consoleLines(
-  groups: readonly ConsoleGroup[],
-  expanded: ReadonlySet<number>,
-  layout: ConsoleLayout = CLAMPED_LAYOUT
-): ConsoleLine[] {
+export function consoleLines({
+  groups,
+  expanded,
+  layout = CLAMPED_LAYOUT
+}: {
+  groups: readonly ConsoleGroup[]
+  expanded: ReadonlySet<number>
+  layout?: ConsoleLayout
+}): ConsoleLine[] {
   const lines: ConsoleLine[] = []
   for (const group of groups) {
     const open = expanded.size > 0 && isExpanded(group, expanded)
@@ -598,12 +593,19 @@ export function consoleLines(
       }
     }
     if (!open) continue
-    for (const { node, value } of loggedObjects(entry)) {
-      objectLines(lines, group.cursor, node, null, value, true, 0, layout.objects)
-    }
-    if (isExpandable(group)) {
-      for (const each of group.entries) {
+    for (const each of group.entries) {
+      if (group.entries.length > 1) {
         lines.push({ kind: 'entry', key: `e${each.cursor}`, cursor: group.cursor, entry: each })
+      }
+      for (const { node, value } of loggedObjects(each)) {
+        objectLines({
+          lines,
+          cursor: group.cursor,
+          node,
+          value,
+          expandable: true,
+          objects: layout.objects
+        })
       }
     }
   }
@@ -611,19 +613,30 @@ export function consoleLines(
 }
 
 /** An object's line, and while it is open, what expanding it has answered beneath it. */
-function objectLines(
-  lines: ConsoleLine[],
-  cursor: number,
-  node: ObjectNode,
-  name: string | null,
-  value: string,
-  expandable: boolean,
-  depth: number,
+function objectLines({
+  lines,
+  cursor,
+  node,
+  value,
+  expandable: hasChildren,
+  objects,
+  occurrence = 0
+}: {
+  lines: ConsoleLine[]
+  cursor: number
+  node: ObjectNode
+  value: string
+  expandable: boolean
   objects: ObjectTree
-): void {
+  occurrence?: number
+}): void {
   const key = objectKey(node)
+  const depth = node.path.length
+  const name = node.path.at(-1) ?? null
+  const lineKey = hasChildren ? `o${key}` : `l${key}:${occurrence}`
+  const expandable = hasChildren && depth <= MAX_EXPANSION_DEPTH
   const open = expandable && objects.open.has(key)
-  lines.push({ kind: 'object', key: `o${key}`, cursor, node, depth, name, value, expandable, open })
+  lines.push({ kind: 'object', key: lineKey, cursor, node, depth, name, value, expandable, open })
   if (!open) return
   const state = objects.states.get(key) ?? { status: 'loading' }
   const note = (kind: ObjectNote, text: string | null = null): void => {
@@ -637,21 +650,25 @@ function objectLines(
     case 'failed':
       note('failed', state.message)
       return
-    case 'live':
+    case 'live': {
       if (state.properties.length === 0) note('empty')
+      // Distinct symbol keys can have the same display name. They are leaves, not addressable paths.
+      const leaves = new Map<string, number>()
       for (const property of state.properties) {
-        objectLines(
+        const occurrence = leaves.get(property.name) ?? 0
+        if (!property.expandable) leaves.set(property.name, occurrence + 1)
+        objectLines({
           lines,
           cursor,
-          { ...node, path: [...node.path, property.name] },
-          property.name,
-          property.value,
-          property.expandable,
-          depth + 1,
-          objects
-        )
+          node: { ...node, path: [...node.path, property.name] },
+          value: property.value,
+          expandable: property.expandable,
+          objects,
+          occurrence
+        })
       }
       if (state.truncated) note('truncated')
+    }
   }
 }
 

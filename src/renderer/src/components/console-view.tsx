@@ -113,7 +113,7 @@ export function ConsoleView({
   useEffect(() => followFloor(display.floor), [followFloor, display.floor])
   const asked = useMemo(() => replLines(repl.exchanges, filter), [repl.exchanges, filter])
   const lines = useMemo(
-    () => mergeLines<ConsoleLine, ReplLine>(consoleLines(groups, expanded, layout), asked),
+    () => mergeLines<ConsoleLine, ReplLine>(consoleLines({ groups, expanded, layout }), asked),
     [groups, expanded, layout, asked]
   )
   const scroller = useRef<HTMLDivElement>(null)

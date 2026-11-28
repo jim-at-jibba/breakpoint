@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { MAX_EXPANSION_DEPTH } from './console'
 import type { ConsoleEntry } from './console-feed'
 import type { ConsoleLevel } from './event-log'
 import {
@@ -31,6 +32,7 @@ import {
   type ConsoleLayout,
   type ConsoleLine,
   type ConsoleMetrics,
+  type ObjectNode,
   type ObjectState
 } from './console-rows'
 import { createProject } from './project'
@@ -320,11 +322,14 @@ describe('expanding a row', () => {
   ])
 
   it('is one line per row while nothing is expanded', () => {
-    expect(consoleLines(groups, new Set()).map((line) => line.key)).toEqual(['g1', 'g2'])
+    expect(consoleLines({ groups, expanded: new Set() }).map((line) => line.key)).toEqual([
+      'g1',
+      'g2'
+    ])
   })
 
   it('shows each entry beneath its row, each with its own time and location', () => {
-    const lines = consoleLines(groups, new Set([1]))
+    const lines = consoleLines({ groups, expanded: new Set([1]) })
 
     expect(lines.map((line) => line.key)).toEqual(['g1', 'e1', 'e3', 'e4', 'g2'])
     const shown = lines.flatMap((line) =>
@@ -338,7 +343,9 @@ describe('expanding a row', () => {
   })
 
   it('keeps every line of a row at the row’s cursor, so lines stay in cursor order', () => {
-    expect(consoleLines(groups, new Set([1])).map((line) => line.cursor)).toEqual([1, 1, 1, 1, 2])
+    expect(consoleLines({ groups, expanded: new Set([1]) }).map((line) => line.cursor)).toEqual([
+      1, 1, 1, 1, 2
+    ])
   })
 
   it('stays open when the entry it was opened by is evicted', () => {
@@ -349,7 +356,10 @@ describe('expanding a row', () => {
   })
 
   it('never expands a row carrying one entry: there is nothing to separate', () => {
-    expect(consoleLines(groups, new Set([2])).map((line) => line.key)).toEqual(['g1', 'g2'])
+    expect(consoleLines({ groups, expanded: new Set([2]) }).map((line) => line.key)).toEqual([
+      'g1',
+      'g2'
+    ])
   })
 })
 
@@ -357,7 +367,10 @@ describe('holding the reader’s place', () => {
   const H = CONSOLE_ROW_HEIGHT
   /** One pane saying the same thing again and again: a row per entry. */
   const rows = (...cursors: number[]): ConsoleLine[] =>
-    consoleLines(collapseConsole(cursors.map((cursor) => message({ cursor }))), new Set())
+    consoleLines({
+      groups: collapseConsole(cursors.map((cursor) => message({ cursor }))),
+      expanded: new Set()
+    })
 
   it('follows the newest entry while pinned to the bottom', () => {
     expect(scrollTarget(rows(1, 2, 3, 4, 5), null, 2 * H)).toBe(3 * H)
@@ -388,20 +401,23 @@ describe('holding the reader’s place', () => {
     const same = (cursor: number, pane: string): MessageEntry =>
       message({ cursor, pane, text: 'same' })
     const lines = (entries: MessageEntry[]): ConsoleLine[] =>
-      consoleLines(collapseConsole([message({ cursor: 1 }), ...entries]), new Set([2]))
+      consoleLines({
+        groups: collapseConsole([message({ cursor: 1 }), ...entries]),
+        expanded: new Set([2])
+      })
     const before = lines([same(2, first.id), same(3, second.id), same(4, third.id)])
     const anchor = anchorAt(before, 3 * H + 5)!
     expect(anchor).toMatchObject({ key: 'e3', cursor: 2 })
 
-    const after = consoleLines(
-      collapseConsole([
+    const after = consoleLines({
+      groups: collapseConsole([
         same(2, first.id),
         same(3, second.id),
         same(4, third.id),
         message({ cursor: 9 })
       ]),
-      new Set([2])
-    )
+      expanded: new Set([2])
+    })
     expect(scrollTarget(after, anchor, 2 * H)).toBe(2 * H + 5)
   })
 
@@ -610,14 +626,14 @@ describe('opening a row', () => {
     )
 
   it('stays clamped to one line until it is opened', () => {
-    expect(shape(consoleLines(groups, new Set(), layout()))).toEqual([
+    expect(shape(consoleLines({ groups, expanded: new Set(), layout: layout() }))).toEqual([
       'g1 (clamped)',
       'g2 (clamped)'
     ])
   })
 
   it('opened, shows its whole message, wrapped into lines of the row’s height beneath it', () => {
-    expect(shape(consoleLines(groups, new Set([1]), layout()))).toEqual([
+    expect(shape(consoleLines({ groups, expanded: new Set([1]), layout: layout() }))).toEqual([
       'g1 one two',
       't1:1 three four',
       't1:2 five six',
@@ -626,7 +642,9 @@ describe('opening a row', () => {
   })
 
   it('with wrapping on, shows every message whole without opening anything', () => {
-    expect(shape(consoleLines(groups, new Set(), layout({ wrap: true })))).toEqual([
+    expect(
+      shape(consoleLines({ groups, expanded: new Set(), layout: layout({ wrap: true }) }))
+    ).toEqual([
       'g1 one two',
       't1:1 three four',
       't1:2 five six',
@@ -645,7 +663,7 @@ describe('opening a row', () => {
   })
 
   it('adds lines rather than height: every line, opened or not, is one row high', () => {
-    const lines = consoleLines(groups, new Set([1]), layout({ wrap: true }))
+    const lines = consoleLines({ groups, expanded: new Set([1]), layout: layout({ wrap: true }) })
     // Placement is arithmetic over the line count, with nothing measured.
     expect(scrollTarget(lines, null, 0)).toBe(lines.length * CONSOLE_ROW_HEIGHT)
     expect(consoleRowHeight()).toBe(CONSOLE_ROW_HEIGHT)
@@ -660,15 +678,19 @@ describe('reading a logged object in its row', () => {
     objects: [1]
   })
   const groups = collapseConsole([logged])
-  const root = { entry: 5, arg: 1, path: [] }
-  const customer = { entry: 5, arg: 1, path: ['customer'] }
-  const lines = (open: object[], states: [object, ObjectState][]): ConsoleLine[] =>
-    consoleLines(groups, new Set([5]), {
-      wrap: false,
-      metrics: null,
-      objects: {
-        open: new Set(open.map((node) => objectKey(node as typeof root))),
-        states: new Map(states.map(([node, state]) => [objectKey(node as typeof root), state]))
+  const root: ObjectNode = { entry: 5, arg: 1, path: [] }
+  const customer: ObjectNode = { ...root, path: ['customer'] }
+  const lines = (open: ObjectNode[], states: [ObjectNode, ObjectState][]): ConsoleLine[] =>
+    consoleLines({
+      groups,
+      expanded: new Set([5]),
+      layout: {
+        wrap: false,
+        metrics: null,
+        objects: {
+          open: new Set(open.map(objectKey)),
+          states: new Map(states.map(([node, state]) => [objectKey(node), state]))
+        }
       }
     })
   const read = (all: ConsoleLine[]): string[] =>
@@ -684,9 +706,66 @@ describe('reading a logged object in its row', () => {
 
   it('lists each argument that was an object, closed, once the row is opened', () => {
     expect(read(lines([], []))).toEqual(['#: {id: 7, customer: {…}} ▸'])
-    expect(
-      read(consoleLines(groups, new Set(), { wrap: false, metrics: null, objects: NO_OBJECTS }))
-    ).toEqual([])
+    expect(read(consoleLines({ groups, expanded: new Set() }))).toEqual([])
+  })
+
+  it('places each object under its own pane and opens it independently', () => {
+    const grouped = collapseConsole([logged, { ...logged, pane: first.id, cursor: 8 }])
+    const secondRoot: ObjectNode = { ...root, entry: 8 }
+    const shown = consoleLines({
+      groups: grouped,
+      expanded: new Set([5]),
+      layout: {
+        wrap: false,
+        metrics: null,
+        objects: { open: new Set([objectKey(secondRoot)]), states: new Map() }
+      }
+    })
+    expect(shown).toMatchObject([
+      { kind: 'group' },
+      { kind: 'entry', entry: { cursor: 5 } },
+      { kind: 'object', node: root, expandable: true, open: false },
+      { kind: 'entry', entry: { cursor: 8 } },
+      { kind: 'object', node: secondRoot, expandable: true, open: true },
+      { kind: 'note', note: 'loading' }
+    ])
+    expect(shown.every((line) => line.cursor === grouped[0].cursor)).toBe(true)
+  })
+
+  it('allows the deepest valid request and shows its children without offering another request', () => {
+    const chain: ObjectNode[] = Array.from({ length: MAX_EXPANSION_DEPTH + 2 }, (_, depth) => ({
+      ...root,
+      path: Array.from({ length: depth }, () => 'next')
+    }))
+    const state: ObjectState = {
+      status: 'live',
+      properties: [{ name: 'next', value: '{}', expandable: true }],
+      truncated: false
+    }
+    const shown = lines(
+      chain,
+      chain.map((node) => [node, state])
+    )
+    expect(shown.slice(-2)).toMatchObject([
+      { depth: MAX_EXPANSION_DEPTH, expandable: true, open: true },
+      { depth: MAX_EXPANSION_DEPTH + 1, expandable: false, open: false }
+    ])
+  })
+
+  it('keeps duplicate leaf names distinct and their keys stable when a sibling opens', () => {
+    const state: ObjectState = {
+      status: 'live',
+      properties: [
+        { name: 'Symbol(x)', value: '{}', expandable: true },
+        { name: 'Symbol(x)', value: '1', expandable: false },
+        { name: 'Symbol(x)', value: '2', expandable: false }
+      ],
+      truncated: false
+    }
+    const before = lines([root], [[root, state]]).map((line) => line.key)
+    const after = lines([root, { ...root, path: ['Symbol(x)'] }], [[root, state]])
+    expect(new Set(before).size).toBe(before.length)
+    expect(after.filter((line) => line.kind !== 'note').map((line) => line.key)).toEqual(before)
   })
 
   it('reads as its properties once expanded, and nests', () => {
@@ -757,7 +836,7 @@ describe('reading a logged object in its row', () => {
         stack: []
       }
     ])
-    const opened = consoleLines(thrown, new Set([9]))
+    const opened = consoleLines({ groups: thrown, expanded: new Set([9]) })
     expect(opened.find((line) => line.kind === 'object')).toMatchObject({
       node: { entry: 9, arg: 0, path: [] },
       value: 'Error: nope'
