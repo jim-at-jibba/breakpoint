@@ -373,8 +373,8 @@ page's own scripts ran:
 
 | `type` | Fields | When |
 | --- | --- | --- |
-| `console.message` | `level`, `source`, `text`, `args`, `url`, `location`, `stack` | The page called `console.*`, or the browser said something about the page |
-| `console.exception` | `rejection`, `text`, `error`, `location`, `stack` | Something was thrown and not caught, or a promise was rejected with no handler (`rejection: true`) |
+| `console.message` | `level`, `source`, `text`, `args`, `objects`, `url`, `location`, `stack` | The page called `console.*`, or the browser said something about the page |
+| `console.exception` | `rejection`, `text`, `error`, `objects`, `location`, `stack` | Something was thrown and not caught, or a promise was rejected with no handler (`rejection: true`) |
 
 `level` is one of `debug`, `log`, `info`, `warn` and `error`. `source` is `console` for the
 page's own calls; for the browser's messages it says what kind of message it is, such as
@@ -387,11 +387,14 @@ replayed when the attachment is made, and a replayed object keeps only its name,
 `Object` or `Array(2)`, not its properties.
 
 An entry never holds the object itself, because the object lasts only as long as its page
-does. While the page that logged it lives, `panes.expand` reads an argument's properties,
-using the entry's `cursor` and the argument's index. An exception's thrown value is argument
-`0`. Once that pane has navigated, reloaded or gone, the same call answers
-`{ "live": false }` instead of failing. It answers the same for an argument that was never
-an object. No command reaches it yet: the console will draw it.
+does. `objects` lists the indices of the arguments that were objects, such as `[1]` for
+`console.log("order", order)`. An exception's thrown value is argument `0`, so its `objects`
+is `[0]` when what was thrown was an object. While the page that logged it lives,
+`panes.expand` reads an argument's properties, using the entry's `cursor` and the
+argument's index. A property whose value is itself an object says `expandable`, and naming
+it in `path` reads its properties in turn. Once that pane has navigated, reloaded or gone,
+the same call answers `{ "live": false }` instead of failing. It answers the same for an
+argument that was never an object. No command reaches it: the Console draws it.
 
 `location` is where it happened, or `null`, and `stack` is up to 32 frames, innermost
 first. Both have `url`, a `line` and `column` counted from 1, `resolution` and `path`, and
@@ -421,9 +424,9 @@ when an entry was written, so it can trail the page by up to that half second.
 A pane whose attachment failed hears nothing, and so does one whose console could not be
 captured (`pane.consoleFailed`). Both are degraded, so neither reads as a quiet pane.
 
-`text`, `error`, `args`, `location` and `stack` are shortened on reads like `message` and
-named in `truncated`. A list is shortened as a whole: `args` and `stack` keep as many
-leading items as fit.
+`text`, `error`, `args`, `objects`, `location` and `stack` are shortened on reads like
+`message` and named in `truncated`. Lists keep as many leading items as fit; `objects`
+only refers to argument previews included in the read.
 
 Every other producer, such as network, arrives with the feature that observes it, in this
 same payload and on this same cursor.
@@ -650,7 +653,7 @@ Every route is reachable from every surface; there is no window-only behaviour.
 | `log.read` | `{ "since": 12, "within": 300000, "pane": id, "level": "warn", "errors": true, "changes": true }`, each optional; none for the whole log. `within` is milliseconds; `errors` refuses `level` beside it; `changes` reads only changes, and narrows the others rather than replacing them | `{ "entries": [], "cursor": n, "droppedBefore"? }` | `breakpoint logs`, `breakpoint changes` |
 | `panes.add` | `{ "preset": "mobile" }`, or `{ "width": 390, "height": 844 }` | `{ "pane": { … }, "index": n }`: the pane with its `status`, and where it was put | the window, the socket |
 | `panes.evaluate` | `{ "expression": "innerWidth", "pane": id }`; `pane` is optional, and without it every pane is asked. Top-level `await` resolves | `{ "results": [{ "pane", "outcome", "text" }] }`: one per pane asked, in the project's order. `outcome` is `value`, `thrown` when the expression threw, or `failed` when the pane could not be asked, such as with no attachment or no answer within 10 seconds; none of them fails the call. `text` is the answer as the console prints it. Nothing is written to the log. No command reaches it yet: `breakpoint eval` arrives with the Evaluate tier | the window, the socket |
-| `panes.expand` | `{ "cursor": 12, "arg": 1 }`: an entry's cursor, and which of its arguments; `arg` is `0` if left out | `{ "live": true, "properties": [{ "name", "value" }], "truncated": false }`, or `{ "live": false }` once the page that logged it has gone | the socket |
+| `panes.expand` | `{ "cursor": 12, "arg": 1, "path": ["customer"] }`: an entry's cursor, which of its arguments, and the property names to follow down from it; `arg` is `0` and `path` is empty if left out, and `path` reaches at most 32 deep | `{ "live": true, "properties": [{ "name", "value", "expandable" }], "truncated": false }`, or `{ "live": false }` once the page that logged it has gone, or when `path` names no object | the window, the socket |
 | `panes.list` | none | `{ "panes": [ … ] }`: each pane with its `status` | the socket |
 | `panes.openDevTools` | `{ "pane": id }` | `{ "opened": true }`; `false` when the pane has no page to open it on yet. Opens real Chromium DevTools on the pane's page, in a window of its own. It sits beside Breakpoint's attachment rather than replacing it: the pane's console still reaches the log while it is open, and closing it changes nothing. No command reaches it | the window, the socket |
 | `panes.remove` | `{ "pane": id }` | `{ "pane": { … } }`: the pane that was removed | the window, the socket |
@@ -666,6 +669,7 @@ Every route is reachable from every surface; there is no window-only behaviour.
 | `project.setLayout` | `{ "layout": "focus", "focusedPane": id }`; `focusedPane` is optional | `{ "layout", "focusedPane" }` | the window, the socket |
 | `project.setZoom` | `{ "zoom": 50 }`, or `"fit"` | `{ "zoom": 50 }` | the window, the socket |
 | `project.state` | none | the state snapshot | `breakpoint state` |
+| `sources.open` | `{ "cursor": 12 }`: the entry whose location to open | `{ "opened": true, "path": "src/App.tsx" }`. Opens the file the entry's resolved `location` names, in the open project's repo, at its line: in your editor if one can be found, otherwise with the system's default app for the file. It finds your editor from `LAUNCH_EDITOR`, then from the editors already running, then from `VISUAL` and `EDITOR`. `opened` is `false` when there is nothing to open: the entry is gone, its location did not resolve, the project has no repo, or the file is no longer there, in which case `path` still names it. No command reaches it | the window, the socket |
 
 The state snapshot is
 `{ "revision": n, "cursor": n, "project": …, "panes": { … }, "certificates": { … }, "theme": { … }, "switcher": { … }, "panel": { … }, "console": { … } }`,

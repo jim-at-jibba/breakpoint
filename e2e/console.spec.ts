@@ -633,8 +633,8 @@ test('a logged object expands over the socket while its page lives, and says so 
     data: {
       live: true,
       properties: expect.arrayContaining([
-        { name: 'id', value: '7' },
-        { name: 'name', value: "'Ada'" }
+        { name: 'id', value: '7', expandable: false },
+        { name: 'name', value: "'Ada'", expandable: false }
       ]),
       truncated: false
     }

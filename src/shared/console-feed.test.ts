@@ -21,6 +21,7 @@ function said(cursor: number, pane = 'mobile', text = `entry ${cursor}`): Consol
     source: 'console',
     text,
     args: [text],
+    objects: [],
     url: null,
     location: null,
     stack: []

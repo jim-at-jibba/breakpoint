@@ -12,6 +12,7 @@ function said(text: string): ConsoleEntryBody {
     source: 'console',
     text,
     args: [text],
+    objects: [],
     url: null,
     location: null,
     stack: []

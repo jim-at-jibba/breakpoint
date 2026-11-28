@@ -1,5 +1,6 @@
 import { Button } from '@renderer/components/ui/button'
 import { useConsole } from '@renderer/hooks/use-console'
+import { useObjects } from '@renderer/hooks/use-objects'
 import { useRepl } from '@renderer/hooks/use-repl'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { BanIcon } from 'lucide-react'
@@ -19,18 +20,23 @@ import {
   isFiltering,
   NO_CONSOLE_FILTER,
   toggleInSet,
-  isExpandable,
   isExpanded,
+  isOpenable,
   scrollTarget,
   shownBadges,
   type ConsoleAnchor,
   type ConsoleFilter,
   type ConsoleGroup,
+  type ConsoleLayout,
   type ConsoleLine,
+  type ConsoleMetrics,
   type ConsolePaneBadge,
   type ConsolePanes,
-  type ConsoleRow
+  type ConsoleRow,
+  type ObjectNode,
+  type ObjectNote
 } from '../../../shared/console-rows'
+import type { ConsoleEntry } from '../../../shared/console-feed'
 import { CONSOLE_LEVELS, type ConsoleLevel } from '../../../shared/event-log'
 import {
   evaluationLevel,
@@ -49,9 +55,15 @@ const OVERSCAN = 20
 /**
  * The Console tab: every console entry the log retains, collapsed ([ADR-0023]) so the same
  * message from several panes is one row carrying their badges, one fixed-height line per
- * row ([ADR-0024]), virtualised so only what is on screen is drawn. Clicking a row that
- * carries several panes expands it into one line per entry beneath it, each with its own
- * time and location, so the copies can be checked for really being identical.
+ * row ([ADR-0024]), virtualised so only what is on screen is drawn.
+ *
+ * Clicking a row opens it ([#78]) into more lines of the same height beneath it: the rest
+ * of its message, wrapped; each object it logged, expandable into its properties while the
+ * page that logged it lives; and, when it carries several panes, one line per entry, each
+ * with its own time and location, so the copies can be checked for really being identical.
+ * Wrapping on shows every message whole without opening anything. Either way a line is a
+ * row high, and wrapping is a character count over a width measured once per resize.
+ * Clicking a resolved location opens the file at its line ([ADR-0027]).
  *
  * At the bottom it follows new entries. Scrolled up, it holds the line at the top of the
  * viewport where it is while entries arrive below and old ones are evicted above: the
@@ -85,15 +97,24 @@ export function ConsoleView({
   const [refused, setRefused] = useState<string | null>(null)
   const inView = useMemo(() => filterConsole(entries, filter), [entries, filter])
   const groups = useMemo(() => collapseConsole(inView), [inView])
-  /** The cursors of the rows the reader expanded; a row is open while any entry of it is. */
+  /** The cursors of the rows the reader opened; a row is open while any entry of it is. */
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set())
+  /** Every message whole, wrapped, without opening its row. This window's, like a filter. */
+  const [wrap, setWrap] = useState(false)
+  const { objects, toggle: toggleObject, closeEntries } = useObjects(entries)
+  const probe = useRef<HTMLDivElement>(null)
+  const metrics = useConsoleMetrics(probe)
+  const layout = useMemo<ConsoleLayout>(
+    () => ({ wrap, metrics, objects }),
+    [wrap, metrics, objects]
+  )
   const repl = useRepl()
   const followFloor = repl.followFloor
   useEffect(() => followFloor(display.floor), [followFloor, display.floor])
   const asked = useMemo(() => replLines(repl.exchanges, filter), [repl.exchanges, filter])
   const lines = useMemo(
-    () => mergeLines<ConsoleLine, ReplLine>(consoleLines(groups, expanded), asked),
-    [groups, expanded, asked]
+    () => mergeLines<ConsoleLine, ReplLine>(consoleLines({ groups, expanded, layout }), asked),
+    [groups, expanded, layout, asked]
   )
   const scroller = useRef<HTMLDivElement>(null)
   /** `null` is pinned to the bottom; otherwise the line the reader is holding. */
@@ -144,7 +165,24 @@ export function ConsoleView({
     }
   }
 
+  async function openSource(cursor: number): Promise<void> {
+    try {
+      const response = await window.breakpoint.invoke('sources.open', { cursor })
+      if (!response.ok) setRefused(response.error.message)
+      else if (!response.data.opened) {
+        setRefused(
+          response.data.path === null
+            ? 'that location is not a file in this repo'
+            : `could not open ${response.data.path}: it is no longer there`
+        )
+      } else setRefused(null)
+    } catch (error) {
+      setRefused(error instanceof Error ? error.message : String(error))
+    }
+  }
+
   function toggle(group: ConsoleGroup): void {
+    if (isExpanded(group, expanded)) closeEntries(group.entries)
     setExpanded((current) => {
       const next = new Set(current)
       if (isExpanded(group, current)) for (const entry of group.entries) next.delete(entry.cursor)
@@ -165,13 +203,17 @@ export function ConsoleView({
         aria-label="Console"
       >
         <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+          <MetricsProbe probe={probe} />
           {virtualizer.getVirtualItems().map((item) => (
             <ConsoleLineView
               key={item.key}
               line={lines[item.index]}
               panes={lookup}
               expanded={expanded}
+              layout={layout}
               onToggle={toggle}
+              onObject={toggleObject}
+              onSource={(cursor) => void openSource(cursor)}
               top={item.start}
             />
           ))}
@@ -191,6 +233,8 @@ export function ConsoleView({
         filter={filter}
         onChange={setFilter}
         preserveLog={display.preserveLog}
+        wrap={wrap}
+        onWrap={setWrap}
         onClear={() => void call('app.clearConsole', undefined)}
         onPreserveLog={(preserveLog) => void call('app.setPreserveLog', { preserveLog })}
       />
@@ -231,25 +275,60 @@ const LEVEL_WASH: Readonly<Record<ConsoleLevel, string>> = {
   debug: ''
 }
 
-const ROW =
-  'absolute left-0 flex w-full items-center gap-[var(--bp-space-3)] overflow-hidden border-b border-[var(--bp-border)] px-[var(--bp-space-3)] font-mono text-[length:var(--bp-text-sm)]'
+/** A line's shape, wherever it is placed. */
+const LINE =
+  'flex w-full items-center gap-[var(--bp-space-3)] overflow-hidden px-[var(--bp-space-3)] font-mono text-[length:var(--bp-text-sm)]'
+
+/** A line beneath an opened row: placed like a row, and part of it, so not ruled off. */
+const DETAIL = `absolute left-0 ${LINE}`
+
+/** A row, ruled off from the next. */
+const ROW = `${DETAIL} border-b border-[var(--bp-border)]`
 
 function ConsoleLineView({
   line,
   panes,
   expanded,
+  layout,
   onToggle,
+  onObject,
+  onSource,
   top
 }: {
   line: ConsoleLine | ReplLine
   panes: ConsolePanes
   expanded: ReadonlySet<number>
+  layout: ConsoleLayout
   onToggle: (group: ConsoleGroup) => void
+  onObject: (node: ObjectNode) => void
+  onSource: (cursor: number) => void
   top: number
 }): React.JSX.Element {
   if (line.kind === 'input' || line.kind === 'result') {
     return <ReplLineView line={line} panes={panes} top={top} />
   }
+  if (line.kind === 'text') {
+    return (
+      <div
+        className={DETAIL}
+        style={{ top, height: consoleRowHeight() }}
+        data-testid="console-text"
+        data-row={line.cursor}
+      >
+        <DetailIndent />
+        <span
+          className={`min-w-0 flex-1 overflow-hidden whitespace-pre ${
+            line.level === 'error' ? 'text-[color:var(--bp-error)]' : 'text-[color:var(--bp-ink)]'
+          }`}
+          data-testid="console-message"
+        >
+          {line.text}
+        </span>
+      </div>
+    )
+  }
+  if (line.kind === 'object') return <ObjectLineView line={line} top={top} onObject={onObject} />
+  if (line.kind === 'note') return <NoteLineView line={line} top={top} />
   if (line.kind === 'entry') {
     const row = consoleRow(line.entry, panes)
     return (
@@ -261,28 +340,101 @@ function ConsoleLineView({
         data-row={line.cursor}
         data-level={row.level}
       >
-        <Columns row={row} badges={[row.pane]} />
+        <Columns
+          row={row}
+          badges={[row.pane]}
+          head={null}
+          onSource={sourceOf(line.entry, onSource)}
+        />
       </div>
     )
   }
 
   const { group } = line
   const row = consoleGroupRow(group, panes)
-  const expandable = isExpandable(group)
-  const open = isExpanded(group, expanded)
+  const openable = isOpenable(group, layout)
+  const open = openable && isExpanded(group, expanded)
   const toggle = (): void => onToggle(group)
   return (
     <div
-      className={`${ROW} ${LEVEL_WASH[row.level]}${expandable ? ' cursor-pointer' : ''}`}
+      className={`${line.head === null ? ROW : DETAIL} ${LEVEL_WASH[row.level]}${
+        openable ? ' cursor-pointer' : ''
+      }`}
       style={{ top, height: consoleRowHeight() }}
       data-testid="console-row"
       data-cursor={row.key}
       data-level={row.level}
       data-panes={row.badges.map((badge) => badge.id).join(' ')}
-      {...(expandable && {
+      data-wrapped={line.head !== null}
+      {...(openable && {
         role: 'button',
         tabIndex: 0,
         'aria-expanded': open,
+        onClick: toggle,
+        onKeyDown: (event: React.KeyboardEvent) => {
+          if (event.target !== event.currentTarget) return
+          if (event.key !== 'Enter' && event.key !== ' ') return
+          event.preventDefault()
+          toggle()
+        }
+      })}
+    >
+      <Columns
+        row={row}
+        badges={row.badges}
+        head={line.head}
+        onSource={sourceOf(group.entries[0], onSource)}
+      />
+    </div>
+  )
+}
+
+/** How a row's location opens its file, when it resolved to one ([ADR-0027]). */
+function sourceOf(entry: ConsoleEntry, onSource: (cursor: number) => void): (() => void) | null {
+  return entry.location?.resolution === 'resolved' ? () => onSource(entry.cursor) : null
+}
+
+/**
+ * The fixed columns' width, empty, so a line beneath a row starts where its message does.
+ * The same spans as a row's, so the two can never disagree about where that is.
+ */
+function DetailIndent(): React.JSX.Element {
+  return (
+    <>
+      <span className="w-[var(--bp-console-level-w)] flex-none" aria-hidden />
+      <span className="w-[var(--bp-console-pane-w)] flex-none" aria-hidden />
+      <span className="w-[var(--bp-console-time-w)] flex-none" aria-hidden />
+    </>
+  )
+}
+
+/** A depth of an object tree, indented one step per level beneath the message's start. */
+function depthIndent(depth: number): React.CSSProperties {
+  return { paddingLeft: `calc(var(--bp-space-5) * ${depth})` }
+}
+
+function ObjectLineView({
+  line,
+  top,
+  onObject
+}: {
+  line: Extract<ConsoleLine, { kind: 'object' }>
+  top: number
+  onObject: (node: ObjectNode) => void
+}): React.JSX.Element {
+  const toggle = (): void => onObject(line.node)
+  return (
+    <div
+      className={`${DETAIL}${line.expandable ? ' cursor-pointer' : ''}`}
+      style={{ top, height: consoleRowHeight() }}
+      data-testid="console-object"
+      data-row={line.cursor}
+      data-depth={line.depth}
+      data-name={line.name ?? ''}
+      {...(line.expandable && {
+        role: 'button',
+        tabIndex: 0,
+        'aria-expanded': line.open,
         onClick: toggle,
         onKeyDown: (event: React.KeyboardEvent) => {
           if (event.key !== 'Enter' && event.key !== ' ') return
@@ -291,17 +443,84 @@ function ConsoleLineView({
         }
       })}
     >
-      <Columns row={row} badges={row.badges} />
+      <DetailIndent />
+      <span
+        className="flex min-w-0 flex-1 items-center gap-[var(--bp-space-2)] overflow-hidden whitespace-nowrap"
+        style={depthIndent(line.depth)}
+      >
+        <span
+          className="w-[var(--bp-console-level-w)] flex-none text-center text-[length:var(--bp-text-micro)] text-[color:var(--bp-ink-faint)]"
+          aria-hidden
+        >
+          {line.expandable ? (line.open ? '▾' : '▸') : ''}
+        </span>
+        {line.name !== null && (
+          <span className="flex-none text-[color:var(--bp-accent-ink)]">{line.name}:</span>
+        )}
+        <span
+          className="min-w-0 flex-1 truncate text-[color:var(--bp-ink)]"
+          title={line.value}
+          data-testid="console-object-value"
+        >
+          {line.value}
+        </span>
+      </span>
+    </div>
+  )
+}
+
+const NOTE_TEXT: Readonly<Record<Exclude<ObjectNote, 'failed'>, string>> = {
+  loading: 'reading…',
+  gone: 'no longer live: the page that logged this has gone',
+  empty: 'no properties',
+  truncated: 'more properties than are shown'
+}
+
+function NoteLineView({
+  line,
+  top
+}: {
+  line: Extract<ConsoleLine, { kind: 'note' }>
+  top: number
+}): React.JSX.Element {
+  const text =
+    line.note === 'failed' ? `could not read this: ${line.text ?? ''}` : NOTE_TEXT[line.note]
+  return (
+    <div
+      className={DETAIL}
+      style={{ top, height: consoleRowHeight() }}
+      data-testid="console-object-note"
+      data-row={line.cursor}
+      data-note={line.note}
+    >
+      <DetailIndent />
+      <span
+        className={`min-w-0 flex-1 truncate italic ${
+          line.note === 'failed'
+            ? 'text-[color:var(--bp-error)]'
+            : 'text-[color:var(--bp-ink-faint)]'
+        }`}
+        style={depthIndent(line.depth + 1)}
+        title={text}
+      >
+        {text}
+      </span>
     </div>
   )
 }
 
 function Columns({
   row,
-  badges
+  badges,
+  head,
+  onSource
 }: {
   row: ConsoleRow
   badges: readonly ConsolePaneBadge[]
+  /** The first line of the whole message, when the row shows all of it; else clamped. */
+  head: string | null
+  /** Opens the location's file, when it resolved to one. */
+  onSource: (() => void) | null
 }): React.JSX.Element {
   const { shown, more } = shownBadges(badges)
   return (
@@ -338,25 +557,125 @@ function Columns({
         {row.time}
       </span>
       <span
-        className={`min-w-0 flex-1 truncate whitespace-nowrap ${
-          row.level === 'error' ? 'text-[color:var(--bp-error)]' : 'text-[color:var(--bp-ink)]'
-        }`}
-        title={row.message}
+        className={`min-w-0 flex-1 ${
+          head === null ? 'truncate whitespace-nowrap' : 'overflow-hidden whitespace-pre'
+        } ${row.level === 'error' ? 'text-[color:var(--bp-error)]' : 'text-[color:var(--bp-ink)]'}`}
+        title={head === null ? row.message : undefined}
         data-testid="console-message"
       >
-        {row.message}
+        {head ?? row.message}
       </span>
-      {row.location !== null && (
-        <span
-          className="max-w-[40%] flex-none truncate text-[color:var(--bp-ink-faint)]"
-          title={row.locationTitle ?? undefined}
-          data-testid="console-location"
-        >
-          {row.location}
-        </span>
-      )}
+      {row.location !== null &&
+        (onSource ? (
+          <button
+            type="button"
+            className="max-w-[40%] flex-none cursor-pointer truncate text-[color:var(--bp-ink-faint)] underline-offset-2 hover:text-[color:var(--bp-accent-ink)] hover:underline focus-visible:text-[color:var(--bp-accent-ink)] focus-visible:underline focus-visible:outline-none"
+            title={row.locationTitle ?? undefined}
+            aria-label={`Open ${row.location}`}
+            data-testid="console-location"
+            data-opens="true"
+            onClick={(event) => {
+              // The location opens its file; it does not open the row as well.
+              event.stopPropagation()
+              onSource()
+            }}
+          >
+            {row.location}
+          </button>
+        ) : (
+          <span
+            className="max-w-[40%] flex-none truncate text-[color:var(--bp-ink-faint)]"
+            title={row.locationTitle ?? undefined}
+            data-testid="console-location"
+            data-opens="false"
+          >
+            {row.location}
+          </span>
+        ))}
     </>
   )
+}
+
+/**
+ * Lines of the list's own shape, never drawn, measured once per resize: how wide one
+ * character of the message is, how wide the message column is on a line with no
+ * location, and the widest a location may be. That is everything wrapping needs, so no
+ * row is ever measured ([ADR-0024]).
+ */
+function MetricsProbe({
+  probe
+}: {
+  probe: React.RefObject<HTMLDivElement | null>
+}): React.JSX.Element {
+  return (
+    <div
+      ref={probe}
+      className="invisible absolute top-0 left-0 h-0 w-full overflow-hidden"
+      aria-hidden
+    >
+      <div className={LINE} data-probe="message">
+        <DetailIndent />
+        <span className="min-w-0 flex-1" data-probe-cell />
+      </div>
+      <div className={LINE} data-probe="location">
+        <DetailIndent />
+        <span className="min-w-0 flex-1" />
+        <span className="max-w-[40%] flex-none overflow-hidden whitespace-nowrap" data-probe-cell>
+          {PROBE_TEXT}
+        </span>
+      </div>
+      <span className="font-mono text-[length:var(--bp-text-sm)] whitespace-pre" data-probe="char">
+        {PROBE_TEXT.slice(0, PROBE_CHARS)}
+      </span>
+    </div>
+  )
+}
+
+/** Characters measured for one character's width: enough to average out rounding. */
+const PROBE_CHARS = 100
+/** Long enough to fill any location's share of any row. */
+const PROBE_TEXT = '0'.repeat(2_000)
+
+/** What the probe measures, kept current as the list's width changes. */
+function useConsoleMetrics(probe: React.RefObject<HTMLDivElement | null>): ConsoleMetrics | null {
+  const [metrics, setMetrics] = useState<ConsoleMetrics | null>(null)
+  useLayoutEffect(() => {
+    const element = probe.current
+    if (!element) return
+    const canvas = document.createElement('canvas').getContext('2d')
+    const sample = element.querySelector<HTMLElement>('[data-probe="char"]')
+    if (!canvas || !sample) return
+    const measure = (): void => {
+      const width = (selector: string): number =>
+        element.querySelector<HTMLElement>(selector)?.getBoundingClientRect().width ?? 0
+      const row = element.querySelector<HTMLElement>('[data-probe="message"]')
+      const style = getComputedStyle(sample)
+      canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+      const next: ConsoleMetrics = {
+        char: width('[data-probe="char"]') / PROBE_CHARS,
+        measure: (text: string): number => canvas.measureText(text).width,
+        message: width('[data-probe="message"] [data-probe-cell]'),
+        locationMax: width('[data-probe="location"] [data-probe-cell]'),
+        gap: row ? Number.parseFloat(getComputedStyle(row).columnGap) || 0 : 0
+      }
+      setMetrics((current) =>
+        current &&
+        current.char === next.char &&
+        current.message === next.message &&
+        current.locationMax === next.locationMax &&
+        current.gap === next.gap
+          ? current
+          : next.char > 0
+            ? next
+            : null
+      )
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [probe])
+  return metrics
 }
 
 function Badge({
@@ -404,6 +723,8 @@ function ConsoleFilterBar({
   filter,
   onChange,
   preserveLog,
+  wrap,
+  onWrap,
   onClear,
   onPreserveLog
 }: {
@@ -411,6 +732,8 @@ function ConsoleFilterBar({
   filter: ConsoleFilter
   onChange: (filter: ConsoleFilter) => void
   preserveLog: boolean
+  wrap: boolean
+  onWrap: (wrap: boolean) => void
   onClear: () => void
   onPreserveLog: (preserveLog: boolean) => void
 }): React.JSX.Element {
@@ -512,6 +835,16 @@ function ConsoleFilterBar({
         className="h-[var(--bp-badge-h)] w-[var(--bp-stroke)] flex-none bg-[var(--bp-border)]"
         aria-hidden
       />
+      <button
+        type="button"
+        aria-pressed={wrap}
+        className={`${CHIP} ${wrap ? CHIP_ON : CHIP_OFF}`}
+        onClick={() => onWrap(!wrap)}
+        title="Show every message whole, wrapped, without opening its row"
+        data-testid="console-wrap"
+      >
+        wrap
+      </button>
       <button
         type="button"
         aria-pressed={preserveLog}

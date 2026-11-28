@@ -12,9 +12,11 @@ import {
   isRouteName,
   type RouteName,
   type RouteParams,
+  type ExpansionRequest,
   type RoutePayload,
   type Surface
 } from '../shared/routes'
+import { MAX_EXPANSION_DEPTH } from '../shared/console'
 import { isThemePreference } from '../shared/theme'
 import { isPanelSide, isPanelSize } from '../shared/panel'
 import { expandUrl } from '../shared/urls'
@@ -24,6 +26,7 @@ import { CertificateService } from './services/certificate-service'
 import { PaneService } from './services/pane-service'
 import { PresetService } from './services/preset-service'
 import { ProjectService } from './services/project-service'
+import { SourceService } from './services/source-service'
 
 /**
  * The route table. One name, one service method, JSON in and JSON out.
@@ -162,24 +165,53 @@ function expectEvaluation(raw: unknown): ParamsOk<'panes.evaluate'> | ParamsBad 
   return { ok: true, params: { expression, pane } }
 }
 
-const EXPANSION_SHAPE = 'this route takes { cursor } and optionally { arg }'
+function expectCursorOnly(raw: unknown): ParamsOk<'sources.open'> | ParamsBad {
+  const shape = 'this route takes { cursor }: the entry whose location to open'
+  const request = asParams(raw)
+  if (!request) return { ok: false, message: shape }
+  const unknown = unknownFields(request, ['cursor'])
+  if (unknown.length > 0) return { ok: false, message: `${shape}, not ${unknown.join(', ')}` }
+  const { cursor } = request
+  if (!isCursorPosition(cursor)) {
+    return { ok: false, message: 'cursor must be a cursor position: an integer of 0 or more' }
+  }
+  return { ok: true, params: { cursor } }
+}
+
+const EXPANSION_SHAPE = 'this route takes { cursor } and optionally { arg, path }'
 
 function expectExpansion(raw: unknown): ParamsOk<'panes.expand'> | ParamsBad {
   const request = asParams(raw)
   if (!request) return { ok: false, message: EXPANSION_SHAPE }
-  const unknown = unknownFields(request, ['cursor', 'arg'])
+  const unknown = unknownFields(request, ['cursor', 'arg', 'path'])
   if (unknown.length > 0) {
     return { ok: false, message: `${EXPANSION_SHAPE}, not ${unknown.join(', ')}` }
   }
-  const { cursor, arg } = request
+  const { cursor, arg, path } = request
   if (!isCursorPosition(cursor)) {
     return { ok: false, message: 'cursor must be a cursor position: an integer of 0 or more' }
   }
-  if (arg === undefined) return { ok: true, params: { cursor } }
-  if (typeof arg !== 'number' || !Number.isInteger(arg) || arg < 0) {
-    return { ok: false, message: 'arg must be the index of an argument: an integer of 0 or more' }
+  const params: ExpansionRequest = { cursor }
+  if (arg !== undefined) {
+    if (typeof arg !== 'number' || !Number.isInteger(arg) || arg < 0) {
+      return { ok: false, message: 'arg must be the index of an argument: an integer of 0 or more' }
+    }
+    params.arg = arg
   }
-  return { ok: true, params: { cursor, arg } }
+  if (path !== undefined) {
+    if (
+      !Array.isArray(path) ||
+      path.length > MAX_EXPANSION_DEPTH ||
+      !path.every((name) => typeof name === 'string')
+    ) {
+      return {
+        ok: false,
+        message: `path must be a list of at most ${MAX_EXPANSION_DEPTH} property names`
+      }
+    }
+    params.path = path
+  }
+  return { ok: true, params }
 }
 
 /**
@@ -559,6 +591,7 @@ export interface Services {
   panes: PaneService
   presets: PresetService
   project: ProjectService
+  sources: SourceService
 }
 
 export function createRouteTable(services: Services): RouteTable {
@@ -686,6 +719,10 @@ export function createRouteTable(services: Services): RouteTable {
     'project.state': {
       parseParams: expectNoParams,
       handle: () => ({ payload: services.project.snapshot() })
+    },
+    'sources.open': {
+      parseParams: expectCursorOnly,
+      handle: async ({ cursor }) => ({ payload: await services.sources.open(cursor) })
     }
   }
 }

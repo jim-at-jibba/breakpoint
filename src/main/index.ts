@@ -28,6 +28,8 @@ import { PresetStore } from './services/preset-store'
 import { ProjectService } from './services/project-service'
 import { ProjectStore } from './services/project-store'
 import { SettingsStore } from './services/settings-store'
+import { SourceService } from './services/source-service'
+import { openInEditor } from './adapters/editor'
 import { StateFeed } from './state-feed'
 import { NativeThemeHost } from './theme-host'
 import { APP_THEME_BACKGROUND } from '../shared/theme'
@@ -252,7 +254,8 @@ if (!hasSingleInstanceLock) {
         log,
         panes,
         presets,
-        project: projects
+        project: projects,
+        sources: new SourceService(log, () => projects.repoPath(), openInEditor)
       })
     )
 

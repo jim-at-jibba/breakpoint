@@ -11,6 +11,7 @@ import {
   MAX_PROPERTY_TEXT_BYTES,
   MAX_STACK_FRAMES,
   handlesIn,
+  propertyHandle,
   propertiesOf
 } from './console'
 import type { ConsoleEntryBody } from './event-log'
@@ -52,6 +53,17 @@ describe('the domains the attachment enables', () => {
 })
 
 describe('a console call', () => {
+  it('says which of its arguments were objects, and never what they were', () => {
+    const order = { type: 'object', objectId: 'order-1', description: 'Object' }
+    const entry = consoleEntryFor(
+      'Runtime.consoleAPICalled',
+      consoleCall('log', [text('order'), order, { type: 'number', value: 3, description: '3' }])
+    )
+
+    expect(entry).toMatchObject({ args: ['order', 'Object', '3'], objects: [1] })
+    expect(JSON.stringify(entry)).not.toContain('order-1')
+  })
+
   it('becomes a message at its level, with its text, one preview per argument, and where it was made', () => {
     expect(
       consoleEntryFor(
@@ -64,6 +76,7 @@ describe('a console call', () => {
       source: 'console',
       text: 'ready 3',
       args: ['ready', '3'],
+      objects: [],
       url: null,
       // One-based, the way an editor counts, and not yet resolved.
       location: { url: APP, line: 10, column: 5, resolution: 'failed', path: null },
@@ -276,12 +289,19 @@ describe('an exception', () => {
     }
   }
 
+  it('says what was thrown was an object when there is one behind it to expand', () => {
+    const withHandle = details({ exception: { ...thrown, objectId: 'thrown-1' } })
+    expect(consoleEntryFor('Runtime.exceptionThrown', withHandle)).toMatchObject({ objects: [0] })
+    expect(consoleEntryFor('Runtime.exceptionThrown', details())).toMatchObject({ objects: [] })
+  })
+
   it('uncaught becomes a console.exception with its headline, what was thrown, and a trimmed stack', () => {
     expect(consoleEntryFor('Runtime.exceptionThrown', details())).toEqual({
       type: 'console.exception',
       rejection: false,
       text: "Uncaught TypeError: Cannot read properties of undefined (reading 'map')",
       error: "TypeError: Cannot read properties of undefined (reading 'map')",
+      objects: [],
       location: { url: APP, line: 4, column: 11, resolution: 'failed', path: null },
       stack: [
         { function: 'render', url: APP, line: 4, column: 11, resolution: 'failed', path: null },
@@ -360,6 +380,7 @@ describe("the browser's own messages", () => {
       source: 'network',
       text: 'Failed to load resource: net::ERR_FAILED',
       args: [],
+      objects: [],
       url: 'http://127.0.0.1:4000/data.json',
       location: null,
       stack: []
@@ -562,6 +583,7 @@ describe('an object expanded', () => {
             type: 'object',
             className: 'Object',
             description: 'Object',
+            objectId: 'nested-1',
             preview: {
               type: 'object',
               description: 'Object',
@@ -581,15 +603,36 @@ describe('an object expanded', () => {
 
     expect(propertiesOf(result)).toEqual({
       properties: [
-        { name: 'id', value: '7' },
-        { name: 'name', value: "'Ada'" },
-        { name: 'nested', value: '{deep: true}' },
-        { name: 'total', value: '(...)' },
-        { name: 'gone', value: 'null' },
-        { name: '[[Prototype]]', value: 'Object' }
+        { name: 'id', value: '7', expandable: false },
+        { name: 'name', value: "'Ada'", expandable: false },
+        // Only an object with a handle behind it can be read further.
+        { name: 'nested', value: '{deep: true}', expandable: true },
+        { name: 'total', value: '(...)', expandable: false },
+        { name: 'gone', value: 'null', expandable: false },
+        { name: '[[Prototype]]', value: 'Object', expandable: false }
       ],
       truncated: false
     })
+  })
+
+  it('names the handle behind a property, which is how an expansion nests', () => {
+    const result = {
+      result: [
+        value({ type: 'number', value: 7, description: '7' }, 'id'),
+        value({ type: 'object', description: 'Object', objectId: 'user-1' }, 'user'),
+        value({ type: 'object', subtype: 'null', value: null, objectId: 'never' }, 'gone')
+      ],
+      internalProperties: [
+        { name: '[[Prototype]]', value: { type: 'object', objectId: 'proto-1' } }
+      ]
+    }
+
+    expect(propertyHandle(result, 'user')).toBe('user-1')
+    expect(propertyHandle(result, '[[Prototype]]')).toBe('proto-1')
+    expect(propertyHandle(result, 'id')).toBeNull()
+    expect(propertyHandle(result, 'gone')).toBeNull()
+    expect(propertyHandle(result, 'missing')).toBeNull()
+    expect(propertyHandle(null, 'user')).toBeNull()
   })
 
   it(`keeps at most ${MAX_EXPANDED_PROPERTIES} properties, and says it kept fewer`, () => {
@@ -617,6 +660,16 @@ describe('an object expanded', () => {
   it('of something that is not an answer has no properties', () => {
     expect(propertiesOf(undefined)).toEqual({ properties: [], truncated: false })
     expect(propertiesOf({ result: 'nope' })).toEqual({ properties: [], truncated: false })
+  })
+
+  it('offers only nodes addressable by the displayed property name', () => {
+    const object = { type: 'object', objectId: 'nested' }
+    const long = 'x'.repeat(MAX_PROPERTY_TEXT_BYTES + 1)
+    const expanded = propertiesOf({
+      result: [value(object, long), value(object, '[[Prototype]]')],
+      internalProperties: [value(object, '[[Prototype]]')]
+    })
+    expect(expanded.properties.map((property) => property.expandable)).toEqual([false, true, false])
   })
 })
 

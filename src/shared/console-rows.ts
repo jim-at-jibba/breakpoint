@@ -1,4 +1,5 @@
 import { indexAtOrAfter, type ConsoleEntry } from './console-feed'
+import { MAX_EXPANSION_DEPTH, type ObjectProperty } from './console'
 import type { ConsoleLevel, SourceLocation } from './event-log'
 import type { Pane } from './project'
 
@@ -67,11 +68,7 @@ export function consoleRow(entry: ConsoleEntry, panes: ConsolePanes): ConsoleRow
     pane: known ? { id, label: known.name, color: known.index } : { id, label: id, color: null },
     time: formatTime(entry.time),
     message: oneLine(entry.text),
-    location: location
-      ? formatLocation(location)
-      : entry.type === 'console.message' && entry.url
-        ? lastSegment(entry.url)
-        : null,
+    location: rowLocation(entry),
     locationTitle: location
       ? (location.path ?? location.url)
       : entry.type === 'console.message'
@@ -291,9 +288,190 @@ export function shownBadges(badges: readonly ConsolePaneBadge[]): {
 }
 
 /**
+ * Opening a row ([#78]): what a row clamps, laid out as more lines beneath it, every one
+ * of them the row's height, so opening a row adds lines rather than measuring one
+ * ([ADR-0024]). An opened row shows, in order: the rest of its message, wrapped; the
+ * objects it logged, each expandable into its properties and those into theirs. A row
+ * carrying several panes lists each entry followed by its own objects.
+ *
+ * ASCII uses the monospaced character width; fallback glyphs use font advances.
+ * Neither requires measuring rows in the DOM.
+ */
+
+/** What the view measured, once per resize, that wrapping needs. All CSS pixels. */
+export interface ConsoleMetrics {
+  /** The width of one character of the message's monospaced font. */
+  readonly char: number
+  readonly measure: (text: string) => number
+  /** The message column's width on a line with no location: every line beneath a row. */
+  readonly message: number
+  /** The widest a location may be drawn, which is a share of the row. */
+  readonly locationMax: number
+  /** The gap between a row's columns. */
+  readonly gap: number
+}
+
+export function rowMessageWidth(location: string | null, metrics: ConsoleMetrics): number {
+  if (location === null) return metrics.message
+  const taken = Math.min(metrics.measure(location), metrics.locationMax) + metrics.gap
+  return Math.max(0, metrics.message - taken)
+}
+
+/** A tab as the console draws one, so a column count is a character count. */
+const TAB = '  '
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+const printableAscii = /^[ -~]*$/
+
+interface WrapOptions {
+  text: string
+  first: number
+  rest?: number
+  char: number
+  measure: ConsoleMetrics['measure']
+}
+
+export function wrapText({ text, first, rest = first, char, measure }: WrapOptions): string[] {
+  const lines: string[] = []
+  for (const paragraph of text.replace(/\t/g, TAB).split(/\r\n|\r|\n/)) {
+    if (!printableAscii.test(paragraph)) {
+      const units = Array.from(graphemes.segment(paragraph), ({ segment }) => ({
+        segment,
+        width: printableAscii.test(segment) ? char : measure(segment)
+      }))
+      for (let start = 0; start < units.length;) {
+        const width = lines.length === 0 ? first : rest
+        let used = 0
+        let end = start
+        let space = -1
+        while (end < units.length) {
+          const unit = units[end]
+          if (unit.segment === ' ' && end > start) space = end
+          if (end > start && used + unit.width > width) break
+          used += unit.width
+          end++
+        }
+        const trimSpace = end < units.length && space > start
+        const cut = trimSpace ? space : end
+        lines.push(
+          units
+            .slice(start, cut)
+            .map((unit) => unit.segment)
+            .join('')
+        )
+        start = trimSpace ? cut + 1 : cut
+      }
+      continue
+    }
+    let remaining = paragraph
+    do {
+      const width = Math.max(1, Math.floor((lines.length === 0 ? first : rest) / char))
+      if (remaining.length <= width) {
+        lines.push(remaining)
+        break
+      }
+      const space = remaining.lastIndexOf(' ', width)
+      const cut = space > 0 ? space : width
+      lines.push(remaining.slice(0, cut))
+      remaining = remaining.slice(space > 0 ? cut + 1 : cut)
+    } while (remaining.length > 0)
+  }
+  return lines
+}
+
+/**
+ * An entry's message laid out as an opened row draws it: the first line in the row, the
+ * rest beneath it. Cached per entry and widths, since an entry never changes and the list
+ * is laid out again with every batch that arrives.
+ */
+function messageLines({
+  entry,
+  location,
+  metrics
+}: {
+  entry: ConsoleEntry
+  location: string | null
+  metrics: ConsoleMetrics | null
+}): readonly string[] {
+  const cached = wrapped.get(entry)
+  if (cached && cached.metrics === metrics && cached.location === location) return cached.lines
+  const lines = metrics
+    ? wrapText({
+        text: entry.text,
+        first: rowMessageWidth(location, metrics),
+        rest: metrics.message,
+        char: metrics.char,
+        measure: metrics.measure
+      })
+    : entry.text.replace(/\t/g, TAB).split(/\r\n|\r|\n/)
+  wrapped.set(entry, { metrics, location, lines })
+  return lines
+}
+
+const wrapped = new WeakMap<
+  ConsoleEntry,
+  { metrics: ConsoleMetrics | null; location: string | null; lines: readonly string[] }
+>()
+
+/**
+ * An object an opened row can read: one of an entry's arguments, or a property
+ * reached from one by `path`. Expanding it asks `panes.expand` while the page that logged
+ * it lives, and says so once it has gone ([ADR-0021]).
+ */
+export interface ObjectNode {
+  /** The cursor of the entry that logged it. */
+  readonly entry: number
+  readonly arg: number
+  readonly path: readonly string[]
+}
+
+/** One key per node, so the reader's open nodes and their answers can be looked up. */
+export function objectKey(node: ObjectNode): string {
+  return JSON.stringify([node.entry, node.arg, ...node.path])
+}
+
+/** What expanding an object has answered so far. */
+export type ObjectState =
+  | { readonly status: 'loading' }
+  | { readonly status: 'gone' }
+  | { readonly status: 'failed'; readonly message: string }
+  | {
+      readonly status: 'live'
+      readonly properties: readonly ObjectProperty[]
+      readonly truncated: boolean
+    }
+
+/** The objects the reader has opened, and what each answered, by `objectKey`. */
+export interface ObjectTree {
+  readonly open: ReadonlySet<string>
+  readonly states: ReadonlyMap<string, ObjectState>
+}
+
+export const NO_OBJECTS: ObjectTree = Object.freeze({
+  open: new Set<string>(),
+  states: new Map<string, ObjectState>()
+})
+
+/** How the list is laid out beyond which rows are open. */
+export interface ConsoleLayout {
+  /** Every row shows its whole message, wrapped, without being opened. */
+  readonly wrap: boolean
+  readonly metrics: ConsoleMetrics | null
+  readonly objects: ObjectTree
+}
+
+export const CLAMPED_LAYOUT: ConsoleLayout = Object.freeze({
+  wrap: false,
+  metrics: null,
+  objects: NO_OBJECTS
+})
+
+/** Why an object line beneath a row is a note rather than a value. */
+export type ObjectNote = 'loading' | 'gone' | 'failed' | 'empty' | 'truncated'
+
+/**
  * One line of the list, which the virtualiser places at a fixed height: a row, or one of
- * an expanded row's entries beneath it. `cursor` is the row's, for every line of it, so
- * lines are in cursor order whatever an expanded row carries.
+ * an opened row's lines beneath it. `cursor` is the row's, for every line of it, so
+ * lines are in cursor order whatever an opened row carries.
  */
 export type ConsoleLine =
   | {
@@ -301,6 +479,11 @@ export type ConsoleLine =
       readonly key: string
       readonly cursor: number
       readonly group: ConsoleGroup
+      /**
+       * The first line of the whole message when the row shows all of it, wrapped, with
+       * the rest beneath it; `null` when the row is clamped to one line.
+       */
+      readonly head: string | null
     }
   | {
       readonly kind: 'entry'
@@ -308,34 +491,185 @@ export type ConsoleLine =
       readonly cursor: number
       readonly entry: ConsoleEntry
     }
+  | {
+      /** One line of a wrapped message, after its first. */
+      readonly kind: 'text'
+      readonly key: string
+      readonly cursor: number
+      readonly level: ConsoleLevel
+      readonly text: string
+    }
+  | {
+      /** A logged object, or one of its properties, which may be opened in turn. */
+      readonly kind: 'object'
+      readonly key: string
+      readonly cursor: number
+      readonly node: ObjectNode
+      readonly depth: number
+      /** The property's name; `null` for an argument itself. */
+      readonly name: string | null
+      readonly value: string
+      readonly expandable: boolean
+      readonly open: boolean
+    }
+  | {
+      readonly kind: 'note'
+      readonly key: string
+      readonly cursor: number
+      readonly depth: number
+      readonly note: ObjectNote
+      /** What failed, for a `failed` note. */
+      readonly text: string | null
+    }
 
-/** Whether a row can expand: only one carrying more than one entry has anything to show. */
-export function isExpandable(group: ConsoleGroup): boolean {
-  return group.entries.length > 1
+/** The objects an entry logged, as an opened row lists them: each argument that was one. */
+export function loggedObjects(entry: ConsoleEntry): { node: ObjectNode; value: string }[] {
+  return entry.objects.map((arg) => ({
+    node: { entry: entry.cursor, arg, path: [] },
+    value: entry.type === 'console.message' ? (entry.args[arg] ?? '') : (entry.error ?? 'thrown')
+  }))
+}
+
+/** Whether a row has anything more to show, opened, than it shows clamped. */
+export function isOpenable(group: ConsoleGroup, layout: ConsoleLayout = CLAMPED_LAYOUT): boolean {
+  const [entry] = group.entries
+  return (
+    group.entries.length > 1 ||
+    entry.objects.length > 0 ||
+    messageLines({ entry, location: rowLocation(entry), metrics: layout.metrics }).length > 1
+  )
 }
 
 /**
- * Whether a row is expanded, given the cursors the reader expanded. Any of its entries
- * counts, so a row whose first entry was evicted stays open.
+ * Whether a row is open, given the cursors the reader opened. Any of its entries counts,
+ * so a row whose first entry was evicted stays open.
  */
 export function isExpanded(group: ConsoleGroup, expanded: ReadonlySet<number>): boolean {
-  return isExpandable(group) && group.entries.some((entry) => expanded.has(entry.cursor))
+  return group.entries.some((entry) => expanded.has(entry.cursor))
 }
 
-export function consoleLines(
-  groups: readonly ConsoleGroup[],
+/** The location a row draws, which is what its message column gives up width to. */
+function rowLocation(entry: ConsoleEntry): string | null {
+  const location = entry.location
+  if (location) return formatLocation(location)
+  return entry.type === 'console.message' && entry.url ? lastSegment(entry.url) : null
+}
+
+export function consoleLines({
+  groups,
+  expanded,
+  layout = CLAMPED_LAYOUT
+}: {
+  groups: readonly ConsoleGroup[]
   expanded: ReadonlySet<number>
-): ConsoleLine[] {
+  layout?: ConsoleLayout
+}): ConsoleLine[] {
   const lines: ConsoleLine[] = []
   for (const group of groups) {
-    lines.push({ kind: 'group', key: `g${group.cursor}`, cursor: group.cursor, group })
-    if (expanded.size > 0 && isExpanded(group, expanded)) {
-      for (const entry of group.entries) {
-        lines.push({ kind: 'entry', key: `e${entry.cursor}`, cursor: group.cursor, entry })
+    const open = expanded.size > 0 && isExpanded(group, expanded)
+    const [entry] = group.entries
+    const message =
+      open || layout.wrap
+        ? messageLines({ entry, location: rowLocation(entry), metrics: layout.metrics })
+        : null
+    const full = message !== null && message.length > 1
+    lines.push({
+      kind: 'group',
+      key: `g${group.cursor}`,
+      cursor: group.cursor,
+      group,
+      head: full ? message[0] : null
+    })
+    if (full) {
+      const level = entryLevel(entry)
+      for (let index = 1; index < message.length; index++) {
+        lines.push({
+          kind: 'text',
+          key: `t${group.cursor}:${index}`,
+          cursor: group.cursor,
+          level,
+          text: message[index]
+        })
+      }
+    }
+    if (!open) continue
+    for (const each of group.entries) {
+      if (group.entries.length > 1) {
+        lines.push({ kind: 'entry', key: `e${each.cursor}`, cursor: group.cursor, entry: each })
+      }
+      for (const { node, value } of loggedObjects(each)) {
+        objectLines({
+          lines,
+          cursor: group.cursor,
+          node,
+          value,
+          expandable: true,
+          objects: layout.objects
+        })
       }
     }
   }
   return lines
+}
+
+/** An object's line, and while it is open, what expanding it has answered beneath it. */
+function objectLines({
+  lines,
+  cursor,
+  node,
+  value,
+  expandable: hasChildren,
+  objects,
+  occurrence = 0
+}: {
+  lines: ConsoleLine[]
+  cursor: number
+  node: ObjectNode
+  value: string
+  expandable: boolean
+  objects: ObjectTree
+  occurrence?: number
+}): void {
+  const key = objectKey(node)
+  const depth = node.path.length
+  const name = node.path.at(-1) ?? null
+  const lineKey = hasChildren ? `o${key}` : `l${key}:${occurrence}`
+  const expandable = hasChildren && depth <= MAX_EXPANSION_DEPTH
+  const open = expandable && objects.open.has(key)
+  lines.push({ kind: 'object', key: lineKey, cursor, node, depth, name, value, expandable, open })
+  if (!open) return
+  const state = objects.states.get(key) ?? { status: 'loading' }
+  const note = (kind: ObjectNote, text: string | null = null): void => {
+    lines.push({ kind: 'note', key: `n${kind}${key}`, cursor, depth: depth + 1, note: kind, text })
+  }
+  switch (state.status) {
+    case 'loading':
+    case 'gone':
+      note(state.status)
+      return
+    case 'failed':
+      note('failed', state.message)
+      return
+    case 'live': {
+      if (state.properties.length === 0) note('empty')
+      // Distinct symbol keys can have the same display name. They are leaves, not addressable paths.
+      const leaves = new Map<string, number>()
+      for (const property of state.properties) {
+        const occurrence = leaves.get(property.name) ?? 0
+        if (!property.expandable) leaves.set(property.name, occurrence + 1)
+        objectLines({
+          lines,
+          cursor,
+          node: { ...node, path: [...node.path, property.name] },
+          value: property.value,
+          expandable: property.expandable,
+          objects,
+          occurrence
+        })
+      }
+      if (state.truncated) note('truncated')
+    }
+  }
 }
 
 /**

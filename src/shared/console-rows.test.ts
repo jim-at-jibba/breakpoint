@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { MAX_EXPANSION_DEPTH } from './console'
 import type { ConsoleEntry } from './console-feed'
 import type { ConsoleLevel } from './event-log'
 import {
@@ -18,12 +19,21 @@ import {
   isFiltering,
   NO_CONSOLE_FILTER,
   isExpanded,
+  isOpenable,
+  objectKey,
+  rowMessageWidth,
+  wrapText,
+  NO_OBJECTS,
   scrollTarget,
   shownBadges,
   toggleInSet,
   type ConsoleFilter,
   type ConsoleGroup,
-  type ConsoleLine
+  type ConsoleLayout,
+  type ConsoleLine,
+  type ConsoleMetrics,
+  type ObjectNode,
+  type ObjectState
 } from './console-rows'
 import { createProject } from './project'
 
@@ -44,6 +54,7 @@ function message(overrides: Partial<MessageEntry> = {}): MessageEntry {
     source: 'console',
     text: 'careful',
     args: ['careful'],
+    objects: [],
     url: null,
     location: null,
     stack: [],
@@ -100,6 +111,7 @@ describe('mapping an entry to a row', () => {
         rejection: false,
         text: 'Uncaught TypeError: nope',
         error: 'TypeError: nope',
+        objects: [],
         location: {
           url: 'http://localhost:5173/assets/app-4f1c.js',
           line: 1,
@@ -210,6 +222,7 @@ describe('the collapse key', () => {
         rejection: false,
         text: 'careful',
         error: null,
+        objects: [],
         location: null,
         stack: []
       })
@@ -309,11 +322,14 @@ describe('expanding a row', () => {
   ])
 
   it('is one line per row while nothing is expanded', () => {
-    expect(consoleLines(groups, new Set()).map((line) => line.key)).toEqual(['g1', 'g2'])
+    expect(consoleLines({ groups, expanded: new Set() }).map((line) => line.key)).toEqual([
+      'g1',
+      'g2'
+    ])
   })
 
   it('shows each entry beneath its row, each with its own time and location', () => {
-    const lines = consoleLines(groups, new Set([1]))
+    const lines = consoleLines({ groups, expanded: new Set([1]) })
 
     expect(lines.map((line) => line.key)).toEqual(['g1', 'e1', 'e3', 'e4', 'g2'])
     const shown = lines.flatMap((line) =>
@@ -327,7 +343,9 @@ describe('expanding a row', () => {
   })
 
   it('keeps every line of a row at the row’s cursor, so lines stay in cursor order', () => {
-    expect(consoleLines(groups, new Set([1])).map((line) => line.cursor)).toEqual([1, 1, 1, 1, 2])
+    expect(consoleLines({ groups, expanded: new Set([1]) }).map((line) => line.cursor)).toEqual([
+      1, 1, 1, 1, 2
+    ])
   })
 
   it('stays open when the entry it was opened by is evicted', () => {
@@ -338,7 +356,10 @@ describe('expanding a row', () => {
   })
 
   it('never expands a row carrying one entry: there is nothing to separate', () => {
-    expect(consoleLines(groups, new Set([2])).map((line) => line.key)).toEqual(['g1', 'g2'])
+    expect(consoleLines({ groups, expanded: new Set([2]) }).map((line) => line.key)).toEqual([
+      'g1',
+      'g2'
+    ])
   })
 })
 
@@ -346,7 +367,10 @@ describe('holding the reader’s place', () => {
   const H = CONSOLE_ROW_HEIGHT
   /** One pane saying the same thing again and again: a row per entry. */
   const rows = (...cursors: number[]): ConsoleLine[] =>
-    consoleLines(collapseConsole(cursors.map((cursor) => message({ cursor }))), new Set())
+    consoleLines({
+      groups: collapseConsole(cursors.map((cursor) => message({ cursor }))),
+      expanded: new Set()
+    })
 
   it('follows the newest entry while pinned to the bottom', () => {
     expect(scrollTarget(rows(1, 2, 3, 4, 5), null, 2 * H)).toBe(3 * H)
@@ -377,20 +401,23 @@ describe('holding the reader’s place', () => {
     const same = (cursor: number, pane: string): MessageEntry =>
       message({ cursor, pane, text: 'same' })
     const lines = (entries: MessageEntry[]): ConsoleLine[] =>
-      consoleLines(collapseConsole([message({ cursor: 1 }), ...entries]), new Set([2]))
+      consoleLines({
+        groups: collapseConsole([message({ cursor: 1 }), ...entries]),
+        expanded: new Set([2])
+      })
     const before = lines([same(2, first.id), same(3, second.id), same(4, third.id)])
     const anchor = anchorAt(before, 3 * H + 5)!
     expect(anchor).toMatchObject({ key: 'e3', cursor: 2 })
 
-    const after = consoleLines(
-      collapseConsole([
+    const after = consoleLines({
+      groups: collapseConsole([
         same(2, first.id),
         same(3, second.id),
         same(4, third.id),
         message({ cursor: 9 })
       ]),
-      new Set([2])
-    )
+      expanded: new Set([2])
+    })
     expect(scrollTarget(after, anchor, 2 * H)).toBe(2 * H + 5)
   })
 
@@ -416,6 +443,7 @@ describe('filtering by pane, level and text', () => {
       rejection: false,
       text: 'Uncaught TypeError: menu is null',
       error: 'TypeError: menu is null',
+      objects: [],
       location: null,
       stack: []
     }
@@ -477,7 +505,11 @@ describe('filtering by pane, level and text', () => {
   })
 
   it('brings back every retained entry, collapsed as before, once cleared', () => {
-    const narrowed = { panes: new Set([first.id]), levels: new Set<ConsoleLevel>(['log']), text: 'r' }
+    const narrowed = {
+      panes: new Set([first.id]),
+      levels: new Set<ConsoleLevel>(['log']),
+      text: 'r'
+    }
     expect(cursors(narrowed)).toEqual([4])
     expect(collapseConsole(filterConsole(entries, NO_CONSOLE_FILTER))).toEqual(
       collapseConsole(entries)
@@ -499,5 +531,315 @@ describe('toggling one value of a filter', () => {
 
   it('can take away the last value, which shows nothing rather than everything', () => {
     expect(toggleInSet(new Set(['a']), 'a', all)).toEqual(new Set())
+  })
+})
+
+describe('wrapping a message', () => {
+  const advances = { char: 1, measure: (text: string): number => text.length }
+  it('breaks after the last space that fits, keeping every word whole', () => {
+    expect(wrapText({ ...advances, text: 'the quick brown fox jumps', first: 10 })).toEqual([
+      'the quick',
+      'brown fox',
+      'jumps'
+    ])
+  })
+
+  it('breaks mid-word only when a word is longer than a line', () => {
+    expect(wrapText({ ...advances, text: 'abcdefghijklmnop', first: 5 })).toEqual([
+      'abcde',
+      'fghij',
+      'klmno',
+      'p'
+    ])
+  })
+
+  it('keeps the message’s own line breaks, blank lines included, and draws a tab as spaces', () => {
+    expect(wrapText({ ...advances, text: 'first\n\n\tthird\r\nfourth', first: 20 })).toEqual([
+      'first',
+      '',
+      '  third',
+      'fourth'
+    ])
+  })
+
+  it('fits the first line to the row and the rest to the wider lines beneath it', () => {
+    expect(wrapText({ ...advances, text: 'aaa bbb ccc ddd eee', first: 4, rest: 8 })).toEqual([
+      'aaa',
+      'bbb ccc',
+      'ddd eee'
+    ])
+  })
+
+  it('fits grapheme advances, keeping combining marks and even over-wide emoji intact', () => {
+    const widths = new Map([
+      ['界', 1.5],
+      ['e\u0301', 1],
+      ['👩🏽‍💻', 4]
+    ])
+    const measure = (segment: string): number => widths.get(segment) ?? Infinity
+    expect(wrapText({ text: '界界界e\u0301👩🏽‍💻x', first: 3, char: 1, measure })).toEqual([
+      '界界',
+      '界e\u0301',
+      '👩🏽‍💻',
+      'x'
+    ])
+  })
+
+  it('reserves the measured location advance up to its cap, plus its gap', () => {
+    const metrics: ConsoleMetrics = {
+      char: 7,
+      message: 700,
+      locationMax: 140,
+      gap: 8,
+      measure: (text: string): number => (text === '界.js' ? 35 : 280)
+    }
+    expect(rowMessageWidth(null, metrics)).toBe(700)
+    expect(rowMessageWidth('界.js', metrics)).toBe(657)
+    expect(rowMessageWidth('x'.repeat(40), metrics)).toBe(552)
+  })
+})
+
+describe('opening a row', () => {
+  const metrics: ConsoleMetrics = {
+    char: 1,
+    measure: (text) => text.length,
+    message: 10,
+    locationMax: 4,
+    gap: 0
+  }
+  const layout = (changes: Partial<ConsoleLayout> = {}): ConsoleLayout => ({
+    wrap: false,
+    metrics,
+    objects: NO_OBJECTS,
+    ...changes
+  })
+  const long = message({ cursor: 1, text: 'one two three four five six' })
+  const short = message({ cursor: 2, text: 'short' })
+  const groups = collapseConsole([long, short])
+  const shape = (lines: ConsoleLine[]): string[] =>
+    lines.map((line) =>
+      line.kind === 'text'
+        ? `${line.key} ${line.text}`
+        : line.kind === 'group'
+          ? `${line.key} ${line.head ?? '(clamped)'}`
+          : line.key
+    )
+
+  it('stays clamped to one line until it is opened', () => {
+    expect(shape(consoleLines({ groups, expanded: new Set(), layout: layout() }))).toEqual([
+      'g1 (clamped)',
+      'g2 (clamped)'
+    ])
+  })
+
+  it('opened, shows its whole message, wrapped into lines of the row’s height beneath it', () => {
+    expect(shape(consoleLines({ groups, expanded: new Set([1]), layout: layout() }))).toEqual([
+      'g1 one two',
+      't1:1 three four',
+      't1:2 five six',
+      'g2 (clamped)'
+    ])
+  })
+
+  it('with wrapping on, shows every message whole without opening anything', () => {
+    expect(
+      shape(consoleLines({ groups, expanded: new Set(), layout: layout({ wrap: true }) }))
+    ).toEqual([
+      'g1 one two',
+      't1:1 three four',
+      't1:2 five six',
+      // A message that fits has nothing beneath it.
+      'g2 (clamped)'
+    ])
+  })
+
+  it('opens only when it has more to show than it shows clamped', () => {
+    const [longGroup, shortGroup] = groups
+    expect(isOpenable(longGroup, layout())).toBe(true)
+    expect(isOpenable(shortGroup, layout())).toBe(false)
+    expect(isOpenable(collapseConsole([message({ objects: [0] })])[0], layout())).toBe(true)
+    // Line breaks open a message whatever its width.
+    expect(isOpenable(collapseConsole([message({ text: 'a\nb' })])[0])).toBe(true)
+  })
+
+  it('adds lines rather than height: every line, opened or not, is one row high', () => {
+    const lines = consoleLines({ groups, expanded: new Set([1]), layout: layout({ wrap: true }) })
+    // Placement is arithmetic over the line count, with nothing measured.
+    expect(scrollTarget(lines, null, 0)).toBe(lines.length * CONSOLE_ROW_HEIGHT)
+    expect(consoleRowHeight()).toBe(CONSOLE_ROW_HEIGHT)
+  })
+})
+
+describe('reading a logged object in its row', () => {
+  const logged = message({
+    cursor: 5,
+    text: 'order {id: 7, customer: {…}} 3',
+    args: ['order', '{id: 7, customer: {…}}', '3'],
+    objects: [1]
+  })
+  const groups = collapseConsole([logged])
+  const root: ObjectNode = { entry: 5, arg: 1, path: [] }
+  const customer: ObjectNode = { ...root, path: ['customer'] }
+  const lines = (open: ObjectNode[], states: [ObjectNode, ObjectState][]): ConsoleLine[] =>
+    consoleLines({
+      groups,
+      expanded: new Set([5]),
+      layout: {
+        wrap: false,
+        metrics: null,
+        objects: {
+          open: new Set(open.map(objectKey)),
+          states: new Map(states.map(([node, state]) => [objectKey(node), state]))
+        }
+      }
+    })
+  const read = (all: ConsoleLine[]): string[] =>
+    all.flatMap((line) =>
+      line.kind === 'object'
+        ? [
+            `${'  '.repeat(line.depth)}${line.name ?? '#'}: ${line.value}${line.expandable ? (line.open ? ' ▾' : ' ▸') : ''}`
+          ]
+        : line.kind === 'note'
+          ? [`${'  '.repeat(line.depth)}(${line.note}${line.text ? `: ${line.text}` : ''})`]
+          : []
+    )
+
+  it('lists each argument that was an object, closed, once the row is opened', () => {
+    expect(read(lines([], []))).toEqual(['#: {id: 7, customer: {…}} ▸'])
+    expect(read(consoleLines({ groups, expanded: new Set() }))).toEqual([])
+  })
+
+  it('places each object under its own pane and opens it independently', () => {
+    const grouped = collapseConsole([logged, { ...logged, pane: first.id, cursor: 8 }])
+    const secondRoot: ObjectNode = { ...root, entry: 8 }
+    const shown = consoleLines({
+      groups: grouped,
+      expanded: new Set([5]),
+      layout: {
+        wrap: false,
+        metrics: null,
+        objects: { open: new Set([objectKey(secondRoot)]), states: new Map() }
+      }
+    })
+    expect(shown).toMatchObject([
+      { kind: 'group' },
+      { kind: 'entry', entry: { cursor: 5 } },
+      { kind: 'object', node: root, expandable: true, open: false },
+      { kind: 'entry', entry: { cursor: 8 } },
+      { kind: 'object', node: secondRoot, expandable: true, open: true },
+      { kind: 'note', note: 'loading' }
+    ])
+    expect(shown.every((line) => line.cursor === grouped[0].cursor)).toBe(true)
+  })
+
+  it('allows the deepest valid request and shows its children without offering another request', () => {
+    const chain: ObjectNode[] = Array.from({ length: MAX_EXPANSION_DEPTH + 2 }, (_, depth) => ({
+      ...root,
+      path: Array.from({ length: depth }, () => 'next')
+    }))
+    const state: ObjectState = {
+      status: 'live',
+      properties: [{ name: 'next', value: '{}', expandable: true }],
+      truncated: false
+    }
+    const shown = lines(
+      chain,
+      chain.map((node) => [node, state])
+    )
+    expect(shown.slice(-2)).toMatchObject([
+      { depth: MAX_EXPANSION_DEPTH, expandable: true, open: true },
+      { depth: MAX_EXPANSION_DEPTH + 1, expandable: false, open: false }
+    ])
+  })
+
+  it('keeps duplicate leaf names distinct and their keys stable when a sibling opens', () => {
+    const state: ObjectState = {
+      status: 'live',
+      properties: [
+        { name: 'Symbol(x)', value: '{}', expandable: true },
+        { name: 'Symbol(x)', value: '1', expandable: false },
+        { name: 'Symbol(x)', value: '2', expandable: false }
+      ],
+      truncated: false
+    }
+    const before = lines([root], [[root, state]]).map((line) => line.key)
+    const after = lines([root, { ...root, path: ['Symbol(x)'] }], [[root, state]])
+    expect(new Set(before).size).toBe(before.length)
+    expect(after.filter((line) => line.kind !== 'note').map((line) => line.key)).toEqual(before)
+  })
+
+  it('reads as its properties once expanded, and nests', () => {
+    const live: ObjectState = {
+      status: 'live',
+      properties: [
+        { name: 'id', value: '7', expandable: false },
+        { name: 'customer', value: "{name: 'Ada'}", expandable: true }
+      ],
+      truncated: false
+    }
+    const inner: ObjectState = {
+      status: 'live',
+      properties: [{ name: 'name', value: "'Ada'", expandable: false }],
+      truncated: true
+    }
+
+    expect(
+      read(
+        lines(
+          [root, customer],
+          [
+            [root, live],
+            [customer, inner]
+          ]
+        )
+      )
+    ).toEqual([
+      '#: {id: 7, customer: {…}} ▾',
+      '  id: 7',
+      "  customer: {name: 'Ada'} ▾",
+      "    name: 'Ada'",
+      '    (truncated)'
+    ])
+    // Each line keeps the row's cursor, so the list's order and anchoring hold.
+    expect(new Set(lines([root], [[root, live]]).map((line) => line.cursor))).toEqual(new Set([5]))
+  })
+
+  it('says it is gone once its page has, rather than erroring or showing nothing', () => {
+    expect(read(lines([root], [[root, { status: 'gone' }]]))).toEqual([
+      '#: {id: 7, customer: {…}} ▾',
+      '  (gone)'
+    ])
+  })
+
+  it('says it is loading, failed or has no properties, each on a line of its own', () => {
+    expect(read(lines([root], []))).toEqual(['#: {id: 7, customer: {…}} ▾', '  (loading)'])
+    expect(read(lines([root], [[root, { status: 'failed', message: 'boom' }]]))).toContain(
+      '  (failed: boom)'
+    )
+    expect(
+      read(lines([root], [[root, { status: 'live', properties: [], truncated: false }]]))
+    ).toContain('  (empty)')
+  })
+
+  it('reads what an exception threw as its one object', () => {
+    const thrown = collapseConsole([
+      {
+        cursor: 9,
+        time: at,
+        pane: first.id,
+        type: 'console.exception',
+        rejection: false,
+        text: 'Uncaught Error: nope',
+        error: 'Error: nope',
+        objects: [0],
+        location: null,
+        stack: []
+      }
+    ])
+    const opened = consoleLines({ groups: thrown, expanded: new Set([9]) })
+    expect(opened.find((line) => line.kind === 'object')).toMatchObject({
+      node: { entry: 9, arg: 0, path: [] },
+      value: 'Error: nope'
+    })
   })
 })
