@@ -1070,8 +1070,8 @@ describe("hearing a pane's console", () => {
     const [mobile, tablet] = await openShop()
     const { cursor } = projects.snapshot()
     await panes.console(mobile.id, message, PAGE, offline)
-    await panes.console(mobile.id, rejected, PAGE, offline, null, 1)
-    await panes.console(tablet.id, rejected, PAGE, offline, null, 1)
+    const mobileEntry = panes.console(mobile.id, rejected, PAGE, offline, null, 1)
+    const tabletEntry = panes.console(tablet.id, rejected, PAGE, offline, null, 1)
     expect(panes.statuses()[mobile.id].errors).toBe(2)
 
     panes.exceptionRevoked(mobile.id, 1)
@@ -1080,6 +1080,8 @@ describe("hearing a pane's console", () => {
     // A revocation is the page's that threw it: an id in another pane is another rejection.
     expect(panes.statuses()[tablet.id].errors).toBe(1)
     // The log is history, and the rejection happened.
+    await Promise.all([mobileEntry, tabletEntry])
+    expect(panes.statuses()[mobile.id].errors).toBe(1)
     expect(log.read({ since: cursor }).entries).toEqual([
       expect.objectContaining({ pane: mobile.id, type: 'console.message' }),
       expect.objectContaining({ pane: mobile.id, ...rejected }),
