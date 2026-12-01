@@ -556,6 +556,18 @@ function expectPreserveLogSetting(raw: unknown): ParamsOk<'app.setPreserveLog'> 
   return { ok: true, params: { preserveLog } }
 }
 
+function expectScrollSyncSetting(raw: unknown): ParamsOk<'app.setScrollSync'> | ParamsBad {
+  const shape = 'this route takes { enabled }: whether scrolling one pane scrolls the others'
+  const setting = asParams(raw)
+  if (!setting) return { ok: false, message: shape }
+  const unknown = unknownFields(setting, ['enabled'])
+  if (unknown.length > 0) return { ok: false, message: `${shape}, not ${unknown.join(', ')}` }
+
+  const { enabled } = setting
+  if (typeof enabled !== 'boolean') return { ok: false, message: shape }
+  return { ok: true, params: { enabled } }
+}
+
 function expectZoomSetting(raw: unknown): ParamsOk<'project.setZoom'> | ParamsBad {
   const shape = 'this route takes { zoom }: a number of percent, or "fit"'
   const setting = asParams(raw)
@@ -619,6 +631,10 @@ export function createRouteTable(services: Services): RouteTable {
       handle: async ({ preserveLog }) => ({
         payload: await services.app.setPreserveLog(preserveLog)
       })
+    },
+    'app.setScrollSync': {
+      parseParams: expectScrollSyncSetting,
+      handle: async ({ enabled }) => ({ payload: await services.app.setScrollSync(enabled) })
     },
     'app.setSwitcher': {
       parseParams: expectSwitcherSetting,

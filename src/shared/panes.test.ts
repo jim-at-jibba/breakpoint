@@ -111,6 +111,8 @@ describe('a pane status', () => {
       { type: 'attached' },
       { type: 'attachFailed', message: 'refused' },
       { type: 'consoleFailed', message: 'refused' },
+      { type: 'scrollFailed', message: 'no install report' },
+      { type: 'scrollInstalled' },
       { type: 'geometryChecked', result: mismatch },
       // A frame inside the page loading is the pane loading, and not another page.
       { type: 'loading' },

@@ -22,7 +22,8 @@ const nothingOpen: StateSnapshot = {
   theme: DARK,
   switcher: { open: false },
   panel: DEFAULT_PANEL,
-  console: DEFAULT_CONSOLE_DISPLAY
+  console: DEFAULT_CONSOLE_DISPLAY,
+  scrollSync: { enabled: true }
 }
 
 describe('applying a patch', () => {
@@ -45,7 +46,8 @@ describe('applying a patch', () => {
       theme: nothingOpen.theme,
       switcher: nothingOpen.switcher,
       panel: nothingOpen.panel,
-      console: nothingOpen.console
+      console: nothingOpen.console,
+      scrollSync: nothingOpen.scrollSync
     })
   })
 
@@ -292,7 +294,8 @@ describe('snapshotReadiness', () => {
       theme: nothingOpen.theme,
       switcher: nothingOpen.switcher,
       panel: nothingOpen.panel,
-      console: nothingOpen.console
+      console: nothingOpen.console,
+      scrollSync: nothingOpen.scrollSync
     }
   }
 
@@ -370,7 +373,8 @@ describe('snapshotReadiness', () => {
       theme: nothingOpen.theme,
       switcher: nothingOpen.switcher,
       panel: nothingOpen.panel,
-      console: nothingOpen.console
+      console: nothingOpen.console,
+      scrollSync: nothingOpen.scrollSync
     }
     expect(snapshotReadiness(empty)).toEqual({ ready: true })
   })
@@ -569,5 +573,24 @@ describe('the console in the snapshot', () => {
 
     expect(after.panes).toBe(before.panes)
     expect(after.project).toBe(before.project)
+  })
+})
+
+describe('scroll sync in the snapshot', () => {
+  // The app's, not a project's: it lands whatever is open.
+  it('lands whether or not a project is open, and leaves the panes alone', () => {
+    const before = applyPatch(nothingOpen, {
+      revision: 1,
+      patch: { type: 'project.opened', project: shop }
+    })
+    const scrollSync = { enabled: false }
+
+    const after = applyPatch(before, { revision: 2, patch: { type: 'app.scrollSync', scrollSync } })
+
+    expect(after).toEqual({ ...before, revision: 2, scrollSync })
+    expect(after.panes).toBe(before.panes)
+    expect(
+      applyPatch(nothingOpen, { revision: 1, patch: { type: 'app.scrollSync', scrollSync } })
+    ).toEqual({ ...nothingOpen, revision: 1, scrollSync })
   })
 })

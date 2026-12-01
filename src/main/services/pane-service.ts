@@ -315,6 +315,27 @@ export class PaneService {
   }
 
   /**
+   * Scroll sync could not be installed on the pane's page, or its script never reported
+   * in (#96): degraded, with why, rather than silently unsynced. An entry is written when
+   * it starts failing or fails differently.
+   */
+  scrollFailed(pane: string, message: string): void {
+    if (!this.has(pane)) return
+    const known = this.current[pane].degraded.find((each) => each.cause === 'scroll')
+    if (known?.message !== message) this.record(pane, { type: 'pane.scrollFailed', message })
+    this.observe(pane, { type: 'scrollFailed', message })
+  }
+
+  /** Scroll sync's script reported installing. Recovers a pane degraded for want of it. */
+  scrollInstalled(pane: string): void {
+    if (!this.has(pane)) return
+    if (this.current[pane].degraded.some((each) => each.cause === 'scroll')) {
+      this.record(pane, { type: 'pane.scrollRecovered' })
+    }
+    this.observe(pane, { type: 'scrollInstalled' })
+  }
+
+  /**
    * A load has started: a navigation, or a frame inside the page. No entry: the log
    * records where a pane got to, and "it set off" is said by the navigation entry that
    * caused it.

@@ -10,7 +10,7 @@ import { DEFAULT_THEME_PREFERENCE, isThemePreference, type ThemePreference } fro
 /**
  * App settings: the choices that belong to the developer and this machine rather than to
  * any project. The app theme is the first of them ([#18]) and the panel's arrangement
- * the second ([#73]), the Console's preserve-log the third ([#77]); density, the canvas grid and the rest of PRD 8.2's Appearance panel
+ * the second ([#73]), the Console's preserve-log the third ([#77]), scroll sync the fourth ([#96]); density, the canvas grid and the rest of PRD 8.2's Appearance panel
  * join them here.
  *
  * A setting the file does not mention takes its default, so a file written by an older
@@ -40,6 +40,12 @@ export interface AppSettings {
    * display floor itself is not stored: the log it points into does not outlive a run.
    */
   console: ConsoleSettings
+  /**
+   * Whether scrolling one pane scrolls the others ([#96]). On by default. The app's rather
+   * than a project's, like the panel: whether to compare layouts in step is how a developer
+   * is working right now, not a property of a repo.
+   */
+  scrollSync: boolean
 }
 
 export interface SettingsFile extends AppSettings {
@@ -49,7 +55,8 @@ export interface SettingsFile extends AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: DEFAULT_THEME_PREFERENCE,
   panel: DEFAULT_PANEL,
-  console: DEFAULT_CONSOLE_SETTINGS
+  console: DEFAULT_CONSOLE_SETTINGS,
+  scrollSync: true
 }
 
 export type ReadSettingsResult =
@@ -60,7 +67,8 @@ export function writeSettingsFile(settings: AppSettings): SettingsFile {
     version: SETTINGS_FILE_VERSION,
     theme: settings.theme,
     panel: settings.panel,
-    console: settings.console
+    console: settings.console,
+    scrollSync: settings.scrollSync
   }
 }
 
@@ -86,12 +94,17 @@ export function readSettingsFile(raw: unknown): ReadSettingsResult {
   if (!panel.ok) return corrupt(panel.message)
   const consoleSettings = readConsoleSettings(file.console)
   if (!consoleSettings.ok) return corrupt(consoleSettings.message)
+  if (file.scrollSync !== undefined && typeof file.scrollSync !== 'boolean') {
+    return corrupt('scrollSync must be true or false')
+  }
   return {
     ok: true,
     settings: {
       theme: isThemePreference(file.theme) ? file.theme : DEFAULT_SETTINGS.theme,
       panel: panel.panel,
-      console: consoleSettings.console
+      console: consoleSettings.console,
+      scrollSync:
+        typeof file.scrollSync === 'boolean' ? file.scrollSync : DEFAULT_SETTINGS.scrollSync
     }
   }
 }

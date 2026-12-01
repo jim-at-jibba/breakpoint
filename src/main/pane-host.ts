@@ -16,6 +16,16 @@ import {
 } from '../shared/console'
 import { applyEmulation, currentHostIdentity, emulationFor } from '../shared/emulation'
 import { PANE_PREFERENCE, paneIdFromPreferences } from '../shared/panes'
+import {
+  applyExpression,
+  readScrollMessage,
+  SCROLL_BINDING,
+  SCROLL_INSTALL_DEADLINE_MS,
+  SCROLL_SCRIPT,
+  SCROLL_WORLD,
+  ScrollEchoes,
+  type ScrollSyncState
+} from '../shared/scroll-sync'
 import { isWebUrl } from '../shared/urls'
 import { fetchTextWith, type LiveHandles, type PaneService } from './services/pane-service'
 import type { StateFeed } from './state-feed'
@@ -31,7 +41,14 @@ import type { StateFeed } from './state-feed'
  * to the pane service by pane id.
  *
  * Console capture is the attachment's other job: `Runtime` and `Log` are enabled on it, and
- * nothing else ([ADR-0019]), and every message it hears goes to the pane service.
+ * every message it hears goes to the pane service. `Page` is enabled too, for scroll sync
+ * alone ([ADR-0019], amended): without it the new-document script silently never runs.
+ *
+ * Scroll sync (#96) installs a script in an isolated world on every new document. It
+ * reports the page's scroll position through a binding only that world can see, and the
+ * pane that scrolled leads: every other pane is moved to the same share of its scrollable
+ * height, and its echo is swallowed ([ScrollEchoes]). The install report is awaited, not
+ * assumed from the commands succeeding: a page that never reports degrades its pane.
  *
  * Emulation travels over the attachment too, and is applied on attach, on every
  * main-frame navigation, and when a pane's declared values change — never on a renderer
@@ -45,6 +62,9 @@ export const HOST_WINDOW_PREFERENCES = { webviewTag: true } as const satisfies W
 
 /** The protocol version `webContents.debugger` speaks. */
 const CDP_VERSION = '1.3'
+
+/** What CDP calls a page calling a binding added with `Runtime.addBinding`. */
+const BINDING_CALLED = 'Runtime.bindingCalled'
 
 /** Chromium's code for a load that was superseded rather than failed. */
 const ERR_ABORTED = -3
@@ -87,12 +107,30 @@ export class PaneHost {
   /** The latest navigation missed by each pane because it had no live guest at the time. */
   private readonly pendingNavigations = new Map<string, string>()
   private pending: PendingGuest | null = null
+  /** Who leads a scroll, and which reports are sync's own echo. */
+  private readonly echoes = new ScrollEchoes()
+  /** Guests whose scroll script was installed over our attachment without a refusal. */
+  private readonly scrollArmed = new WeakSet<WebContents>()
+  /**
+   * The isolated world the scroll script reported from, per guest, for the document it is
+   * on now. Absent until its install report arrives, and cleared when a new one starts.
+   */
+  private readonly scrollContexts = new WeakMap<WebContents, number>()
+  /** The deadline for each guest's install report, once its page has loaded. */
+  private readonly scrollDeadlines = new WeakMap<WebContents, ReturnType<typeof setTimeout>>()
+  private scrollSync: ScrollSyncState
 
   constructor(
     private readonly panes: PaneService,
-    feed: StateFeed
+    feed: StateFeed,
+    scrollSync: () => ScrollSyncState = () => ({ enabled: true })
   ) {
+    this.scrollSync = scrollSync()
     feed.subscribe(({ patch }) => {
+      if (patch.type === 'app.scrollSync') {
+        this.scrollSync = patch.scrollSync
+        return
+      }
       if (patch.type === 'project.opened') {
         this.pendingNavigations.clear()
         return
@@ -278,7 +316,10 @@ export class PaneHost {
       }
     )
     guest.on('did-finish-load', () => {
-      if (!failed && current() && isWebUrl(guest.getURL())) this.panes.loaded(pane, guest.getURL())
+      if (!failed && current() && isWebUrl(guest.getURL())) {
+        this.panes.loaded(pane, guest.getURL())
+        this.expectScrollInstall(pane, guest)
+      }
     })
     guest.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
       if (!isMainFrame || code === ERR_ABORTED || !isWebUrl(url)) return
@@ -299,6 +340,7 @@ export class PaneHost {
       }
     })
     guest.once('destroyed', () => {
+      this.forgetScroll(pane, guest)
       const wasCurrent = current()
       if (wasCurrent) this.guests.delete(pane)
       this.panes.guestDestroyed({ pane, current: wasCurrent })
@@ -361,7 +403,12 @@ export class PaneHost {
       // Heard in the same stream as the console, so no error of either page can be
       // counted against the other. Not a browser-side navigation event: those arrive
       // on their own channel, and fire for navigations that never replace the page.
-      if (method === PAGE_REPLACED && this.isCurrent(pane, guest)) this.panes.pageReplaced(pane)
+      if (method === PAGE_REPLACED && this.isCurrent(pane, guest)) {
+        // A new document needs its own install report, and what sync expected of the old
+        // one will not arrive. Heard on the same stream as the report, so never after it.
+        this.forgetScroll(pane, guest)
+        this.panes.pageReplaced(pane)
+      }
       if (method === CONTEXT_DESTROYED && this.isCurrent(pane, guest)) {
         const { executionContextId } = params as { executionContextId?: unknown }
         if (typeof executionContextId === 'number') {
@@ -371,6 +418,10 @@ export class PaneHost {
       if (method === EXCEPTION_REVOKED && this.isCurrent(pane, guest)) {
         const exceptionId = exceptionIdIn(method, params)
         if (exceptionId !== null) this.panes.exceptionRevoked(pane, exceptionId)
+      }
+      if (method === BINDING_CALLED && this.isCurrent(pane, guest)) {
+        this.heardScroll(pane, guest, params)
+        return
       }
       const body = capture.hear(method, params)
       if (body && this.isCurrent(pane, guest)) {
@@ -383,6 +434,8 @@ export class PaneHost {
     guest.debugger.on('message', onMessage)
     guest.debugger.once('detach', (_event, reason) => {
       this.attachments.delete(guest)
+      this.scrollArmed.delete(guest)
+      this.forgetScroll(pane, guest)
       this.runtimeAttachments.delete(guest)
       guest.debugger.removeListener('message', onMessage)
       if (this.isCurrent(pane, guest) && !guest.isDestroyed()) {
@@ -421,7 +474,111 @@ export class PaneHost {
         }
       )
     }
-    await this.emulate(pane, guest)
+    // Awaited before the attachment counts as made, so the pane's first page is loaded with
+    // the script already registered.
+    await Promise.all([this.installScroll(pane, guest, attempt), this.emulate(pane, guest)])
+  }
+
+  /**
+   * Enables `Page` and registers the scroll script and its binding, in an isolated world
+   * the page cannot see into. Every command succeeding proves nothing — without
+   * `Page.enable` they all succeed and the script never runs — so success only arms the
+   * deadline for the script's own install report.
+   */
+  private async installScroll(pane: string, guest: WebContents, attempt: 1 | 2): Promise<void> {
+    const commands: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
+      ['Page.enable', {}],
+      ['Runtime.addBinding', { name: SCROLL_BINDING, executionContextName: SCROLL_WORLD }],
+      [
+        'Page.addScriptToEvaluateOnNewDocument',
+        // `runImmediately` covers the retry, which attaches to a page that already loaded.
+        { source: SCROLL_SCRIPT, worldName: SCROLL_WORLD, runImmediately: true }
+      ]
+    ]
+    const results = await Promise.allSettled(
+      commands.map(([method, params]) => guest.debugger.sendCommand(method, params))
+    )
+    if (!this.isCurrent(pane, guest) || !this.attachments.has(guest)) return
+    const refused = results.findIndex((result) => result.status === 'rejected')
+    if (refused >= 0) {
+      const { reason } = results[refused] as PromiseRejectedResult
+      const message = reason instanceof Error ? reason.message : String(reason)
+      this.panes.scrollFailed(pane, `${commands[refused][0]}: ${message}`)
+      return
+    }
+    this.scrollArmed.add(guest)
+    // The retry comes after the page loaded, so no load is left to start the deadline.
+    if (attempt === 2) this.expectScrollInstall(pane, guest)
+  }
+
+  /**
+   * The page in `guest` has loaded, so its scroll script has run if it is going to. Its
+   * report gets a margin to arrive on its own channel, then the pane is degraded.
+   */
+  private expectScrollInstall(pane: string, guest: WebContents): void {
+    if (!this.scrollArmed.has(guest) || this.scrollContexts.has(guest)) return
+    clearTimeout(this.scrollDeadlines.get(guest))
+    const deadline = setTimeout(() => {
+      this.scrollDeadlines.delete(guest)
+      if (
+        this.isCurrent(pane, guest) &&
+        !guest.isDestroyed() &&
+        this.scrollArmed.has(guest) &&
+        !this.scrollContexts.has(guest)
+      ) {
+        this.panes.scrollFailed(pane, 'its scroll script did not report installing on this page')
+      }
+    }, SCROLL_INSTALL_DEADLINE_MS)
+    this.scrollDeadlines.set(guest, deadline)
+  }
+
+  private forgetScroll(pane: string, guest: WebContents): void {
+    clearTimeout(this.scrollDeadlines.get(guest))
+    this.scrollDeadlines.delete(guest)
+    this.scrollContexts.delete(guest)
+    if (this.isCurrent(pane, guest)) this.echoes.forget(pane)
+  }
+
+  /** A call of the scroll binding, from the isolated world of the pane's current page. */
+  private heardScroll(pane: string, guest: WebContents, params: unknown): void {
+    const { name, payload, executionContextId } = (params ?? {}) as Record<string, unknown>
+    if (name !== SCROLL_BINDING || typeof executionContextId !== 'number') return
+    const message = readScrollMessage(payload)
+    if (!message) return
+    if (message.type === 'installed') {
+      clearTimeout(this.scrollDeadlines.get(guest))
+      this.scrollDeadlines.delete(guest)
+      this.scrollContexts.set(guest, executionContextId)
+      this.panes.scrollInstalled(pane)
+      return
+    }
+    // A report from a document the pane has left is not where the pane is now.
+    if (this.scrollContexts.get(guest) !== executionContextId) return
+    if (!this.scrollSync.enabled) return
+    const targets = this.panes
+      .list()
+      .panes.map(({ id }) => id)
+      .filter((id) => {
+        const target = this.guests.get(id)
+        return target !== undefined && this.scrollContexts.has(target)
+      })
+    for (const move of this.echoes.report(pane, message, targets, Date.now())) {
+      const target = this.guests.get(move.pane)
+      const contextId = target && this.scrollContexts.get(target)
+      if (!target || contextId === undefined || target.isDestroyed()) continue
+      void target.debugger
+        .sendCommand(EVALUATE_COMMAND, {
+          expression: applyExpression(move.ratio),
+          contextId,
+          returnByValue: true
+        })
+        .then(
+          (answer: { result?: { value?: unknown } }) => {
+            if (answer?.result?.value !== true) this.echoes.unmoved(move.pane, move.ratio)
+          },
+          () => this.echoes.unmoved(move.pane, move.ratio)
+        )
+    }
   }
 
   /**

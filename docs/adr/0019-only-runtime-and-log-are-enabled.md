@@ -28,3 +28,26 @@ The message listener is registered before the emulation calls, not after. Issue 
 one rejected `Emulation` call costing a pane the rest of its attach; the same ordering hazard
 would cost it the console, which is worse — a degraded pane that renders is visible, and a
 pane that silently reports nothing is not.
+
+## Amendment: `Page` is enabled for scroll sync (#84, #96)
+
+Scroll sync is the "something" the last paragraph above waited for. Its reporter is a
+script installed with `Page.addScriptToEvaluateOnNewDocument` in an isolated world, which
+reports through a binding added with `Runtime.addBinding`. The spike on #84 found that
+without `Page.enable` every one of those commands succeeds and the script never runs, in
+the main world and in an isolated one alike. So the attachment now enables `Runtime`,
+`Log` and `Page` on every pane, whether scroll sync is on or off, because a toggle that had
+to reattach to take effect would be a toggle that sometimes did not.
+
+Because that failure is silent, the attachment does not trust the command results. It
+waits for the script's own install report, and a pane whose page loads without one is
+degraded with cause `scroll` rather than silently left out of sync.
+
+`Network` stays off until Phase 7. `Page`'s own frame and lifecycle events are not
+listened to: navigation is still Electron's `did-navigate`, as above. Their volume with
+six panes is §12 item 8's risk, measured by `e2e/scroll-sync.spec.ts`: six panes through
+three loads of a static page heard 120 `Page` events, about 7 per pane per load
+(`frameStartedNavigating`, `frameStartedLoading`, `frameNavigated`, `domContentEventFired`,
+`loadEventFired` and `frameStoppedLoading` once each, and `frameResized` twice per pane
+overall). That is per document, not per request, so unlike `Network` it does not grow with
+a dev server's module count.

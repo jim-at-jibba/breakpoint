@@ -5,6 +5,12 @@ import { createProject } from '../shared/project'
 import type { FetchText } from '../shared/resolution'
 import { StateFeed } from './state-feed'
 import { PaneHost } from './pane-host'
+import {
+  SCROLL_BINDING,
+  SCROLL_INSTALL_COMMANDS,
+  SCROLL_INSTALL_DEADLINE_MS,
+  SCROLL_WORLD
+} from '../shared/scroll-sync'
 import type { Evaluator, LiveHandles, PaneService } from './services/pane-service'
 
 describe('pane navigation', () => {
@@ -196,16 +202,23 @@ describe("a pane's console", () => {
     timestamp: 0
   }
 
-  it('listens, then enables Runtime and Log and nothing else, before any override is sent', async () => {
+  it('listens, then enables Runtime, Log and Page and nothing else, before any override is sent', async () => {
     const { guest, calls } = attachedGuest()
     const { panes } = hostFor(guest)
     await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
 
     const firstOverride = calls.findIndex((each) => each.startsWith('Emulation.'))
-    expect(calls.slice(0, firstOverride)).toEqual(['on message', 'Runtime.enable', 'Log.enable'])
+    expect(calls.slice(0, firstOverride)).toEqual([
+      'on message',
+      'Runtime.enable',
+      'Log.enable',
+      // Scroll sync's, and the only reason Page is enabled (ADR-0019, amended).
+      ...SCROLL_INSTALL_COMMANDS
+    ])
     expect(calls.filter((each) => each.endsWith('.enable'))).toEqual([
       'Runtime.enable',
-      'Log.enable'
+      'Log.enable',
+      'Page.enable'
     ])
   })
 
@@ -544,5 +557,217 @@ describe("a pane's console", () => {
     attachment.emit('message', {}, 'Runtime.executionContextsCleared', {})
 
     expect(panes.pageReplaced).not.toHaveBeenCalled()
+  })
+})
+
+describe('scroll sync', () => {
+  beforeAll(() => {
+    Reflect.set(process.versions, 'chrome', '140.0.7339.0')
+  })
+  afterAll(() => {
+    Reflect.deleteProperty(process.versions, 'chrome')
+  })
+
+  interface SentCommand {
+    method: string
+    params: Record<string, unknown> | undefined
+  }
+
+  interface FakeGuest {
+    guest: WebContents
+    attachment: EventEmitter
+    sent: SentCommand[]
+  }
+
+  function fakeGuest(refuse: (method: string) => boolean = () => false): FakeGuest {
+    const sent: SentCommand[] = []
+    const attachment = Object.assign(new EventEmitter(), {
+      attach: vi.fn(),
+      sendCommand: vi.fn(async (method: string, params?: Record<string, unknown>) => {
+        sent.push({ method, params })
+        if (refuse(method)) throw new Error(`${method} refused`)
+        if (method === 'Runtime.evaluate') return { result: { type: 'boolean', value: true } }
+        return {}
+      })
+    })
+    const guest = Object.assign(new EventEmitter(), {
+      debugger: attachment,
+      getURL: () => 'http://localhost:3000/',
+      isDestroyed: () => false,
+      loadURL: vi.fn().mockResolvedValue(undefined),
+      openDevTools: vi.fn(),
+      session: { fetch: vi.fn() }
+    }) as unknown as WebContents
+    return { guest, attachment, sent }
+  }
+
+  function syncedPanes(
+    guests: FakeGuest[],
+    enabled = true
+  ): {
+    ids: string[]
+    feed: StateFeed
+    panes: Record<'emulated' | 'scrollFailed' | 'scrollInstalled', ReturnType<typeof vi.fn>>
+  } {
+    const project = createProject('/repos/shop')
+    const ids = project.panes.slice(0, guests.length).map((pane) => pane.id)
+    const feed = new StateFeed()
+    const panes = {
+      has: (id: string) => ids.includes(id),
+      list: () => ({ panes: ids.map((id) => ({ id })) }),
+      paneFor: (id: string) => project.panes.find((candidate) => candidate.id === id),
+      guestCreated: vi.fn(),
+      attached: vi.fn(),
+      attachFailed: vi.fn(),
+      emulated: vi.fn(),
+      guestDestroyed: vi.fn(),
+      console: vi.fn(),
+      consoleFailed: vi.fn(),
+      contextDestroyed: vi.fn(),
+      loading: vi.fn(),
+      loaded: vi.fn(),
+      pageReplaced: vi.fn(),
+      scrollFailed: vi.fn(),
+      scrollInstalled: vi.fn()
+    }
+    const host = new PaneHost(panes as unknown as PaneService, feed, () => ({ enabled }))
+    feed.publish({ type: 'project.opened', project: { ...project, panes: project.panes } })
+    const bind = Reflect.get(host, 'bind') as (binding: {
+      pane: string
+      guest: WebContents
+      src: string
+    }) => void
+    guests.forEach(({ guest }, index) => {
+      bind.call(host, { pane: ids[index], guest, src: project.startUrl })
+    })
+    return { ids, feed, panes }
+  }
+
+  function say(attachment: EventEmitter, message: unknown, executionContextId = 7): void {
+    attachment.emit('message', {}, 'Runtime.bindingCalled', {
+      name: SCROLL_BINDING,
+      payload: JSON.stringify(message),
+      executionContextId
+    })
+  }
+
+  const evaluations = (fake: FakeGuest): SentCommand[] =>
+    fake.sent.filter(({ method }) => method === 'Runtime.evaluate')
+
+  it('installs the script in an isolated world, with the binding exposed to that world only', async () => {
+    const mobile = fakeGuest()
+    const { panes } = syncedPanes([mobile])
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
+
+    expect(mobile.sent.find(({ method }) => method === 'Runtime.addBinding')?.params).toEqual({
+      name: SCROLL_BINDING,
+      executionContextName: SCROLL_WORLD
+    })
+    expect(
+      mobile.sent.find(({ method }) => method === 'Page.addScriptToEvaluateOnNewDocument')?.params
+    ).toMatchObject({ worldName: SCROLL_WORLD, runImmediately: true })
+  })
+
+  it('moves every other pane, in its isolated world, and swallows the echo', async () => {
+    const guests = [fakeGuest(), fakeGuest(), fakeGuest()]
+    const [mobile, tablet, desktop] = guests
+    const { panes } = syncedPanes(guests)
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalledTimes(3))
+    guests.forEach(({ attachment }, index) => say(attachment, { type: 'installed' }, 10 + index))
+    expect(panes.scrollInstalled).toHaveBeenCalledTimes(3)
+
+    say(mobile.attachment, { type: 'scroll', top: 1000, max: 1000 }, 10)
+
+    expect(evaluations(mobile)).toEqual([])
+    expect(evaluations(tablet)).toEqual([
+      {
+        method: 'Runtime.evaluate',
+        params: expect.objectContaining({
+          contextId: 11,
+          expression: expect.stringContaining('(1)')
+        })
+      }
+    ])
+    expect(evaluations(desktop)).toHaveLength(1)
+
+    // The tablet lands at its own bottom and says so: an echo, so nobody else moves.
+    say(tablet.attachment, { type: 'scroll', top: 3000, max: 3000 }, 11)
+    expect(evaluations(mobile)).toEqual([])
+    expect(evaluations(desktop)).toHaveLength(1)
+  })
+
+  it('leaves the other panes where they are with scroll sync off, and moves them once it is on', async () => {
+    const guests = [fakeGuest(), fakeGuest()]
+    const [mobile, tablet] = guests
+    const { panes, feed } = syncedPanes(guests, false)
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalledTimes(2))
+    guests.forEach(({ attachment }, index) => say(attachment, { type: 'installed' }, 10 + index))
+
+    say(mobile.attachment, { type: 'scroll', top: 500, max: 1000 }, 10)
+    expect(evaluations(tablet)).toEqual([])
+
+    feed.publish({ type: 'app.scrollSync', scrollSync: { enabled: true } })
+    say(mobile.attachment, { type: 'scroll', top: 600, max: 1000 }, 10)
+    expect(evaluations(tablet)).toHaveLength(1)
+  })
+
+  it('ignores a report from a document the pane has since left', async () => {
+    const guests = [fakeGuest(), fakeGuest()]
+    const [mobile, tablet] = guests
+    const { panes } = syncedPanes(guests)
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalledTimes(2))
+    guests.forEach(({ attachment }, index) => say(attachment, { type: 'installed' }, 10 + index))
+
+    mobile.attachment.emit('message', {}, 'Runtime.executionContextsCleared', {})
+    say(mobile.attachment, { type: 'scroll', top: 500, max: 1000 }, 10)
+
+    expect(evaluations(tablet)).toEqual([])
+  })
+
+  it('degrades a pane whose page loaded without the script reporting in', async () => {
+    vi.useFakeTimers()
+    try {
+      const mobile = fakeGuest()
+      const { ids, panes } = syncedPanes([mobile])
+      await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
+
+      mobile.guest.emit('did-finish-load')
+      await vi.advanceTimersByTimeAsync(SCROLL_INSTALL_DEADLINE_MS)
+
+      expect(panes.scrollFailed).toHaveBeenCalledExactlyOnceWith(
+        ids[0],
+        expect.stringContaining('did not report installing')
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not degrade a pane whose script reported in', async () => {
+    vi.useFakeTimers()
+    try {
+      const mobile = fakeGuest()
+      const { panes } = syncedPanes([mobile])
+      await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
+
+      say(mobile.attachment, { type: 'installed' })
+      mobile.guest.emit('did-finish-load')
+      await vi.advanceTimersByTimeAsync(SCROLL_INSTALL_DEADLINE_MS)
+
+      expect(panes.scrollFailed).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('degrades a pane whose attachment refused to install the script, naming the command', async () => {
+    const mobile = fakeGuest((method) => method === 'Page.enable')
+    const { ids, panes } = syncedPanes([mobile])
+
+    await vi.waitFor(() => expect(panes.scrollFailed).toHaveBeenCalled())
+    expect(panes.scrollFailed).toHaveBeenCalledExactlyOnceWith(
+      ids[0],
+      'Page.enable: Page.enable refused'
+    )
   })
 })

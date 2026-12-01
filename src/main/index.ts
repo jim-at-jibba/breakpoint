@@ -245,7 +245,7 @@ if (!hasSingleInstanceLock) {
       certificates,
       appService
     )
-    paneHost = new PaneHost(panes, feed)
+    paneHost = new PaneHost(panes, feed, () => appService.scrollSync())
     paneHost.install(app)
     dispatch = createDispatch(
       createRouteTable({

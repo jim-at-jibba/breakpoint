@@ -386,6 +386,10 @@ function describeEntry(entry: Entry): string {
       return `degraded: attachment detached: ${entry.reason}`
     case 'pane.consoleFailed':
       return `degraded: console not captured: ${entry.message}`
+    case 'pane.scrollFailed':
+      return `degraded: scroll sync not installed: ${entry.message}`
+    case 'pane.scrollRecovered':
+      return 'scroll sync installed again'
     case 'pane.loaded':
       return `loaded ${entry.url}`
     case 'pane.loadFailed':

@@ -84,11 +84,13 @@ Panes:
   Tablet    820×1180 @2x  degraded: attachment: Debugger is already attached to the target
 ```
 
-There are two causes today. `attachment`: the app could not make its debugging
+The causes are these. `attachment`: the app could not make its debugging
 connection to the pane, so the pane renders but cannot be observed; the app tries once
 more after the page loads, then stops. `geometry`: the pane's element is not drawn at
 its declared size times the canvas zoom, measured in the window rather than asked of the
-page. A pane with the wrong geometry is never resized to hide it.
+page. A pane with the wrong geometry is never resized to hide it. `scroll`: the script
+that reports the pane's scroll position for scroll sync did not report installing on the
+page, so the pane neither leads nor follows a scroll.
 
 ### `breakpoint open <url>`
 
@@ -358,6 +360,8 @@ Pane entries are tagged with the pane's `id`:
 | `pane.attachFailed` | `attempt`, `retrying`, `message` | It could not. `retrying` says whether one more attempt follows the next load; the second failure is final |
 | `pane.detached` | `reason` | A connection that had attached ended while its pane remained. The pane is degraded with cause `attachment` |
 | `pane.consoleFailed` | `message` | The pane is attached, but its console could not be captured, so it hears nothing. The pane is degraded with cause `console` |
+| `pane.scrollFailed` | `message` | Scroll sync could not be installed on the pane's page, or its script never reported in. The pane is degraded with cause `scroll` |
+| `pane.scrollRecovered` | none | Scroll sync's script reported in again on a pane that had been degraded with cause `scroll` |
 | `pane.loaded` | `url` | The pane finished loading `url` |
 | `pane.loadFailed` | `url`, `code`, `message` | The pane could not load `url`. `code` is Chromium's net error, such as `-102` |
 | `pane.geometryMismatch` | `expected`, `measured`, `message` | The pane's element is not drawn at its declared size times the zoom. Both sizes are `{ "width", "height" }` in screen pixels |
@@ -454,6 +458,8 @@ These are changes:
   (`pane.attachFailed`, `pane.detached`, `pane.consoleFailed`)
 - a geometry mismatch, and the pane being drawn at its size again
   (`pane.geometryMismatch`, `pane.geometryMatched`)
+- scroll sync failing on a pane, and working again (`pane.scrollFailed`,
+  `pane.scrollRecovered`)
 - an emulation override refused, and working again (`pane.emulationFailed`,
   `pane.emulationRecovered`)
 - a navigation, a navigation refused, and every page a pane arrived at, reloads included
@@ -626,7 +632,7 @@ first thirteen come back from the app; the rest are raised by the command itself
 | `ORIGIN_NOT_ALLOWED` | `1` | `breakpoint open` named an origin the project does not allow. `details.url` is the expanded URL and `details.allowedOrigins` is the list it was checked against. Nothing moved |
 | `CERTIFICATES_UNREADABLE` | `1` | The stored certificate decisions are on disk but this build will not read them. `details.file` is the path. The file is left exactly as it was, so nothing is trusted and nothing new can be stored until it is fixed or deleted |
 | `CERTIFICATE_NOT_FOUND` | `1` | No certificate is waiting on that host and fingerprint, and none is stored for it. `details.host` and `details.fingerprint` are what was named |
-| `SETTINGS_UNREADABLE` | `1` | The app's settings file is on disk but this build will not read it. `details.file` is the path. `app.setTheme`, `app.setPanel` and `app.setPreserveLog` refuse rather than overwrite it |
+| `SETTINGS_UNREADABLE` | `1` | The app's settings file is on disk but this build will not read it. `details.file` is the path. `app.setTheme`, `app.setPanel`, `app.setPreserveLog` and `app.setScrollSync` refuse rather than overwrite it |
 | `INVALID_USAGE` | `2` | The arguments could not be parsed |
 | `APP_NOT_RUNNING` | `3` | Nothing is listening, and `--no-launch` was passed |
 | `LAUNCH_FAILED` | `1` | The app could not be started, or never opened its socket |
@@ -645,6 +651,7 @@ Every route is reachable from every surface; there is no window-only behaviour.
 | `app.quit` | none | `{ "quitting": true }` | `breakpoint quit` |
 | `app.setPanel` | `{ "side": "right", "visible": true, "size": 460 }`, any of them and at least one: `side` is `bottom` or `right`, `size` is CSS pixels on the side it ends up docked to, and is never smaller than the tab bar | `{ "side", "visible", "sizes": { "bottom", "right" } }`: the arrangement as it now stands | the window, the socket |
 | `app.setPreserveLog` | `{ "preserveLog": false }` | `{ "floor": n, "preserveLog": false }`, as it now stands. Off moves the Console's floor to each navigation of the project and changes nothing else; on, the default, keeps entries across navigation | the window, the socket |
+| `app.setScrollSync` | `{ "enabled": false }` | `{ "enabled": false }`, as it now stands. On, the default, scrolling one pane scrolls every other to the same share of its scrollable height; off, the others stay put. An app setting, never a project's | the window, the socket |
 | `app.setSwitcher` | `{ "open": true }` | `{ "open": true }`, as it now stands | the window, the socket |
 | `app.setTheme` | `{ "preference": "dark" }`: `system`, `light` or `dark` | `{ "preference", "system", "active" }`: the preference and the theme it resolves to | the window, the socket |
 | `certificates.decide` | `{ "host": "staging.example.com", "fingerprint": "sha256/…", "trusted": true }` | `{ "trusted": [ … ], "waiting": [ … ] }` | the window, the socket |
@@ -682,8 +689,9 @@ window; a script can ignore it. `cursor` is the event log position the snapshot 
 taken at.
 `theme` is what `app.setTheme` answers, `switcher` is what `app.setSwitcher` answers,
 `panel` is what `app.setPanel` answers and `console` is what `app.clearConsole` and
-`app.setPreserveLog` answer; all four are the window's, and a script can ignore them. The
-panel's arrangement and preserve-log are kept with the app's settings rather than with
+`app.setPreserveLog` answer, and `scrollSync` is what `app.setScrollSync` answers; all five
+are the window's, and a script can ignore them. The panel's arrangement, preserve-log and
+scroll sync are kept with the app's settings rather than with
 any project, so opening another repo never moves them. The Console's floor is held while
 the app runs and never stored. No read consults it: a script's equivalent is the
 `--since` it passes.
@@ -715,7 +723,7 @@ else is not where it is now. `geometry` is the last check of the pane's drawn si
 page, capability by capability — `viewport`, `userAgent`, `touch` and `colorScheme`, each
 `pending`, `applied` or `failed` — as opposed to what the pane declares. `degraded` holds
 one `{ "cause", "message" }` per reason the pane is degraded, with `cause` `attachment`,
-`geometry`, or the name of an emulation capability, and is empty for a healthy pane.
+`console`, `geometry`, `scroll`, or the name of an emulation capability, and is empty for a healthy pane.
 `errors` counts what has gone wrong with the page in this pane: uncaught exceptions,
 unhandled rejections, and anything the page or the browser logged at `error` level. A
 warning does not count. A page that could not be loaded counts as one error. The count

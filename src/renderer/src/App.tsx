@@ -7,6 +7,7 @@ import { CanvasControls } from '@renderer/components/canvas-controls'
 import { CertificatePrompt } from '@renderer/components/certificate-prompt'
 import { CanvasWithPanel, PanelToggle } from '@renderer/components/canvas-with-panel'
 import { ProjectSwitcher } from '@renderer/components/project-switcher'
+import { ScrollSyncToggle } from '@renderer/components/scroll-sync-toggle'
 import { TrustedCertificates } from '@renderer/components/trusted-certificates'
 import { Button } from '@renderer/components/ui/button'
 import { useAppTheme } from '@renderer/hooks/use-app-theme'
@@ -170,6 +171,10 @@ export default function App(): React.JSX.Element {
               <>
                 <AllowedOrigins key={draftKey(project)} project={project} />
                 <AddPane />
+                <ScrollSyncToggle
+                  scrollSync={snapshot.scrollSync}
+                  onToggle={(enabled) => void invokeAction('app.setScrollSync', { enabled })}
+                />
                 <CanvasControls
                   project={project}
                   zoom={activeZoomPreview ?? zoom}

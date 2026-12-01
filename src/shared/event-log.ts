@@ -143,6 +143,14 @@ export type PaneEntryBody =
    * one outcome worse than a visible failure ([ADR-0019]).
    */
   | { readonly type: 'pane.consoleFailed'; readonly message: string }
+  /**
+   * Scroll sync's script could not be installed, or never reported installing on the page,
+   * so the pane neither leads nor follows a scroll (#96). Degraded rather than silently
+   * unsynced. Written when it starts failing or fails differently.
+   */
+  | { readonly type: 'pane.scrollFailed'; readonly message: string }
+  /** The scroll script reported installing on a pane degraded for want of it. */
+  | { readonly type: 'pane.scrollRecovered' }
   | { readonly type: 'pane.loaded'; readonly url: string }
   | {
       readonly type: 'pane.loadFailed'
@@ -276,6 +284,8 @@ const CHANGE_KINDS: Readonly<Record<EntryBody['type'], boolean>> = {
   'pane.attachFailed': true,
   'pane.detached': true,
   'pane.consoleFailed': true,
+  'pane.scrollFailed': true,
+  'pane.scrollRecovered': true,
   // Where each pane's page went: a navigation, a link followed, a reload, or a new pane's
   // first load, which is the page arriving somewhere the agent has not seen it yet.
   'pane.loaded': true,
@@ -645,6 +655,7 @@ function copyBody(body: EntryBody): EntryBody {
     case 'pane.detached':
       return { type: body.type, reason: body.reason }
     case 'pane.consoleFailed':
+    case 'pane.scrollFailed':
       return { type: body.type, message: body.message }
     case 'pane.loadFailed':
       return { type: body.type, url: body.url, code: body.code, message: body.message }
@@ -662,6 +673,7 @@ function copyBody(body: EntryBody): EntryBody {
     case 'pane.emulationRecovered':
       return { type: body.type, capability: body.capability }
     case 'pane.geometryMatched':
+    case 'pane.scrollRecovered':
     case 'pane.removed':
     case 'pane.destroyed':
       return { type: body.type }

@@ -222,6 +222,20 @@ ${Object.keys(RESOLUTION_SCRIPTS)
  * collapses into another and every one is a row. `window.flooded` resolves with how long
  * the page took to say them all, so a test can check the rate it was held to.
  */
+/**
+ * A page much taller than any pane, whose text wraps, so it is a different height at every
+ * width: what proportional scroll sync is for (#96). It sets a main-world global, which the
+ * scroll script's isolated world must not see.
+ */
+export const TALL_PATH = '/tall'
+
+const TALL_PAGE = `<!doctype html>
+<html><head><meta name="viewport" content="width=device-width"><title>tall</title></head>
+<body style="margin:0;font:16px/1.5 sans-serif">
+${Array.from({ length: 160 }, (_, index) => `<p>Paragraph ${index}: the quick brown fox jumps over the lazy dog, again and again, so that this line wraps at narrow widths.</p>`).join('\n')}
+<script>window.pageGlobal = 'main world'</script>
+</body></html>`
+
 export const FLOOD_PATH = '/flood'
 export const FLOOD = { entries: 2_000, milliseconds: 1_000 } as const
 
@@ -345,6 +359,14 @@ function respond(
           response.writeHead(500, { 'content-type': 'text/plain' }).end(String(error))
         }
       )
+      return
+    }
+    if (target.pathname === TALL_PATH) {
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store'
+      })
+      response.end(TALL_PAGE)
       return
     }
     if (target.pathname === '/redirect') {

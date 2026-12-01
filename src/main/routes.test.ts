@@ -443,6 +443,43 @@ describe('app.setPreserveLog', () => {
   })
 })
 
+describe('app.setScrollSync', () => {
+  function scrollDispatcher(): { dispatch: Dispatch; setScrollSync: ReturnType<typeof vi.fn> } {
+    const setScrollSync = vi.fn().mockResolvedValue({ enabled: false })
+    return {
+      dispatch: createDispatch(createRouteTable({ app: { setScrollSync } } as unknown as Services)),
+      setScrollSync
+    }
+  }
+
+  it.each([true, false])('hands %j to the service', async (enabled) => {
+    const { dispatch, setScrollSync } = scrollDispatcher()
+
+    const { response } = await dispatch(
+      { id: '1', route: 'app.setScrollSync', params: { enabled } },
+      { surface: 'cli' }
+    )
+
+    expect(response.ok).toBe(true)
+    expect(setScrollSync).toHaveBeenCalledWith(enabled)
+  })
+
+  it.each([undefined, {}, { enabled: 'off' }, { enabled: 1 }, { enabled: true, pane: 'a' }])(
+    'refuses %j without reaching the service',
+    async (params) => {
+      const { dispatch, setScrollSync } = scrollDispatcher()
+
+      const { response } = await dispatch(
+        { id: '1', route: 'app.setScrollSync', params },
+        { surface: 'window' }
+      )
+
+      expect(response).toMatchObject({ ok: false, error: { code: 'INVALID_PARAMS' } })
+      expect(setScrollSync).not.toHaveBeenCalled()
+    }
+  )
+})
+
 describe('app.setSwitcher', () => {
   interface SwitcherDispatcher {
     dispatch: Dispatch

@@ -1,6 +1,7 @@
 import type { CertificateState } from './certificates'
 import type { ConsoleDisplay } from './console-floor'
 import type { PanelState } from './panel'
+import type { ScrollSyncState } from './scroll-sync'
 import { reconcilePaneStatuses, whyPaneIsNotReady, type PaneStatus } from './panes'
 import type { Layout, Pane, Project, Zoom } from './project'
 import type { ThemeState } from './theme'
@@ -74,6 +75,11 @@ export interface StateSnapshot {
    * own view, never a filter any read applies, so a script can ignore it.
    */
   console: ConsoleDisplay
+  /**
+   * Whether scrolling one pane scrolls the others ([#96]). The app's and not a project's,
+   * like the panel, so switching repos never turns it on or off.
+   */
+  scrollSync: ScrollSyncState
 }
 
 export type StatePatch =
@@ -118,6 +124,8 @@ export type StatePatch =
   | { type: 'app.panel'; panel: PanelState }
   /** The Console's floor or preserve-log after a Clear, a navigation or a change of setting. */
   | { type: 'app.console'; console: ConsoleDisplay }
+  /** Scroll sync turned on or off, whichever surface did it. */
+  | { type: 'app.scrollSync'; scrollSync: ScrollSyncState }
 
 export interface RevisionedPatch {
   revision: number
@@ -208,6 +216,9 @@ export function applyPatch(
     // The floor is the window's, not the project's: it lands whatever is open.
     case 'app.console':
       return { ...before, revision, console: patch.console }
+    // Scroll sync is the app's, so this one lands whatever is open too.
+    case 'app.scrollSync':
+      return { ...before, revision, scrollSync: patch.scrollSync }
   }
 }
 
