@@ -78,16 +78,14 @@ test('settle resolves once a page that logs and fetches for a while has gone qui
 
   const opened = await runCli(sandbox, ['.', '--wait', '--json'], shop.repoPath)
   expect(opened.code).toBe(0)
-  const started = Date.now()
 
   const run = await runCli(sandbox, ['settle', '--json'])
+  const returned = Date.now()
 
   expect(run.code).toBe(0)
   expect(run.stderr).toBe('')
   const snapshot = JSON.parse(run.stdout) as StateSnapshot
   expect(snapshotReadiness(snapshot)).toEqual({ ready: true })
-  // Ready came first, so the page was still busy: settling took the rest of its busy time.
-  expect(Date.now() - started).toBeGreaterThan(SETTLE_QUIET_MS)
 
   // Every pane had said it was done, and nothing a pane wrote after it settled is newer
   // than the cursor it printed.
@@ -99,6 +97,7 @@ test('settle resolves once a page that logs and fetches for a while has gone qui
     )
     expect(done, `${pane.name} said it was done`).toBeDefined()
     expect(done!.cursor).toBeLessThanOrEqual(snapshot.cursor)
+    expect(returned - done!.time).toBeGreaterThanOrEqual(SETTLE_QUIET_MS - 1)
   }
   const after = await logs(snapshot.cursor)
   expect(after.entries.filter((entry) => entry.pane !== null)).toEqual([])
