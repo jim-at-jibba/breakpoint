@@ -1,0 +1,8 @@
+
+Running 4 tests using 1 worker
+
+[1/4] e2e/settle.spec.ts:74:5 › settle resolves once a page that logs and fetches for a while has gone quiet
+[2/4] e2e/settle.spec.ts:107:5 › settle on a page that never goes quiet exits 1 with TIMEOUT naming each pane and why
+[3/4] e2e/settle.spec.ts:134:5 › an open websocket in every pane does not stop it settling
+[4/4] e2e/settle.spec.ts:147:5 › settle with nothing open exits 1 with PROJECT_NOT_OPEN at once
+  4 passed (7.9s)

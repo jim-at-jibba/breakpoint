@@ -1,0 +1,159 @@
+fixture http://127.0.0.1:40763
+
+===== A. /busy?for=1500: logs+fetches, then quiet =====
+
+$ breakpoint . --wait --json
+[exit 0, 733ms]
+stdout: {"revision":13,"cursor":13,"project":{"name":"busy","repoPath":"/tmp/bp-repos-NH3INn/busy","startUrl":"http://127.0.0.1:40763/busy?for=1500","allowedOrigins":["http://127.0.0.1:40763"],"panes":[{"id":"ae9d3af9-7851-4402-b9b2-644552aa442d","name":"Mobile","colorScheme":"system","session":"default","preset":"mobile","width":390,"height":844,"dpr":3,"mobile":true,"touch":true,"userAgent":null},{"id":"413c8151-7966-4be6-bac9-a31e49845a03","name":"Tablet","colorScheme":"system","session":"default","preset":"tablet","width":820,"height":1180,"dpr":2,"mobile":true,"touch":true,"userAgent":null},{"id":"9e58bf24-04ac-494a-bcb1-fcce26e111ba","name":"Desktop","colorScheme":"system","session":"default","preset":"desktop","width":1440,"height":900,"dpr":1,"mobile":false,"touch":false,"userAgent":null}],"layout":"horizontal","zoom":100,"focusedPane":null,"sessions":[{"id":"default","name":"Default"}]},"panes":{"ae9d3af9-7851-4402-b9b2-644552aa442d":{"attachment":"attached","load":"loaded","geometry":"ok","emulation":{"viewport":"applied","userAgent":"applied","touch":"applied","colorScheme":"applied"},"degraded":[],"errors":0},"413c8151-7966-4be6-bac9-a31e49845a03":{"attachment":"attached","load":"loaded","geometry":"ok","emulation":{"viewport":"applied","userAgent":"applied","touch":"applied","colorScheme":"applied"},"degraded":[],"errors":0},"9e58bf24-04ac-494a-bcb1-fcce26e111ba":{"attachment":"attached","load":"loaded","geometry":"ok","emulation":{"viewport":"applied","userAgent":"applied","touch":"applied","colorScheme":"applied"},"degraded":[],"errors":0}},"certificates":{"trusted":[],"waiting":[]},"theme":{"preference":"system","system":"light","active":"light"},"switcher":{"open":false},"panel":{"side":"bottom","visible":true,"sizes":{"bottom":278,"right":460}},"console":{"floor":0,"preserveLog":true}}
+
+$ breakpoint settle --json
+[exit 0, 1625ms]
+stdout: {"revision":13,"cursor":54,"project":{"name":"busy","repoPath":"/tmp/bp-repos-NH3INn/busy","startUrl":"http://127.0.0.1:40763/busy?for=1500","allowedOrigins":["http://127.0.0.1:40763"],"panes":[{"id":"ae9d3af9-7851-4402-b9b2-644552aa442d","name":"Mobile","colorScheme":"system","session":"default","preset":"mobile","width":390,"height":844,"dpr":3,"mobile":true,"touch":true,"userAgent":null},{"id":"413c8151-7966-4be6-bac9-a31e49845a03","name":"Tablet","colorScheme":"system","session":"default","preset":"tablet","width":820,"height":1180,"dpr":2,"mobile":true,"touch":true,"userAgent":null},{"id":"9e58bf24-04ac-494a-bcb1-fcce26e111ba","name":"Desktop","colorScheme":"system","session":"default","preset":"desktop","width":1440,"height":900,"dpr":1,"mobile":false,"touch":false,"userAgent":null}],"layout":"horizontal","zoom":100,"focusedPane":null,"sessions":[{"id":"default","name":"Default"}]},"panes":{"ae9d3af9-7851-4402-b9b2-644552aa442d":{"attachment":"attached","load":"loaded","geometry":"ok","emulation":{"viewport":"applied","userAgent":"applied","touch":"applied","colorScheme":"applied"},"degraded":[],"errors":0},"413c8151-7966-4be6-bac9-a31e49845a03":{"attachment":"attached","load":"loaded","geometry":"ok","emulation":{"viewport":"applied","userAgent":"applied","touch":"applied","colorScheme":"applied"},"degraded":[],"errors":0},"9e58bf24-04ac-494a-bcb1-fcce26e111ba":{"attachment":"attached","load":"loaded","geometry":"ok","emulation":{"viewport":"applied","userAgent":"applied","touch":"applied","colorScheme":"applied"},"degraded":[],"errors":0}},"certificates":{"trusted":[],"waiting":[]},"theme":{"preference":"system","system":"light","active":"light"},"switcher":{"open":false},"panel":{"side":"bottom","visible":true,"sizes":{"bottom":278,"right":460}},"console":{"floor":0,"preserveLog":true}}
+settle took 1625 ms after ready
+PARSED: panes= 3 cursor= 54
+
+$ breakpoint logs --json --since 0
+[exit 0, 131ms]
+stdout: {"entries":[{"cursor":1,"time":1796139852862,"pane":"ae9d3af9-7851-4402-b9b2-644552aa442d","type":"pane.created","url":"http://127.0.0.1:40763/busy?for=1500"},{"cursor":2,"time":1796139852863,"pane":"ae9d3af9-7851-4402-b9b2-644552aa442d","type":"pane.attached","attempt":1},{"cursor":3,"time":1796139852898,"pane":"413c8151-7966-4be6-bac9-a31e49845a03","type":"pane.created","url":"http://127.0.0.1:40763/busy?for=1500"},{"cursor":4,"time":1796139852899,"pane":"413c8151-7966-4be6-bac9-a31e49845a03","type":"pane.attached","attempt":1},{"cursor":5,"time":1796139852929,"pane":"9e58bf24-04ac-494a-bcb1-fcce26e111ba","type":"pane.created","url":"http://127.0.0.1:40763/busy?for=1500"},{"cursor":6,"time":1796139852929,"pane":"9e58bf24-04ac-494a-bcb1-fcce26e111ba","type":"pane.attached","attempt":1},{"cursor":7,"time":1796139853054,"pane":"ae9d3af9-7851-4402-b9b2-644552aa442d","type":"pane.loaded","url":"http://127.0.0.1:40763/busy?for=1500"},{"cursor":8,"time":1796139853090,"pane":"413c8151-7966-4be6-bac9-a31e49845a03","type":"pane.loaded","url":"http://127.0.0.1:40763/busy?for=1500"},{"cursor":9,"time":1796139853251,"pane":"ae9d3af9-7851-4402-b9b2-644552aa442d","type":"console.message","level":"log","source":"console","text":"busy 0","args":["busy 0"],"objects":[],"url":null,"location":{"url":"http://127.0.0.1:40763/busy?for=1500","line":16,"column":13,"resolution":"failed","path":null},"stack":[{"function":"","url":"http://127.0.0.1:40763/busy?for=1500","line":16,"column":13,"resolution":"failed","path":null}]},{"cursor":10,"time":1796139853256,"pane":"413c8151-7966-4be6-bac9-a31e49845a03","type":"console.message","level":"log","source":"console","text":"busy 0","args":["busy 0"],"objects":[],"url":null,"location":{"url":"http://127.0.0.1:40763/busy?for=1500","line":16,"column":13,"resolution":"failed","path":null},"stack":[{"function":"","url":"http://127.0.0.1:40763/busy?for=1500","line":16,"column":13,"resolution":"failed","path":null}]},{"cursor":11,"time":1796139853256,"pane":"9e58bf24-04ac-494a-bcb1-fcce26e111ba","type":"pane.loaded","url":"http://127.0.0.1:40763/busy?for=1500"},{"cursor":12,"time":1796139853262,"pane":"ae9d3af9-7851-4402-b9b2-644552aa442d","type":"console.message","level":"log","source":"console","text":"busy 1","args":["busy 1"],"objects":[],"url":null,"location":{"url":"http://127.0.0.1:40763/busy?for=1500","line":16,"column":13,"resolution":"failed","path":null},"stack":[{"function":"","url":"http://127.0.0.1:40763/busy?for=1500","line":16,"column":13,"resolution":"failed","path":null}]},{"cursor":13,"time":1796139853282,"pane":"413c8151-7966-4be6-bac9-a31e49845a03","type":"console.message","level":"log","source":"console","text":"busy 1","args":["busy 1"],"objects":[],"url":null,"location":{"url":"http://127.0.0.1:40763/busy?for=1500","line":16,"column":13,"resolution":"failed","path":null},"stack":[{"function":"","url":"http://127.0.0.1:40763/busy?for=1500","line":16,"column":13,"resolution":"failed","path":null}]},{"cursor":14
+busy-done entries (pane, cursor): [ [ 'ae9d3af9', 51 ], [ '413c8151', 52 ], [ '9e58bf24', 54 ] ] settle cursor 54
+
+$ breakpoint logs --json --since 54
+[exit 0, 105ms]
+stdout: {"entries":[],"cursor":54}
+
+$ breakpoint settle
+[exit 0, 121ms]
+stdout: Settled busy (/tmp/bp-repos-NH3INn/busy)
+  http://127.0.0.1:40763/busy?for=1500
+  Horizontal, zoom 100%
+Panes:
+  Mobile    390×844 @3x
+  Tablet    820×1180 @2x
+  Desktop   1440×900 @1x
+Cursor 54
+
+===== B. /restless: never quiet =====
+
+$ breakpoint . --wait
+[exit 0, 630ms]
+stdout: Opened restless (/tmp/bp-repos-NH3INn/restless)
+  http://127.0.0.1:40763/restless
+  Horizontal, zoom 100%
+Panes:
+  Mobile    390×844 @3x
+  Tablet    820×1180 @2x
+  Desktop   1440×900 @1x
+Cursor 9
+
+$ breakpoint settle --timeout 2000 --json
+[exit 1, 2162ms]
+stderr: {"error":{"code":"TIMEOUT","message":"the panes did not settle within 2s: Mobile has 1 request in flight; Tablet has 1 request in flight; Desktop has 1 request in flight","details":{"panes":[{"pane":"1ed7e3c8-d528-449e-828f-cda1525b945d","name":"Mobile","reason":{"kind":"inFlight","requests":1}},{"pane":"c7b9e7f8-a1ea-4396-a01e-a294bdc4b61c","name":"Tablet","reason":{"kind":"inFlight","requests":1}},{"pane":"0d32e722-5fd4-4d11-83c5-cfc2345e518b","name":"Desktop","reason":{"kind":"inFlight","requests":1}}]}}}
+
+$ breakpoint settle --timeout 600
+[exit 1, 744ms]
+stderr: breakpoint: TIMEOUT: the panes did not settle within 600ms: Mobile has 1 request in flight; Tablet has 2 requests in flight; Desktop has 1 request in flight
+
+===== C. /socket: websocket open in every pane =====
+
+$ breakpoint . --wait
+[exit 0, 640ms]
+stdout: Opened socket (/tmp/bp-repos-NH3INn/socket)
+  http://127.0.0.1:40763/socket
+  Horizontal, zoom 100%
+Panes:
+  Mobile    390×844 @3x
+  Tablet    820×1180 @2x
+  Desktop   1440×900 @1x
+Cursor 9
+open sockets on fixture before settle: 3
+
+$ breakpoint settle --timeout 5000 --json
+[exit 0, 130ms]
+stdout: {"revision":13,"cursor":9,"project":{"name":"socket","repoPath":"/tmp/bp-repos-NH3INn/socket","startUrl":"http://127.0.0.1:40763/socket","allowedOrigins":["http://127.0.0.1:40763"],"panes":[{"id":"444cf6b9-2fc9-4820-a950-914d7cf6ad6a","name":"Mobile","colorScheme":"system","session":"default","preset":"mobile","width":390,"height":844,"dpr":3,"mobile":true,"touch":true,"userAgent":null},{"id":"d5e17a88-c05d-4b39-9a14-3697e6de12b3","name":"Tablet","colorScheme":"system","session":"default","preset":"tablet","width":820,"height":1180,"dpr":2,"mobile":true,"touch":true,"userAgent":null},{"id":"50c2c109-2081-470b-96cc-18b86f84278c","name":"Desktop","colorScheme":"system","session":"default","preset":"desktop","width":1440,"height":900,"dpr":1,"mobile":false,"touch":false,"userAgent":null}],"layout":"horizontal","zoom":100,"focusedPane":null,"sessions":[{"id":"default","name":"Default"}]},"panes":{"444cf6b9-2fc9-4820-a950-914d7cf6ad6a":{"attachment":"attached","load":"loaded","geometry":"ok","emulation":{"viewport":"applied","userAgent":"applied","touch":"applied","colorScheme":"applied"},"degraded":[],"errors":0},"d5e17a88-c05d-4b39-9a14-3697e6de12b3":{"attachment":"attached","load":"loaded","geometry":"ok","emulation":{"viewport":"applied","userAgent":"applied","touch":"applied","colorScheme":"applied"},"degraded":[],"errors":0},"50c2c109-2081-470b-96cc-18b86f84278c":{"attachment":"attached","load":"loaded","geometry":"ok","emulation":{"viewport":"applied","userAgent":"applied","touch":"applied","colorScheme":"applied"},"degraded":[],"errors":0}},"certificates":{"trusted":[],"waiting":[]},"theme":{"preference":"system","system":"light","active":"light"},"switcher":{"open":false},"panel":{"side":"bottom","visible":true,"sizes":{"bottom":278,"right":460}},"console":{"floor":0,"preserveLog":true}}
+open sockets on fixture after settle: 3
+
+===== D. flags =====
+
+$ breakpoint settle --timeout 0
+[exit 2, 121ms]
+stderr: breakpoint: INVALID_USAGE: --timeout takes a whole number of milliseconds from 1 to 600000, not 0
+
+breakpoint — a multi-viewport dev browser, driven from the terminal
+
+Usage: breakpoint <path> [flags]
+       breakpoint <command> [flags]
+
+Commands:
+  <path> [--wait]                                                                Open the project for that repo, creating it the first time
+  open <url> [--wait]                                                            Point every pane at a URL or a local port, opening a project if none is
+  logs [--since <cursor|duration>] [--pane <pane>] [--level <level>] [--errors]  Print what the event log holds after a cursor or within a window of time
+  changes [--since <cursor|duration>] [--pane <pane>]                            Print what went wrong and where the page went, after a cursor or within a window
+  state [--wait]                                                                 Print the open project: name, repo, the URL its panes are on, and the panes
+  settle [--timeout <ms>]                                                        Block until every pane is settled — ready, nothing in flight, 500ms quiet — for up to 10s, then print the state
+  quit                                                                           Shut the app down cleanly, releasing the single-instance lock
+
+Flags:
+  --json                                                                         Print the route payload as JSON on stdout and nothing else
+  --no-launch                                                                    Exit 3 rather than starting the app if it is not running
+  --wait                                                                         Block until every pane has loaded and is drawn at its declared size, for up to 30s
+  --background                                                                   Start or hand off without bringing the window forward
+  --verbose                                                                      Print diagnostics on stderr, where they cannot pollute stdout
+  --help, -h                                                                     Print this help and exit 0
+
+Examples:
+  breakpoint .
+  breakpoint . --wait --json
+  breakpoint open 3000
+  breakpoint open https://staging.example.com/cart --json
+  breakpoint state --json | jq .project.panes
+  breakpoint logs --since 12 --json
+  breakpoint logs --errors --since 5m --json
+  breakpoint changes --since 30s
+  breakpoint settle --json
+  breakpoint settle --timeout 30000
+  breakpoint quit
+
+$ breakpoint settle --wait
+[exit 2, 142ms]
+stderr: breakpoint: INVALID_USAGE: --wait is not a flag of settle
+
+breakpoint — a multi-viewport dev browser, driven from the terminal
+
+Usage: breakpoint <path> [flags]
+       breakpoint <command> [flags]
+
+Commands:
+  <path> [--wait]                                                                Open the project for that repo, creating it the first time
+  open <url> [--wait]                                                            Point every pane at a URL or a local port, opening a project if none is
+  logs [--since <cursor|duration>] [--pane <pane>] [--level <level>] [--errors]  Print what the event log holds after a cursor or within a window of time
+  changes [--since <cursor|duration>] [--pane <pane>]                            Print what went wrong and where the page went, after a cursor or within a window
+  state [--wait]                                                                 Print the open project: name, repo, the URL its panes are on, and the panes
+  settle [--timeout <ms>]                                                        Block until every pane is settled — ready, nothing in flight, 500ms quiet — for up to 10s, then print the state
+  quit                                                                           Shut the app down cleanly, releasing the single-instance lock
+
+Flags:
+  --json                                                                         Print the route payload as JSON on stdout and nothing else
+  --no-launch                                                                    Exit 3 rather than starting the app if it is not running
+  --wait                                                                         Block until every pane has loaded and is drawn at its declared size, for up to 30s
+  --background                                                                   Start or hand off without bringing the window forward
+  --verbose                                                                      Print diagnostics on stderr, where they cannot pollute stdout
+  --help, -h                                                                     Print this help and exit 0
+
+Examples:
+  breakpoint .
+  breakpoint . --wait --json
+  breakpoint open 3000
+  breakpoint open https://staging.example.com/cart --json
+  breakpoint state --json | jq .project.panes
+  breakpoint logs --since 12 --json
+  breakpoint logs --errors --since 5m --json
+  breakpoint changes --since 30s
+  breakpoint settle --json
+  breakpoint settle --timeout 30000
+  breakpoint quit
+
+===== E. nothing open =====
+
+$ breakpoint settle --json
+[exit 1, 162ms]
+stderr: {"error":{"code":"PROJECT_NOT_OPEN","message":"no project is open, so nothing can settle"}}

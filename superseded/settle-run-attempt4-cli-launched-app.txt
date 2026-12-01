@@ -1,0 +1,142 @@
+fixture http://127.0.0.1:38421
+
+===== A. /busy?for=1500: logs+fetches, then quiet =====
+
+$ breakpoint . --wait --json
+[exit 1, 30332ms]
+stderr: {"error":{"code":"TIMEOUT","message":"the panes were not ready after 30s: Mobile is still loading; Tablet is still loading; Desktop is still loading"}}
+
+$ breakpoint settle --json
+[exit 1, 10048ms]
+stderr: {"error":{"code":"TIMEOUT","message":"the panes did not settle within 10s: Mobile is not ready: it is still loading; Tablet is not ready: it is still loading; Desktop is not ready: it is still loading","details":{"panes":[{"pane":"5f74fbe3-972c-4cb6-a151-ed4dc2435519","name":"Mobile","reason":{"kind":"notReady","why":"is still loading"}},{"pane":"9027a2ee-cca3-4e8d-9d59-149facf2ebdc","name":"Tablet","reason":{"kind":"notReady","why":"is still loading"}},{"pane":"a045bd4f-4984-4c82-b702-c58169527869","name":"Desktop","reason":{"kind":"notReady","why":"is still loading"}}]}}}
+settle took 10048 ms after ready
+PARSED: panes= undefined cursor= undefined
+
+$ breakpoint logs --json --since 0
+[exit 0, 42ms]
+stdout: {"entries":[{"cursor":1,"time":1796139582656,"pane":"5f74fbe3-972c-4cb6-a151-ed4dc2435519","type":"pane.created","url":"http://127.0.0.1:38421/busy?for=1500"},{"cursor":2,"time":1796139582657,"pane":"5f74fbe3-972c-4cb6-a151-ed4dc2435519","type":"pane.attached","attempt":1},{"cursor":3,"time":1796139582662,"pane":"9027a2ee-cca3-4e8d-9d59-149facf2ebdc","type":"pane.created","url":"http://127.0.0.1:38421/busy?for=1500"},{"cursor":4,"time":1796139582662,"pane":"9027a2ee-cca3-4e8d-9d59-149facf2ebdc","type":"pane.attached","attempt":1},{"cursor":5,"time":1796139582670,"pane":"a045bd4f-4984-4c82-b702-c58169527869","type":"pane.created","url":"http://127.0.0.1:38421/busy?for=1500"},{"cursor":6,"time":1796139582670,"pane":"a045bd4f-4984-4c82-b702-c58169527869","type":"pane.attached","attempt":1}],"cursor":6}
+
+$ breakpoint settle
+[exit 1, 10046ms]
+stderr: breakpoint: TIMEOUT: the panes did not settle within 10s: Mobile is not ready: it is still loading; Tablet is not ready: it is still loading; Desktop is not ready: it is still loading
+
+$ breakpoint quit
+[exit 0, 44ms]
+stdout: Breakpoint is quitting.
+
+===== B. /restless: never quiet =====
+
+$ breakpoint . --wait
+[exit 1, 30321ms]
+stderr: breakpoint: TIMEOUT: the panes were not ready after 30s: Mobile is still loading; Tablet is still loading; Desktop is still loading
+
+$ breakpoint settle --timeout 2000 --json
+[exit 1, 2046ms]
+stderr: {"error":{"code":"TIMEOUT","message":"the panes did not settle within 2s: Mobile is not ready: it is still loading; Tablet is not ready: it is still loading; Desktop is not ready: it is still loading","details":{"panes":[{"pane":"98b94221-be70-4571-8c79-f005f815c2ee","name":"Mobile","reason":{"kind":"notReady","why":"is still loading"}},{"pane":"593cf5ba-c906-4344-8bcc-e7c08e045a76","name":"Tablet","reason":{"kind":"notReady","why":"is still loading"}},{"pane":"dbf8a3e6-9b0a-4f6a-84a4-6c8c9cca4dd8","name":"Desktop","reason":{"kind":"notReady","why":"is still loading"}}]}}}
+
+$ breakpoint settle --timeout 600
+[exit 1, 645ms]
+stderr: breakpoint: TIMEOUT: the panes did not settle within 600ms: Mobile is not ready: it is still loading; Tablet is not ready: it is still loading; Desktop is not ready: it is still loading
+
+$ breakpoint quit
+[exit 0, 43ms]
+stdout: Breakpoint is quitting.
+
+===== C. /socket: websocket open in every pane =====
+
+$ breakpoint . --wait
+[exit 1, 30315ms]
+stderr: breakpoint: TIMEOUT: the panes were not ready after 30s: Mobile is still loading; Tablet is still loading; Desktop is still loading
+open sockets on fixture: 3
+
+$ breakpoint settle --timeout 5000 --json
+[exit 0, 44ms]
+stdout: {"revision":13,"cursor":9,"project":{"name":"socket","repoPath":"/tmp/bp-repos-fUcC6a/socket","startUrl":"http://127.0.0.1:38421/socket","allowedOrigins":["http://127.0.0.1:38421"],"panes":[{"id":"c561fa9e-9545-4de7-ae70-d12d3e340993","name":"Mobile","colorScheme":"system","session":"default","preset":"mobile","width":390,"height":844,"dpr":3,"mobile":true,"touch":true,"userAgent":null},{"id":"0ff843e3-0a51-43d5-8f4f-e838d544deae","name":"Tablet","colorScheme":"system","session":"default","preset":"tablet","width":820,"height":1180,"dpr":2,"mobile":true,"touch":true,"userAgent":null},{"id":"a6b2eda2-ad32-4658-81d1-3b1088902171","name":"Desktop","colorScheme":"system","session":"default","preset":"desktop","width":1440,"height":900,"dpr":1,"mobile":false,"touch":false,"userAgent":null}],"layout":"horizontal","zoom":100,"focusedPane":null,"sessions":[{"id":"default","name":"Default"}]},"panes":{"c561fa9e-9545-4de7-ae70-d12d3e340993":{"attachment":"attached","load":"loaded","geometry":"ok","emulation":{"viewport":"applied","userAgent":"applied","touch":"applied","colorScheme":"applied"},"degraded":[],"errors":0},"0ff843e3-0a51-43d5-8f4f-e838d544deae":{"attachment":"attached","load":"loaded","geometry":"ok","emulation":{"viewport":"applied","userAgent":"applied","touch":"applied","colorScheme":"applied"},"degraded":[],"errors":0},"a6b2eda2-ad32-4658-81d1-3b1088902171":{"attachment":"attached","load":"loaded","geometry":"ok","emulation":{"viewport":"applied","userAgent":"applied","touch":"applied","colorScheme":"applied"},"degraded":[],"errors":0}},"certificates":{"trusted":[],"waiting":[]},"theme":{"preference":"system","system":"light","active":"light"},"switcher":{"open":false},"panel":{"side":"bottom","visible":true,"sizes":{"bottom":278,"right":460}},"console":{"floor":0,"preserveLog":true}}
+open sockets after settle: 3
+
+===== D. flags =====
+
+$ breakpoint settle --timeout 0
+[exit 2, 41ms]
+stderr: breakpoint: INVALID_USAGE: --timeout takes a whole number of milliseconds from 1 to 600000, not 0
+
+breakpoint — a multi-viewport dev browser, driven from the terminal
+
+Usage: breakpoint <path> [flags]
+       breakpoint <command> [flags]
+
+Commands:
+  <path> [--wait]                                                                Open the project for that repo, creating it the first time
+  open <url> [--wait]                                                            Point every pane at a URL or a local port, opening a project if none is
+  logs [--since <cursor|duration>] [--pane <pane>] [--level <level>] [--errors]  Print what the event log holds after a cursor or within a window of time
+  changes [--since <cursor|duration>] [--pane <pane>]                            Print what went wrong and where the page went, after a cursor or within a window
+  state [--wait]                                                                 Print the open project: name, repo, the URL its panes are on, and the panes
+  settle [--timeout <ms>]                                                        Block until every pane is settled — ready, nothing in flight, 500ms quiet — for up to 10s, then print the state
+  quit                                                                           Shut the app down cleanly, releasing the single-instance lock
+
+Flags:
+  --json                                                                         Print the route payload as JSON on stdout and nothing else
+  --no-launch                                                                    Exit 3 rather than starting the app if it is not running
+  --wait                                                                         Block until every pane has loaded and is drawn at its declared size, for up to 30s
+  --background                                                                   Start or hand off without bringing the window forward
+  --verbose                                                                      Print diagnostics on stderr, where they cannot pollute stdout
+  --help, -h                                                                     Print this help and exit 0
+
+Examples:
+  breakpoint .
+  breakpoint . --wait --json
+  breakpoint open 3000
+  breakpoint open https://staging.example.com/cart --json
+  breakpoint state --json | jq .project.panes
+  breakpoint logs --since 12 --json
+  breakpoint logs --errors --since 5m --json
+  breakpoint changes --since 30s
+  breakpoint settl
+
+$ breakpoint settle --wait
+[exit 2, 42ms]
+stderr: breakpoint: INVALID_USAGE: --wait is not a flag of settle
+
+breakpoint — a multi-viewport dev browser, driven from the terminal
+
+Usage: breakpoint <path> [flags]
+       breakpoint <command> [flags]
+
+Commands:
+  <path> [--wait]                                                                Open the project for that repo, creating it the first time
+  open <url> [--wait]                                                            Point every pane at a URL or a local port, opening a project if none is
+  logs [--since <cursor|duration>] [--pane <pane>] [--level <level>] [--errors]  Print what the event log holds after a cursor or within a window of time
+  changes [--since <cursor|duration>] [--pane <pane>]                            Print what went wrong and where the page went, after a cursor or within a window
+  state [--wait]                                                                 Print the open project: name, repo, the URL its panes are on, and the panes
+  settle [--timeout <ms>]                                                        Block until every pane is settled — ready, nothing in flight, 500ms quiet — for up to 10s, then print the state
+  quit                                                                           Shut the app down cleanly, releasing the single-instance lock
+
+Flags:
+  --json                                                                         Print the route payload as JSON on stdout and nothing else
+  --no-launch                                                                    Exit 3 rather than starting the app if it is not running
+  --wait                                                                         Block until every pane has loaded and is drawn at its declared size, for up to 30s
+  --background                                                                   Start or hand off without bringing the window forward
+  --verbose                                                                      Print diagnostics on stderr, where they cannot pollute stdout
+  --help, -h                                                                     Print this help and exit 0
+
+Examples:
+  breakpoint .
+  breakpoint . --wait --json
+  breakpoint open 3000
+  breakpoint open https://staging.example.com/cart --json
+  breakpoint state --json | jq .project.panes
+  breakpoint logs --since 12 --json
+  breakpoint logs --errors --since 5m --json
+  breakpoint changes --since 30s
+  breakpoint settle --json
+  breakpoint settle --timeout 3
+
+$ breakpoint quit
+[exit 0, 47ms]
+stdout: Breakpoint is quitting.
+
+===== E. nothing open =====
+
+$ breakpoint settle --json --no-launch
+[exit 3, 44ms]
+stderr: {"error":{"code":"APP_NOT_RUNNING","message":"the app is not running"}}

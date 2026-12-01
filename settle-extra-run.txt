@@ -1,0 +1,55 @@
+===== F. default timeout is 10s (restless, no --timeout) =====
+(--wait is not used: this page never answers; settle reports not ready)
+
+$ breakpoint .
+[exit 0, 72ms]
+stdout: Opened r (/tmp/bp-repos-vWl4d5/r)
+  http://127.0.0.1:36549/hang
+  Horizontal, zoom 100%
+Panes:
+  Mobile    390×844 @3x  loading
+  Tablet    820×1180 @2x  loading
+  Desktop   1440×900 @1x  loading
+Cursor 0
+
+$ breakpoint settle --json
+[exit 1, 10079ms]
+stderr: {"error":{"code":"TIMEOUT","message":"the panes did not settle within 10s: Mobile is not ready: it is still loading; Tablet is not ready: it is still loading; Desktop is not ready: it is still loading","details":{"panes":[{"pane":"43a5425e-1007-4eda-9421-64e6bb453098","name":"Mobile","reason":{"kind":"notReady","why":"is still loading"}},{"pane":"8f9bdba4-6322-4480-bd11-bc22a0ac994c","name":"Tablet","reason":{"kind":"notReady","why":"is still loading"}},{"pane":"19dc5a3f-04b2-4c53-9934-a3bd5bac3736","name":"Desktop","reason":{"kind":"notReady","why":"is still loading"}}]}}}
+
+===== G. page that only logs (no requests): reason = activity within 500ms =====
+
+$ breakpoint . --wait
+[exit 0, 279ms]
+stdout: Opened l (/tmp/bp-repos-vWl4d5/l)
+  http://127.0.0.1:36549/logger
+  Horizontal, zoom 100%
+Panes:
+  Mobile    390×844 @3x
+  Tablet    820×1180 @2x
+  Desktop   1440×900 @1x
+Cursor 9
+
+$ breakpoint settle --timeout 1500 --json
+[exit 1, 1558ms]
+stderr: {"error":{"code":"TIMEOUT","message":"the panes did not settle within 1500ms: Mobile was active within 500ms; Tablet was active within 500ms; Desktop was active within 500ms","details":{"panes":[{"pane":"daac5cd4-7e7c-43cd-bfd3-949c3ca80e5b","name":"Mobile","reason":{"kind":"active","quietFor":16}},{"pane":"9f877f1f-5088-4573-89a5-c12f559912aa","name":"Tablet","reason":{"kind":"active","quietFor":14}},{"pane":"7f5d3de1-d696-41d5-8bb3-94dda2a06ab7","name":"Desktop","reason":{"kind":"active","quietFor":27}}]}}}
+
+===== H. service worker holding its own 6s fetch =====
+
+$ breakpoint . --wait
+[exit 0, 272ms]
+stdout: Opened sw (/tmp/bp-repos-vWl4d5/sw)
+  http://127.0.0.1:36549/sw
+  Horizontal, zoom 100%
+Panes:
+  Mobile    390×844 @3x
+  Tablet    820×1180 @2x
+  Desktop   1440×900 @1x
+Cursor 9
+
+$ breakpoint settle --timeout 10000 --json
+[exit 0, 46ms]
+stdout: {"revision":13,"cursor":9,"project":{"name":"sw","repoPath":"/tmp/bp-repos-vWl4d5/sw","startUrl":"http://127.0.0.1:36549/sw","allowedOrigins":["http://127.0.0.1:36549"],"panes":[{"id":"2faa182e-f5bd-497c-b728-7dc9922032a2","name":"Mobile","colorScheme":"system","session":"default","preset":"mobile","width":390,"height":844,"dpr":3,"mobile":true,"touch":true,"userAgent":null},{"id":"a3f19dbe-15aa-484e-8759-2c77a4312cd2","name":"Tablet","colorScheme":"system","session":"default","preset":"tablet","width":820,"height":1180,"dpr":2,"mobile":true,"touch":true,"userAgent":null},{"id":"12a2bb2e-5b36-44a4-9ed0-86b567bfbf93","name":"Desktop","colorScheme":"system","session":"default","preset":"deskto
+server log lines mentioning worker fetch:
+1796139908949 GET /sw.js (from SW)
+1796139908956 GET /slow?ms=6000&from=worker 
+now 1796139910612 (worker fetch started ~ 1796139908956 , server answers 6000ms later)

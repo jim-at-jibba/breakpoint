@@ -1,0 +1,3 @@
+src/main/request-tracker.ts:5: * of `session.webRequest` in the main process: Electron allows one listener per event per
+src/main/request-tracker.ts:23:  webRequest: Pick<Session['webRequest'], 'onBeforeRequest' | 'onCompleted' | 'onErrorOccurred'>
+src/main/request-tracker.ts:50:    const source = session.webRequest
