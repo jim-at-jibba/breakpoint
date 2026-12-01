@@ -1,0 +1,213 @@
+{
+  "revision": 37,
+  "cursor": 28,
+  "project": {
+    "name": "shop",
+    "repoPath": "/tmp/bp-repos-F6zJvm/shop",
+    "startUrl": "http://127.0.0.1:32877/tall",
+    "allowedOrigins": [
+      "http://127.0.0.1:32877"
+    ],
+    "panes": [
+      {
+        "id": "6fa6d963-209f-44a1-8397-7c8fc9c2e4bf",
+        "name": "Mobile",
+        "colorScheme": "system",
+        "session": "default",
+        "preset": "mobile",
+        "width": 390,
+        "height": 844,
+        "dpr": 3,
+        "mobile": true,
+        "touch": true,
+        "userAgent": null
+      },
+      {
+        "id": "c23f30bc-cc92-408e-a822-0d3d1df20bfb",
+        "name": "Tablet",
+        "colorScheme": "system",
+        "session": "default",
+        "preset": "tablet",
+        "width": 820,
+        "height": 1180,
+        "dpr": 2,
+        "mobile": true,
+        "touch": true,
+        "userAgent": null
+      },
+      {
+        "id": "1614d437-2804-40a3-9c39-835054d960ca",
+        "name": "Desktop",
+        "colorScheme": "system",
+        "session": "default",
+        "preset": "desktop",
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "mobile": false,
+        "touch": false,
+        "userAgent": null
+      },
+      {
+        "id": "75ad1d30-d8c4-4b72-920c-eca9fe425f7f",
+        "name": "Mobile",
+        "colorScheme": "system",
+        "session": "default",
+        "preset": "mobile",
+        "width": 390,
+        "height": 844,
+        "dpr": 3,
+        "mobile": true,
+        "touch": true,
+        "userAgent": null
+      },
+      {
+        "id": "17480361-1739-4762-bf15-4b6526f6766c",
+        "name": "Tablet",
+        "colorScheme": "system",
+        "session": "default",
+        "preset": "tablet",
+        "width": 820,
+        "height": 1180,
+        "dpr": 2,
+        "mobile": true,
+        "touch": true,
+        "userAgent": null
+      },
+      {
+        "id": "3cc085a1-cec6-4117-be5c-46895412eaba",
+        "name": "Desktop",
+        "colorScheme": "system",
+        "session": "default",
+        "preset": "desktop",
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "mobile": false,
+        "touch": false,
+        "userAgent": null
+      }
+    ],
+    "layout": "horizontal",
+    "zoom": "fit",
+    "focusedPane": null,
+    "sessions": [
+      {
+        "id": "default",
+        "name": "Default"
+      }
+    ]
+  },
+  "panes": {
+    "6fa6d963-209f-44a1-8397-7c8fc9c2e4bf": {
+      "attachment": "attached",
+      "load": "loaded",
+      "geometry": "ok",
+      "emulation": {
+        "viewport": "applied",
+        "userAgent": "applied",
+        "touch": "applied",
+        "colorScheme": "applied"
+      },
+      "degraded": [
+        {
+          "cause": "scroll",
+          "message": "its scroll script did not report installing on this page"
+        }
+      ],
+      "errors": 0
+    },
+    "c23f30bc-cc92-408e-a822-0d3d1df20bfb": {
+      "attachment": "attached",
+      "load": "loaded",
+      "geometry": "ok",
+      "emulation": {
+        "viewport": "applied",
+        "userAgent": "applied",
+        "touch": "applied",
+        "colorScheme": "applied"
+      },
+      "degraded": [],
+      "errors": 0
+    },
+    "1614d437-2804-40a3-9c39-835054d960ca": {
+      "attachment": "attached",
+      "load": "loaded",
+      "geometry": "ok",
+      "emulation": {
+        "viewport": "applied",
+        "userAgent": "applied",
+        "touch": "applied",
+        "colorScheme": "applied"
+      },
+      "degraded": [],
+      "errors": 0
+    },
+    "75ad1d30-d8c4-4b72-920c-eca9fe425f7f": {
+      "attachment": "attached",
+      "load": "loaded",
+      "geometry": "ok",
+      "emulation": {
+        "viewport": "applied",
+        "userAgent": "applied",
+        "touch": "applied",
+        "colorScheme": "applied"
+      },
+      "degraded": [],
+      "errors": 0
+    },
+    "17480361-1739-4762-bf15-4b6526f6766c": {
+      "attachment": "attached",
+      "load": "loaded",
+      "geometry": "ok",
+      "emulation": {
+        "viewport": "applied",
+        "userAgent": "applied",
+        "touch": "applied",
+        "colorScheme": "applied"
+      },
+      "degraded": [],
+      "errors": 0
+    },
+    "3cc085a1-cec6-4117-be5c-46895412eaba": {
+      "attachment": "attached",
+      "load": "loaded",
+      "geometry": "ok",
+      "emulation": {
+        "viewport": "applied",
+        "userAgent": "applied",
+        "touch": "applied",
+        "colorScheme": "applied"
+      },
+      "degraded": [],
+      "errors": 0
+    }
+  },
+  "certificates": {
+    "trusted": [],
+    "waiting": []
+  },
+  "theme": {
+    "preference": "system",
+    "system": "light",
+    "active": "light"
+  },
+  "switcher": {
+    "open": false
+  },
+  "panel": {
+    "side": "bottom",
+    "visible": true,
+    "sizes": {
+      "bottom": 278,
+      "right": 460
+    }
+  },
+  "console": {
+    "floor": 0,
+    "preserveLog": true
+  },
+  "scrollSync": {
+    "enabled": true
+  }
+}

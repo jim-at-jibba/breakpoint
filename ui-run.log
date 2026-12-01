@@ -1,0 +1,54 @@
+open code=0
+default scrollSync: {"enabled":true}
+degraded causes: [[],[],[],[],[],[]]
+before scroll positions: [{"top":0,"max":13248},{"top":0,"max":8834},{"top":0,"max":5514},{"top":0,"max":13248},{"top":0,"max":8834},{"top":0,"max":5514}]
+all at bottom after 22 ms: [{"top":5514,"max":5514},{"top":5514,"max":5514},{"top":5514,"max":5514},{"top":5514,"max":5514},{"top":5514,"max":5514},{"top":5514,"max":5514}]
+800ms later (no oscillation): [{"top":5514,"max":5514},{"top":5514,"max":5514},{"top":5514,"max":5514},{"top":5514,"max":5514},{"top":5514,"max":5514},{"top":5514,"max":5514}] equal=true
+midpoint ratios: [0.5,0.5,0.5,0.5,0.5,0.5] [{"top":2757,"max":5514},{"top":2757,"max":5514},{"top":2757,"max":5514},{"top":2757,"max":5514},{"top":2757,"max":5514},{"top":2757,"max":5514}]
+aria-pressed after click: false
+state.scrollSync: {"enabled":false}
+settings.json: {
+  "version": 1,
+  "theme": "system",
+  "panel": {
+    "side": "bottom",
+    "visible": true,
+    "sizes": {
+      "bottom": 278,
+      "right": 460
+    }
+  },
+  "console": {
+    "preserveLog": true
+  },
+  "scrollSync": false
+}
+
+off: leader to top, positions: [{"top":0,"max":5514},{"top":2757,"max":5514},{"top":2757,"max":5514},{"top":2757,"max":5514},{"top":2757,"max":5514},{"top":2757,"max":5514}]
+route app.setScrollSync {enabled:true}: {"id":"test","ok":true,"data":{"enabled":true}}
+toggle aria-pressed after route: true
+route app.setScrollSync {enabled:false}: {"id":"test","ok":true,"data":{"enabled":false}}
+route bad params: {"id":"test","ok":false,"error":{"code":"INVALID_PARAMS","message":"this route takes { enabled }: whether scrolling one pane scrolls the others"}}
+settings.json: {
+  "version": 1,
+  "theme": "system",
+  "panel": {
+    "side": "bottom",
+    "visible": true,
+    "sizes": {
+      "bottom": 278,
+      "right": 460
+    }
+  },
+  "console": {
+    "preserveLog": true
+  },
+  "scrollSync": false
+}
+
+open code=0
+after restart scrollSync: {"enabled":false} aria-pressed=false
+main world: ["string","undefined","undefined"]
+degraded after binding removed + reload: [{"cause":"scroll","message":"its scroll script did not report installing on this page"}]
+other panes degraded: [0,0,0,0,0]
+logs mention: scrollFailed
