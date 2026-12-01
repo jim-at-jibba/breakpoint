@@ -41,7 +41,7 @@ export class RequestTracker {
   private readonly inFlight = new Map<number, { ids: Set<number>; owners: Map<number, number> }>()
   private readonly lastActivity = new Map<number, number>()
 
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(private readonly now: () => number = () => Math.floor(performance.now())) {}
 
   /** Starts counting a session's requests. Watching one twice changes nothing. */
   watch(session: RequestSource): void {

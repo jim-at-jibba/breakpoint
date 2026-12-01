@@ -2,6 +2,7 @@ import type { EventLog } from '../../shared/event-log'
 import {
   describeUnsettled,
   projectSettlement,
+  SETTLE_QUIET_MS,
   SETTLE_TIMEOUT_MS,
   type Settlement
 } from '../../shared/settle'
@@ -35,16 +36,23 @@ export interface SettleDependencies {
 }
 
 export class SettleService {
-  /** When each pane last wrote an entry, by the log's clock. */
+  /** Recent pane entries, oldest activity first. */
   private readonly lastEntry = new Map<string, number>()
   private readonly now: () => number
   private readonly sleep: (ms: number) => Promise<void>
 
   constructor(private readonly dependencies: SettleDependencies) {
-    this.now = dependencies.now ?? Date.now
+    this.now = dependencies.now ?? (() => Math.floor(performance.now()))
     this.sleep = dependencies.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
     dependencies.log.subscribe(({ entry }) => {
-      if (entry.pane !== null) this.lastEntry.set(entry.pane, entry.time)
+      if (entry.pane === null) return
+      const now = this.now()
+      for (const [pane, time] of this.lastEntry) {
+        if (now - time < SETTLE_QUIET_MS) break
+        this.lastEntry.delete(pane)
+      }
+      this.lastEntry.delete(entry.pane)
+      this.lastEntry.set(entry.pane, now)
     })
   }
 

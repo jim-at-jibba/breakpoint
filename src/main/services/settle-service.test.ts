@@ -48,7 +48,7 @@ interface Harness {
 
 function harness(options: { project?: Project | null } = {}): Harness {
   const clock = { now: 10_000 }
-  const log = new EventLog({ now: () => clock.now })
+  const log = new EventLog({ now: () => 1_800_000_000_000 + clock.now })
   let statuses = allReady()
   const requests = new Map<string, PageRequests>()
   const scheduled: { at: number; run: () => void }[] = []
