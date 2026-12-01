@@ -1,0 +1,5 @@
+$ breakpoint open http://127.0.0.1:1/ (nothing listening)
+[exit 0] Pointed 3 panes at http://127.0.0.1:1/ 
+$ breakpoint reload --wait --json
+[exit 1] stdout:  stderr: {"error":{"code":"TIMEOUT","message":"the panes were not ready after 30s: Mobile could not load its page; Tablet could not load its page; Desktop could not load its page"}} 
+elapsed 30073ms

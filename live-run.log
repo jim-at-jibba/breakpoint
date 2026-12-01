@@ -1,0 +1,111 @@
+-- pane locations (initial): ["/","/","/"]
+-- buttons disabled: back=true forward=true reload=false
+$ breakpoint open http://127.0.0.1:35991/a --wait
+[exit 0] Pointed 3 panes at http://127.0.0.1:35991/a 
+$ breakpoint open http://127.0.0.1:35991/b --wait
+[exit 0] Pointed 3 panes at http://127.0.0.1:35991/b 
+-- pane locations (after open A then B): ["/b","/b","/b"]
+-- buttons disabled: back=false forward=true reload=false
+$ breakpoint back --wait --json
+[exit 0] {"step":"back","panes":["5d8f6a23-f55f-495d-9f42-3ebd0a166cf6","21943c7c-0d7c-412a-8f6c-c1affe91eabb","ad21abf3-939c-4a29-9013-d96bc6e778ef"],"stayed":[]} 
+-- pane locations (after back): ["/a","/a","/a"]
+-- buttons disabled: back=false forward=false reload=false
+$ breakpoint forward --wait --json
+[exit 0] {"step":"forward","panes":["5d8f6a23-f55f-495d-9f42-3ebd0a166cf6","21943c7c-0d7c-412a-8f6c-c1affe91eabb","ad21abf3-939c-4a29-9013-d96bc6e778ef"],"stayed":[]} 
+-- pane locations (after forward): ["/b","/b","/b"]
+-- buttons disabled: back=false forward=true reload=false
+$ breakpoint forward --json
+[exit 0] {"step":"forward","panes":[],"stayed":["5d8f6a23-f55f-495d-9f42-3ebd0a166cf6","21943c7c-0d7c-412a-8f6c-c1affe91eabb","ad21abf3-939c-4a29-9013-d96bc6e778ef"]} 
+$ breakpoint reload --wait --json
+[exit 0] {"step":"reload","panes":["5d8f6a23-f55f-495d-9f42-3ebd0a166cf6","21943c7c-0d7c-412a-8f6c-c1affe91eabb","ad21abf3-939c-4a29-9013-d96bc6e778ef"],"stayed":[]} 
+-- /b document requests from reload: 3 (panes: 3)
+-- request headers of last soft reload: [{"cc":"max-age=0"},{"cc":"max-age=0"},{"cc":"max-age=0"}]
+$ breakpoint reload --hard --wait --json
+[exit 0] {"step":"hardReload","panes":["5d8f6a23-f55f-495d-9f42-3ebd0a166cf6","21943c7c-0d7c-412a-8f6c-c1affe91eabb","ad21abf3-939c-4a29-9013-d96bc6e778ef"],"stayed":[]} 
+-- /b document requests from hard reload: 3
+-- request headers of hard reload: [{"pragma":"no-cache","cc":"no-cache"},{"pragma":"no-cache","cc":"no-cache"},{"pragma":"no-cache","cc":"no-cache"}]
+$ breakpoint reload --bogus
+[exit 2]  breakpoint: INVALID_USAGE: unknown flag --bogus
+
+breakpoint — a multi-viewport dev browser, driven from the terminal
+
+Usage: breakpoint <path> [flags]
+       breakpoint <command> [flags]
+
+Commands:
+  <path> [--wait]                                                                Open the project for that repo, creating it the first time
+  open <url> [--wait]                                                            Point every pane at a URL or a local port, opening a project if none is
+  back [--wait]                                                                  Step every pane back through its own history
+  forward [--wait]                                                               Step every pane forward through its own history
+  reload [--hard] [--wait]                                                       Reload every pane where it is; --hard bypasses the cache
+  logs [--since <cursor|duration>] [--pane <pane>] [--level <level>] [--errors]  Print what the event log holds after a cursor or within a window of time
+  changes [--since <cursor|duration>] [--pane <pane>]                            Print what went wrong and where the page went, after a cursor or within a window
+  state [--wait]                                                                 Print the open project: name, repo, the URL its panes are on, and the panes
+  quit                                                                           Shut the app down cleanly, releasing the single-instance lock
+
+Flags:
+  --json                                                                         Print the route payload as JSON on stdout and nothing else
+  --no-launch                                                                    Exit 3 rather than starting the app if it is not running
+  --wait                                                                         Block until every pane has loaded and is drawn at its declared size, for up to 30s
+  --background                                                                   Start or hand off without bringing the window forward
+  --verbose                                                                      Print diagnostics on stderr, where they cannot pollute stdout
+  --help, -h                                                                     Print this help and exit 0
+
+Examples:
+  breakpoint .
+  breakpoint . --wait --json
+  breakpoint open 3000
+  breakpoint open https://staging.example.com/cart --json
+  breakpoint back --wait
+  breakpoint reload --hard --wait --json
+  breakpoint state --json | jq .project.panes
+  breakpoint logs --since 12 --json
+  breakpoint logs --errors --since 5m --json
+  breakpoint changes --since 30s
+  breakpoint quit
+$ breakpoint back --help
+[exit 0] breakpoint — a multi-viewport dev browser, driven from the terminal
+
+Usage: breakpoint <path> [flags]
+       breakpoint <command> [flags]
+
+Commands:
+  <path> [--wait]                                                                Open the project for that repo, creating it the first time
+  open <url> [--wait]                                                            Point every pane at a URL or a local port, opening a project if none is
+  back [--wait]                                                                  Step every pane back through its own history
+  forward [--wait]                                                               Step every pane forward through its own history
+  reload [--hard] [--wait]                                                       Reload every pane where it is; --hard bypasses the cache
+  logs [--since <cursor|duration>] [--pane <pane>] [--level <level>] [--errors]  Print what the event log holds after a cursor or within a window of time
+  changes [--since <cursor|duration>] [--pane <pane>]                            Print what went wrong and where the page went, after a cursor or within a window
+  state [--wait]                                                                 Print the open project: name, repo, the URL its panes are on, and the panes
+  quit                                                                           Shut the app down cleanly, releasing the single-instance lock
+
+Flags:
+  --json                                                                         Print the route payload as JSON on stdout and nothing else
+  --no-launch                                                                    Exit 3 rather than starting the app if it is not running
+  --wait                                                                         Block until every pane has loaded and is drawn at its declared size, for up to 30s
+  --background                                                                   Start or hand off without bringing the window forward
+  --verbose                                                                      Print diagnostics on stderr, where they cannot pollute stdout
+  --help, -h                                                                     Print this help and exit 0
+
+Examples:
+  breakpoint .
+  breakpoint . --wait --json
+  breakpoint open 3000
+  breakpoint open https://staging.example.com/cart --json
+  breakpoint back --wait
+  breakpoint reload --hard --wait --json
+  breakpoint state --json | jq .project.panes
+  breakpoint logs --since 12 --json
+  breakpoint logs --errors --since 5m --json
+  breakpoint changes --since 30s
+  breakpoint quit 
+-- pane locations (toolbar Back clicked): ["/a","/a","/a"]
+-- buttons disabled: back=false forward=false reload=false
+-- pane locations (toolbar Forward clicked): ["/b","/b","/b"]
+-- toolbar shift-click reload: 3 requests, pragma=["no-cache","no-cache","no-cache"]
+$ breakpoint open http://127.0.0.1:35991/delay?ms=60000
+[exit 0] Pointed 3 panes at http://127.0.0.1:35991/delay?ms=60000 
+$ breakpoint reload --wait --json
+[exit 0] {"step":"reload","panes":["5d8f6a23-f55f-495d-9f42-3ebd0a166cf6","21943c7c-0d7c-412a-8f6c-c1affe91eabb","ad21abf3-939c-4a29-9013-d96bc6e778ef"],"stayed":[]} 
+-- elapsed 153ms
