@@ -26,9 +26,11 @@ and capped, and the CLI waits on the connection for as long as the route may blo
 ## Consequences
 
 A request with no `webContentsId` is no pane's and is not counted. Requests a service worker
-makes on a page's behalf may arrive that way; if they do, a page behind a service worker can
-settle while its worker is still fetching. Whether they carry the id is to be verified
-against a real service worker and recorded on the PR.
+makes on a page's behalf arrive that way, so a page behind a service worker can settle while
+its worker is still fetching. This was verified against the built app on #95: with a real
+registered worker controlling the pane and holding a 6 s fetch of its own, `settle` returned
+in about 41 ms while the server had not yet answered the worker. #97 tracks attributing those
+requests to the panes a worker controls.
 
 `TIMEOUT` becomes a code the app can raise, not only the CLI: `project.settle` gives up with
 it, and its details name each unsettled pane and why.

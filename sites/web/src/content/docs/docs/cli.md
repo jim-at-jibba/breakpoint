@@ -493,6 +493,8 @@ Activity is what the pane itself does. The app's own entries, such as a navigati
 layout change, never disturb it, and neither does an open websocket: a dev server's HMR
 socket held open for the life of the page is not a request in flight. Requests are counted
 from Electron's own request events, so the attachment's `Network` domain stays off.
+Requests a service worker makes are not yet counted against the pane it controls, so a
+page behind a service worker can settle while its worker is still fetching.
 
 It waits 10 seconds unless `--timeout <ms>` says otherwise. If the panes do not settle in
 that time it exits `1` with `TIMEOUT`, naming each unsettled pane and why: not ready, how
