@@ -96,8 +96,16 @@ _Avoid_: partition, profile, login, context
 
 **Navigation**:
 Pointing every pane of a project at one URL, from the one address bar or from a terminal.
-Always every pane: a page that moves itself is that pane following a link, not navigation.
+Always every pane: a page that moves itself is following, not navigation.
 _Avoid_: go, load, visit, redirect
+
+**Following**:
+The other panes moving to where one pane took itself — by a link, a client-side route
+change, or a script setting the location. The pane that moved **leads** and the rest
+**follow**. A follow carries the cause of the move it copies, so the developer's click is
+followed everywhere and is never refused. Always on. Its own kind of change, so a reader can
+tell the developer navigating from the page taking itself somewhere.
+_Avoid_: propagation, mirroring, sync (sync is the broader idea that scroll shares)
 
 **Allowed origins**:
 The origins a project's panes may be sent to programmatically. Constrains automation; never
@@ -133,8 +141,14 @@ _Avoid_: event, message, line, row
 **Ready**:
 A pane that has finished loading where it was sent and is drawn at the size it claims. What
 `--wait` resolves on, and all it resolves on: a degraded pane still renders the page, so it
-is ready. Weaker than settle, which Phase 3 adds network idle and log quiet on top of.
-_Avoid_: settled (that is Phase 3's and stronger), loaded (that is half of it), idle
+is ready. Weaker than settled.
+_Avoid_: settled (that is stronger), loaded (that is half of it), idle
+
+**Settled**:
+A pane that is ready, has nothing in flight, and has been quiet for 500 ms — no entry from it
+and no request of its starting or finishing. A project is settled when every pane is at the
+same moment. What `settle` waits for; the app's own entries never disturb it.
+_Avoid_: idle, quiet, done, stable
 
 **Cursor**:
 A monotonic position in the event log. A reader asks for everything after its cursor and is

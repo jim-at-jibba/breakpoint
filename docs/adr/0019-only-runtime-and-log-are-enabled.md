@@ -28,3 +28,20 @@ The message listener is registered before the emulation calls, not after. Issue 
 one rejected `Emulation` call costing a pane the rest of its attach; the same ordering hazard
 would cost it the console, which is worse — a degraded pane that renders is visible, and a
 pane that silently reports nothing is not.
+
+## Amended for Phase 3: Page is enabled for scroll sync
+
+Scroll sync installs an isolated-world script with `Page.addScriptToEvaluateOnNewDocument`
+that reports through `Runtime.addBinding`. A spike (#84) found the script never runs unless
+`Page.enable` has been sent, in the isolated world or the main world, and that the failure
+is silent: every command succeeds. With `Page` enabled it ran, and isolation held both ways.
+That is the "frame event Electron does not expose" this ADR left room for.
+
+So the attachment enables `Page` as well, on every pane, whether scroll sync is on or not —
+installing the script only when the toggle is turned on would need a reload to take effect.
+`did-navigate` stays the navigation signal; `Page` events are not a second one.
+
+Because the failure is silent, the attachment waits for the script's install report rather
+than trusting the commands' results. The event volume `Page` adds with six or more panes
+(§12 item 8) was not measured by the spike and is measured as part of the work that enables it.
+`Network` stays off ([ADR-0030](0030-network-idle-is-counted-from-webrequest.md)).

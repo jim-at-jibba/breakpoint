@@ -1,7 +1,7 @@
 # PRD: Breakpoint — a multi-viewport dev browser for developers and their coding agents
 
 **Working title:** Breakpoint
-**Status:** Draft v0.7 (Phase 0 spike answered; Phase 1 grilled)
+**Status:** Draft v0.8 (Phase 0 spike answered; Phases 1 and 3 grilled)
 **Date:** 19 September 2026
 **Platform:** Electron
 **Reference products:** [Polypane](https://polypane.app/), [Sizzy](https://sizzy.co/), Responsively App
@@ -13,6 +13,21 @@
 Breakpoint is a desktop dev browser. You open a project and it renders your site in several viewports at once (mobile, tablet, laptop, desktop), keeps them in sync, and shows one console for every pane.
 
 It is also **agent-native**: everything a developer can see or do in the window, a coding agent can see or do through a local MCP server and CLI. The agent edits code, then uses Breakpoint to check real renders, real console output and real layout at every breakpoint, without spinning up its own headless browser. The developer watches the same panes the agent is looking at.
+
+### What changed in v0.8
+
+The Phase 3 grill (#84) settled sync. The ADRs carry the reasoning.
+
+- **7.3, 11 Phase 3** — `nav` is dropped. `breakpoint open <url>` already points every pane
+  at one URL; `reload`, `back` and `forward` take `--wait` like `open` does.
+- **6.4 N3, 8.7** — a pane that moves itself **leads** and the others **follow** by loading
+  its URL; a follow carries the cause of the move it copies, so the developer's are never
+  refused. [ADR-0029](adr/0029-a-follow-carries-its-cause.md)
+- **8.6, 8.7** — `Page` is enabled on every pane: the scroll script does not run without it.
+  [ADR-0019](adr/0019-only-runtime-and-log-are-enabled.md), amended
+- **11 Phase 3, `settle`** — every pane ready, nothing in flight, and 500 ms with no entry or
+  request activity. Network idle is counted from Electron's `webRequest`, not CDP.
+  [ADR-0030](adr/0030-network-idle-is-counted-from-webrequest.md)
 
 ### What changed in v0.7
 
@@ -271,7 +286,7 @@ breakpoint state                         # project, URL, panes, cursor
 breakpoint logs [--errors] [--pane M] [--since <cursor|5m>]
 breakpoint changes --since <cursor>
 # Phase 3
-breakpoint nav <url> | reload [--hard] | back | forward
+breakpoint reload [--hard] | back | forward [--wait]   # `open <url>` is navigation
 breakpoint settle [--timeout 10s]               # simple heuristic first
 # Phase 4
 breakpoint shot [--all | --pane M] [--selector …] [--full] [-o file.png]
@@ -480,8 +495,8 @@ All via CDP, reapplied on attach and on `did-navigate`. **Not** reapplied on ren
 
 ### 8.7 Sync and input
 
-- **Navigation:** `did-navigate` and `did-navigate-in-page` cover full loads and SPA routes.
-- **Scroll:** a script installed with `Page.addScriptToEvaluateOnNewDocument` in an isolated world reports a throttled scroll ratio through `Runtime.addBinding`.
+- **Navigation:** `did-navigate` and `did-navigate-in-page` cover full loads and SPA routes. A pane that moves itself leads and the others follow by loading its URL; a follow carries the cause of the move it copies ([ADR-0029](adr/0029-a-follow-carries-its-cause.md)).
+- **Scroll:** a script installed with `Page.addScriptToEvaluateOnNewDocument` in an isolated world reports a throttled scroll ratio through `Runtime.addBinding`. The script only runs with `Page` enabled ([ADR-0019](adr/0019-only-runtime-and-log-are-enabled.md), amended).
 - **Clicks and typing (P1):** the same isolated-world script captures events and computes a locator (test id, then role and name, then a stable CSS path). Other panes resolve the locator and receive real input through `Input.dispatchMouseEvent` and `Input.insertText`. Agent act tools use the same locator resolver and the same dispatch path.
 - **Layout checks:** run in the isolated world on demand and after `wait_for_settled`; results diffed against the previous run for stable finding IDs.
 
@@ -551,7 +566,7 @@ This keeps the CLI from becoming a project of its own, and makes it the test har
 | **0. Spikes** (2 days) | Section 12, items 1–3 (item 4 moves to Phase 6) | None | Pane host chosen; emulation and CDP coexistence verified |
 | **1. Panes and projects** (1.5 weeks) | Foundations above, PaneHost, emulation, presets, layouts, projects, certs | `breakpoint .`, `open`, `state`, `quit`, `--wait`, `--no-launch`, best-effort `--background`, `--json` | Three panes render localhost at 50% zoom with each pane's **rendered element size** matching its declared size × zoom, verified host-side, plus a hit test near a pane's bottom edge ([ADR-0004](adr/0004-pane-geometry-is-verified-host-side.md)); DPR and scheme correct; project restores; `breakpoint . --wait --json` from a terminal prints the pane set |
 | **2. Console** (1 week) | Console pipeline on the event log, source maps, console UI, filters, dedupe, REPL, DevTools button | `logs`, `changes` | A CORS error and a mobile-only exception appear with repo-relative paths, in the UI and in `breakpoint logs --errors --json` |
-| **3. Sync** (3 days) | Navigation and scroll sync, origin allow-list | `nav`, `reload`, `back`, `forward`, `settle` (network idle plus 500 ms of log silence) | Works on a Next.js app and a Vite SPA; `breakpoint nav` moves all panes |
+| **3. Sync** (3 days) | Navigation and scroll sync, origin allow-list | `reload`, `back`, `forward`, `settle` (every pane ready, nothing in flight, 500 ms quiet) | Works on a Next.js app and a Vite SPA; `breakpoint open` moves all panes |
 | **4. Capture and checks** (1 week) | Pane and composite screenshots, P0 layout checks, Layout tab, "Copy as Markdown" context packets | `shot`, `check`, `assert-clean`, `agent-guide`, exit codes 0–3 | Claude Code in a terminal, with no MCP configured, fixes a seeded mobile overflow bug using only observe commands, navigation and one composite screenshot. `breakpoint check` works in a git hook |
 | **5. Polish** (1 week) | Shortcuts, settings, crash overlay, "Install command line tool", packaging, notarisation | None | Daily-driver quality on macOS |
 | **v1 ships here** | | | Roughly six weeks. Standalone-complete, and agent-usable for observe, navigate and verify |
