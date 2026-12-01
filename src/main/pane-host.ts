@@ -15,9 +15,14 @@ import {
   RELEASE_GROUP_COMMAND
 } from '../shared/console'
 import { applyEmulation, currentHostIdentity, emulationFor } from '../shared/emulation'
-import { PANE_PREFERENCE, paneIdFromPreferences } from '../shared/panes'
+import { PANE_PREFERENCE, paneIdFromPreferences, type Step } from '../shared/panes'
 import { isWebUrl } from '../shared/urls'
-import { fetchTextWith, type LiveHandles, type PaneService } from './services/pane-service'
+import {
+  fetchTextWith,
+  type LiveHandles,
+  type PaneService,
+  type Stepper
+} from './services/pane-service'
 import type { StateFeed } from './state-feed'
 
 /**
@@ -298,6 +303,61 @@ export class PaneHost {
         void this.emulate(pane, guest)
       }
     })
+    // The pane's own history, as back and forward see it. The host's bootstrap
+    // `about:blank` is never an entry to step to, whether or not it has been dropped yet.
+    const entryUrl = (offset: number): string | null => {
+      if (guest.isDestroyed()) return null
+      const history = guest.navigationHistory
+      const index = history.getActiveIndex() + offset
+      if (index < 0 || index >= history.length()) return null
+      const url = history.getEntryAtIndex(index)?.url
+      return url !== undefined && isWebUrl(url) ? url : null
+    }
+    const reportHistory = (): void => {
+      if (current() && !guest.isDestroyed()) {
+        this.panes.history(pane, { back: entryUrl(-1) !== null, forward: entryUrl(1) !== null })
+      }
+    }
+    // A step onto an entry in the same document — one a page's `pushState` made — never
+    // fires `did-finish-load`, so the host says it arrived, or the pane the step set
+    // loading would stay loading and `--wait` would hang on it.
+    let stepping = false
+    guest.on(
+      'did-start-navigation',
+      (event: Electron.WebContentsDidStartNavigationEventParams): void => {
+        if (event.isMainFrame && !event.isSameDocument) stepping = false
+      }
+    )
+    guest.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+      if (!isMainFrame) return
+      reportHistory()
+      if (stepping && current() && isWebUrl(url)) {
+        stepping = false
+        this.panes.loaded(pane, url)
+      }
+    })
+    guest.on('did-navigate', reportHistory)
+    const stepper: Stepper = {
+      target: (step: Step) => {
+        if (step === 'back') return entryUrl(-1)
+        if (step === 'forward') return entryUrl(1)
+        if (guest.isDestroyed()) return null
+        const url = guest.getURL()
+        return isWebUrl(url) ? url : null
+      },
+      take: (step: Step) => {
+        if (!current() || guest.isDestroyed()) return
+        stepping = true
+        // By index rather than `goBack`, which skips entries a page pushed without a
+        // user gesture: a step is to the entry either side, the one `target` named.
+        const history = guest.navigationHistory
+        if (step === 'back') history.goToIndex(history.getActiveIndex() - 1)
+        else if (step === 'forward') history.goToIndex(history.getActiveIndex() + 1)
+        else if (step === 'reload') guest.reload()
+        else guest.reloadIgnoringCache()
+      }
+    }
+
     guest.once('destroyed', () => {
       const wasCurrent = current()
       if (wasCurrent) this.guests.delete(pane)
@@ -306,9 +366,14 @@ export class PaneHost {
 
     // Detached: a guest has no window of its own to dock into. DevTools is a second CDP
     // client beside our attachment, never in place of it ([ADR-0003]).
-    this.panes.guestCreated(pane, src, () => {
-      if (current() && !guest.isDestroyed()) guest.openDevTools({ mode: 'detach' })
-    })
+    this.panes.guestCreated(
+      pane,
+      src,
+      () => {
+        if (current() && !guest.isDestroyed()) guest.openDevTools({ mode: 'detach' })
+      },
+      stepper
+    )
     void this.attach({ pane, guest, attempt: 1 }).then(() => {
       this.allowLoads.get(guest)?.()
       const url = this.pendingNavigations.get(pane)

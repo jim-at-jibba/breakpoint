@@ -5,7 +5,7 @@ import { createProject } from '../shared/project'
 import type { FetchText } from '../shared/resolution'
 import { StateFeed } from './state-feed'
 import { PaneHost } from './pane-host'
-import type { Evaluator, LiveHandles, PaneService } from './services/pane-service'
+import type { Evaluator, LiveHandles, PaneService, Stepper } from './services/pane-service'
 
 describe('pane navigation', () => {
   it('catches up a guest that attaches after the project was navigated', async () => {
@@ -104,6 +104,8 @@ describe("a pane's console", () => {
     attachment: EventEmitter
     calls: string[]
     markDestroyed(): void
+    /** The guest's history: its entries' URLs, and which one it is on. */
+    history: { entries: string[]; active: number }
   }
 
   /** A guest whose attachment records what was asked of it, in order, and can be spoken over. */
@@ -127,15 +129,24 @@ describe("a pane's console", () => {
       if (event === 'message') calls.push('on message')
       return on(event, listener)
     })
+    const history = { entries: ['http://localhost:3000/'], active: 0 }
     const guest = Object.assign(new EventEmitter(), {
       debugger: attachment,
-      getURL: () => 'http://localhost:3000/',
+      getURL: () => history.entries[history.active] ?? 'about:blank',
       isDestroyed: () => destroyed,
       loadURL: vi.fn().mockResolvedValue(undefined),
       openDevTools: vi.fn(),
+      reload: vi.fn(),
+      reloadIgnoringCache: vi.fn(),
+      navigationHistory: {
+        getActiveIndex: () => history.active,
+        length: () => history.entries.length,
+        getEntryAtIndex: (index: number) => ({ url: history.entries[index], title: '' }),
+        goToIndex: vi.fn()
+      },
       session: { fetch: vi.fn(() => Promise.resolve(new Response('bundled()'))) }
     }) as unknown as WebContents
-    return { guest, attachment, calls, markDestroyed: () => (destroyed = true) }
+    return { guest, attachment, calls, history, markDestroyed: () => (destroyed = true) }
   }
 
   function hostFor(guest: WebContents): {
@@ -143,6 +154,7 @@ describe("a pane's console", () => {
     panes: Record<
       | 'attached'
       | 'guestCreated'
+      | 'history'
       | 'emulated'
       | 'console'
       | 'consoleFailed'
@@ -164,6 +176,7 @@ describe("a pane's console", () => {
       list: () => ({ panes: [{ id: pane.id }] }),
       paneFor: (id: string) => project.panes.find((candidate) => candidate.id === id),
       guestCreated: vi.fn(),
+      history: vi.fn(),
       attached: vi.fn(),
       attachFailed: vi.fn(),
       emulated: vi.fn(),
@@ -293,7 +306,12 @@ describe("a pane's console", () => {
     const { pane, panes } = hostFor(guest)
     await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
 
-    expect(panes.guestCreated).toHaveBeenCalledWith(pane, expect.any(String), expect.any(Function))
+    expect(panes.guestCreated).toHaveBeenCalledWith(
+      pane,
+      expect.any(String),
+      expect.any(Function),
+      expect.any(Object)
+    )
     const open = panes.guestCreated.mock.calls[0][2] as () => void
     const before = calls.length
     const attaches = (attachment as unknown as { attach: ReturnType<typeof vi.fn> }).attach.mock
@@ -307,6 +325,73 @@ describe("a pane's console", () => {
       (attachment as unknown as { attach: ReturnType<typeof vi.fn> }).attach.mock.calls.length
     ).toBe(attaches)
     expect(panes.detached).not.toHaveBeenCalled()
+  })
+
+  it("reports the pane's own history on every committed navigation, never offering the bootstrap page", async () => {
+    const { guest, history } = attachedGuest()
+    const { pane, panes } = hostFor(guest)
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
+
+    history.entries = ['about:blank', 'http://localhost:3000/']
+    history.active = 1
+    guest.emit('did-navigate')
+    expect(panes.history).toHaveBeenLastCalledWith(pane, { back: false, forward: false })
+
+    history.entries = ['http://localhost:3000/', 'http://localhost:3000/b']
+    guest.emit('did-navigate')
+    expect(panes.history).toHaveBeenLastCalledWith(pane, { back: true, forward: false })
+
+    history.active = 0
+    guest.emit('did-navigate-in-page', {}, 'http://localhost:3000/', true)
+    expect(panes.history).toHaveBeenLastCalledWith(pane, { back: false, forward: true })
+  })
+
+  it('steps the guest it bound: back and forward to the entry either side, reload where it is', async () => {
+    const { guest, history } = attachedGuest()
+    const { panes } = hostFor(guest)
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
+    const stepper = panes.guestCreated.mock.calls[0][3] as Stepper
+    history.entries = [
+      'http://localhost:3000/a',
+      'http://localhost:3000/b',
+      'http://localhost:3000/c'
+    ]
+    history.active = 1
+
+    expect(stepper.target('back')).toBe('http://localhost:3000/a')
+    expect(stepper.target('forward')).toBe('http://localhost:3000/c')
+    expect(stepper.target('reload')).toBe('http://localhost:3000/b')
+    expect(stepper.target('hardReload')).toBe('http://localhost:3000/b')
+
+    stepper.take('back')
+    stepper.take('forward')
+    stepper.take('reload')
+    stepper.take('hardReload')
+    // By index, so an entry a page pushed without a gesture is still the step.
+    expect(vi.mocked(guest.navigationHistory.goToIndex).mock.calls).toEqual([[0], [2]])
+    expect(guest.reload).toHaveBeenCalledTimes(1)
+    expect(guest.reloadIgnoringCache).toHaveBeenCalledTimes(1)
+
+    history.active = 2
+    expect(stepper.target('forward')).toBeNull()
+    history.entries = ['about:blank', 'http://localhost:3000/a']
+    history.active = 1
+    expect(stepper.target('back')).toBeNull()
+  })
+
+  it('says a step onto an entry in the same document arrived, since no load will', async () => {
+    const { guest } = attachedGuest()
+    const { pane, panes } = hostFor(guest)
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
+    const stepper = panes.guestCreated.mock.calls[0][3] as Stepper
+
+    // A route change the page made itself is not a step, and says nothing.
+    guest.emit('did-navigate-in-page', {}, 'http://localhost:3000/pushed', true)
+    expect(panes.loaded).not.toHaveBeenCalled()
+
+    stepper.take('back')
+    guest.emit('did-navigate-in-page', {}, 'http://localhost:3000/', true)
+    expect(panes.loaded).toHaveBeenCalledWith(pane, 'http://localhost:3000/')
   })
 
   it('opens nothing on a guest that has gone', async () => {
