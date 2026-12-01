@@ -249,9 +249,9 @@ breakpoint reload --hard --json    # bypassing the cache
 ```
 
 There is no project history. Each pane takes one step through its own, so a pane with
-no entry to step to stays exactly where it is while the others move. Panes only have
-histories of different shapes where one was held on a certificate, failed or was
-refused while the others moved. A reload reloads the page each pane is on, which is not
+no entry to step to stays exactly where it is while the others move. Following a link
+or changing a route in just one pane can give it a different history from the others.
+A reload reloads the page each pane is on, which is not
 necessarily where the project points: a pane that followed a link reloads that page.
 `--hard` bypasses the cache, as Shift-clicking reload in the window does.
 
