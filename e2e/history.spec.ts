@@ -204,6 +204,33 @@ test('a pane with no entry to step to stays where it is, and the others still mo
   )
 })
 
+test('a history entry made inside an iframe can be stepped and waited on', async () => {
+  launched = await launchApp(sandbox)
+  const page = await launched.app.firstWindow()
+  const shop = makeRepo('shop')
+  await openReady(shop)
+  const id = await guestId(page, shop.panes[0].id)
+  await inGuest(id, `new Promise(resolve => {
+    const frame = document.createElement('iframe')
+    frame.onload = () => resolve(true)
+    frame.src = '/frame'
+    document.body.append(frame)
+  })`)
+  await inGuest(id, `frames[0].history.pushState({}, '', '/next')`)
+  await expect(page.getByTestId('history-back')).toBeEnabled()
+  await ok(['back', '--wait'])
+  expect(await inGuest(id, 'frames[0].location.pathname')).toBe('/frame')
+  await expect(page.getByTestId('history-forward')).toBeEnabled()
+
+  await inGuest(id, `new Promise(resolve => {
+    const frame = document.querySelector('iframe')
+    frame.onload = () => resolve(true)
+    frame.src = '/other-document'
+  })`)
+  await ok(['back', '--wait'])
+  expect(await inGuest(id, 'frames[0].location.pathname')).toBe('/frame')
+})
+
 test('a hard reload bypasses the cache and a soft one does not', async () => {
   launched = await launchApp(sandbox)
   const shop = makeRepo('shop')

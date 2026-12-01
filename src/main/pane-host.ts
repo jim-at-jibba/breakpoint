@@ -269,6 +269,7 @@ export class PaneHost {
     // A failed load is followed by `did-finish-load` for Chromium's own error page, which
     // is not the pane's page loading. Each load starts clean.
     let failed = false
+    let pendingHistoryIndex: number | null = null
     guest.on(
       'did-start-navigation',
       (event: Electron.WebContentsDidStartNavigationEventParams): void => {
@@ -278,6 +279,7 @@ export class PaneHost {
         // loading, though: what it finished before is not what it is on now, and this is
         // what stops `--wait` resolving on a page the pane has already left.
         if (!event.isMainFrame || event.isSameDocument) return
+        pendingHistoryIndex = null
         failed = false
         if (current()) this.panes.loading(pane)
       }
@@ -318,25 +320,23 @@ export class PaneHost {
         this.panes.history(pane, { back: entryUrl(-1) !== null, forward: entryUrl(1) !== null })
       }
     }
-    // A step onto an entry in the same document — one a page's `pushState` made — never
-    // fires `did-finish-load`, so the host says it arrived, or the pane the step set
-    // loading would stay loading and `--wait` would hang on it.
-    let stepping = false
-    guest.on(
-      'did-start-navigation',
-      (event: Electron.WebContentsDidStartNavigationEventParams): void => {
-        if (event.isMainFrame && !event.isSameDocument) stepping = false
-      }
-    )
-    guest.on('did-navigate-in-page', (_event, url, isMainFrame) => {
-      if (!isMainFrame) return
+    // A traversal within the document or within a child frame has no main-frame
+    // finish-load. Only acknowledge it when the requested history entry is active.
+    const finishHistoryStep = (): void => {
+      if (pendingHistoryIndex === null || !current() || guest.isDestroyed()) return
+      if (guest.navigationHistory.getActiveIndex() !== pendingHistoryIndex) return
+      pendingHistoryIndex = null
+      const url = guest.getURL()
+      if (isWebUrl(url)) this.panes.loaded(pane, url)
+    }
+    guest.on('did-navigate-in-page', () => {
       reportHistory()
-      if (stepping && current() && isWebUrl(url)) {
-        stepping = false
-        this.panes.loaded(pane, url)
-      }
+      finishHistoryStep()
     })
-    guest.on('did-navigate', reportHistory)
+    guest.on('did-frame-navigate', reportHistory)
+    guest.on('did-frame-finish-load', (_event, isMainFrame) => {
+      if (!isMainFrame) finishHistoryStep()
+    })
     const stepper: Stepper = {
       target: (step: Step) => {
         if (step === 'back') return entryUrl(-1)
@@ -347,14 +347,17 @@ export class PaneHost {
       },
       take: (step: Step) => {
         if (!current() || guest.isDestroyed()) return
-        stepping = true
         // By index rather than `goBack`, which skips entries a page pushed without a
         // user gesture: a step is to the entry either side, the one `target` named.
-        const history = guest.navigationHistory
-        if (step === 'back') history.goToIndex(history.getActiveIndex() - 1)
-        else if (step === 'forward') history.goToIndex(history.getActiveIndex() + 1)
-        else if (step === 'reload') guest.reload()
-        else guest.reloadIgnoringCache()
+        if (step === 'back' || step === 'forward') {
+          const history = guest.navigationHistory
+          pendingHistoryIndex = history.getActiveIndex() + (step === 'back' ? -1 : 1)
+          history.goToIndex(pendingHistoryIndex)
+        } else {
+          pendingHistoryIndex = null
+          if (step === 'reload') guest.reload()
+          else guest.reloadIgnoringCache()
+        }
       }
     }
 

@@ -334,11 +334,11 @@ describe("a pane's console", () => {
 
     history.entries = ['about:blank', 'http://localhost:3000/']
     history.active = 1
-    guest.emit('did-navigate')
+    guest.emit('did-frame-navigate')
     expect(panes.history).toHaveBeenLastCalledWith(pane, { back: false, forward: false })
 
     history.entries = ['http://localhost:3000/', 'http://localhost:3000/b']
-    guest.emit('did-navigate')
+    guest.emit('did-frame-navigate')
     expect(panes.history).toHaveBeenLastCalledWith(pane, { back: true, forward: false })
 
     history.active = 0
@@ -380,7 +380,7 @@ describe("a pane's console", () => {
   })
 
   it('says a step onto an entry in the same document arrived, since no load will', async () => {
-    const { guest } = attachedGuest()
+    const { guest, history } = attachedGuest()
     const { pane, panes } = hostFor(guest)
     await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
     const stepper = panes.guestCreated.mock.calls[0][3] as Stepper
@@ -389,7 +389,10 @@ describe("a pane's console", () => {
     guest.emit('did-navigate-in-page', {}, 'http://localhost:3000/pushed', true)
     expect(panes.loaded).not.toHaveBeenCalled()
 
+    history.entries.push('http://localhost:3000/pushed')
+    history.active = 1
     stepper.take('back')
+    history.active = 0
     guest.emit('did-navigate-in-page', {}, 'http://localhost:3000/', true)
     expect(panes.loaded).toHaveBeenCalledWith(pane, 'http://localhost:3000/')
   })
