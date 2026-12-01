@@ -77,6 +77,14 @@ describe('counting requests in flight', () => {
     expect(tracker.requestsOf(PAGE + 1)).toEqual({ inFlight: 0, lastActivity: null })
   })
 
+  it.each(['complete', 'fail'] as const)('remembers the page when %s omits its id', (finish) => {
+    const { tracker, fake, clock } = tracked()
+    fake.start({ id: 1, webContentsId: PAGE, resourceType: 'xhr' })
+    clock.now = 1_300
+    fake[finish]({ id: 1, resourceType: 'xhr' })
+    expect(tracker.requestsOf(PAGE)).toEqual({ inFlight: 0, lastActivity: 1_300 })
+  })
+
   it('counts a redirected request once', () => {
     const { tracker, fake } = tracked()
     fake.start({ id: 1, webContentsId: PAGE, resourceType: 'mainFrame' })
@@ -109,6 +117,7 @@ describe('counting requests in flight', () => {
     const { tracker, fake } = tracked()
     fake.start({ id: 1, webContentsId: PAGE, resourceType: 'xhr' })
     tracker.forget(PAGE)
+    fake.fail({ id: 1, webContentsId: PAGE, resourceType: 'xhr' })
     expect(tracker.requestsOf(PAGE)).toEqual({ inFlight: 0, lastActivity: null })
   })
 

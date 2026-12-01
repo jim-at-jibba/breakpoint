@@ -38,7 +38,7 @@ export interface PageRequests {
 
 export class RequestTracker {
   private readonly sessions = new WeakSet<RequestSource>()
-  private readonly inFlight = new Map<number, Set<number>>()
+  private readonly inFlight = new Map<number, { ids: Set<number>; owners: Map<number, number> }>()
   private readonly lastActivity = new Map<number, number>()
 
   constructor(private readonly now: () => number = Date.now) {}
@@ -48,20 +48,21 @@ export class RequestTracker {
     if (this.sessions.has(session)) return
     this.sessions.add(session)
     const source = session.webRequest
+    const owners = new Map<number, number>()
     // Answered at once and unchanged: this listener only counts, and a request it held
     // up would be a page this made slower.
     source.onBeforeRequest((details, callback) => {
-      this.started(details)
+      this.started(details, owners)
       callback({})
     })
-    source.onCompleted((details) => this.finished(details))
-    source.onErrorOccurred((details) => this.finished(details))
+    source.onCompleted((details) => this.finished(details, owners))
+    source.onErrorOccurred((details) => this.finished(details, owners))
   }
 
   /** What one page has in flight now, and when it last started or finished a request. */
   requestsOf(webContentsId: number): PageRequests {
     return {
-      inFlight: this.inFlight.get(webContentsId)?.size ?? 0,
+      inFlight: this.inFlight.get(webContentsId)?.ids.size ?? 0,
       lastActivity: this.lastActivity.get(webContentsId) ?? null
     }
   }
@@ -71,6 +72,8 @@ export class RequestTracker {
    * never report finishing, and must not be counted against an id Chromium later reuses.
    */
   forget(webContentsId: number): void {
+    const page = this.inFlight.get(webContentsId)
+    if (page) for (const id of page.ids) page.owners.delete(id)
     this.inFlight.delete(webContentsId)
     this.lastActivity.delete(webContentsId)
   }
@@ -79,24 +82,30 @@ export class RequestTracker {
    * A redirect starts the same request again under the same id, so it is activity and
    * still one request.
    */
-  private started({ id, webContentsId, resourceType }: RequestDetails): void {
+  private started(
+    { id, webContentsId, resourceType }: RequestDetails,
+    owners: Map<number, number>
+  ): void {
     if (webContentsId === undefined) return
     this.lastActivity.set(webContentsId, this.now())
     if (resourceType === 'webSocket') return
     let requests = this.inFlight.get(webContentsId)
     if (!requests) {
-      requests = new Set()
+      requests = { ids: new Set(), owners }
       this.inFlight.set(webContentsId, requests)
     }
-    requests.add(id)
+    requests.ids.add(id)
+    owners.set(id, webContentsId)
   }
 
-  private finished({ id, webContentsId }: RequestDetails): void {
-    if (webContentsId === undefined) return
-    this.lastActivity.set(webContentsId, this.now())
-    const requests = this.inFlight.get(webContentsId)
+  private finished({ id, webContentsId }: RequestDetails, owners: Map<number, number>): void {
+    const pane = owners.get(id) ?? webContentsId
+    if (pane === undefined || !this.lastActivity.has(pane)) return
+    this.lastActivity.set(pane, this.now())
+    owners.delete(id)
+    const requests = this.inFlight.get(pane)
     if (!requests) return
-    requests.delete(id)
-    if (requests.size === 0) this.inFlight.delete(webContentsId)
+    requests.ids.delete(id)
+    if (requests.ids.size === 0) this.inFlight.delete(pane)
   }
 }
