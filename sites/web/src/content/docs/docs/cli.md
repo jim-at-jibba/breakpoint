@@ -89,8 +89,8 @@ connection to the pane, so the pane renders but cannot be observed; the app trie
 more after the page loads, then stops. `geometry`: the pane's element is not drawn at
 its declared size times the canvas zoom, measured in the window rather than asked of the
 page. A pane with the wrong geometry is never resized to hide it. `scroll`: the script
-that reports the pane's scroll position for scroll sync did not report installing on the
-page, so the pane neither leads nor follows a scroll.
+did not report installing on the page, or could not apply a synchronized scroll.
+The pane neither leads nor follows until its script reports installing again.
 
 ### `breakpoint open <url>`
 
@@ -360,7 +360,7 @@ Pane entries are tagged with the pane's `id`:
 | `pane.attachFailed` | `attempt`, `retrying`, `message` | It could not. `retrying` says whether one more attempt follows the next load; the second failure is final |
 | `pane.detached` | `reason` | A connection that had attached ended while its pane remained. The pane is degraded with cause `attachment` |
 | `pane.consoleFailed` | `message` | The pane is attached, but its console could not be captured, so it hears nothing. The pane is degraded with cause `console` |
-| `pane.scrollFailed` | `message` | Scroll sync could not be installed on the pane's page, or its script never reported in. The pane is degraded with cause `scroll` |
+| `pane.scrollFailed` | `message` | Scroll sync could not be installed, its script never reported in, or applying a scroll failed. The pane is degraded with cause `scroll` |
 | `pane.scrollRecovered` | none | Scroll sync's script reported in again on a pane that had been degraded with cause `scroll` |
 | `pane.loaded` | `url` | The pane finished loading `url` |
 | `pane.loadFailed` | `url`, `code`, `message` | The pane could not load `url`. `code` is Chromium's net error, such as `-102` |

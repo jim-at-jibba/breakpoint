@@ -554,7 +554,7 @@ export class PaneHost {
     }
     // A report from a document the pane has left is not where the pane is now.
     if (this.scrollContexts.get(guest) !== executionContextId) return
-    if (!this.scrollSync.enabled) return
+    if (!this.scrollSync.enabled || !this.panes.has(pane)) return
     const targets = this.panes
       .list()
       .panes.map(({ id }) => id)
@@ -566,6 +566,13 @@ export class PaneHost {
       const target = this.guests.get(move.pane)
       const contextId = target && this.scrollContexts.get(target)
       if (!target || contextId === undefined || target.isDestroyed()) continue
+      const failed = (message: string): void => {
+        if (!this.isCurrent(move.pane, target) || this.scrollContexts.get(target) !== contextId) {
+          return
+        }
+        this.forgetScroll(move.pane, target)
+        this.panes.scrollFailed(move.pane, `Runtime.evaluate: ${message}`)
+      }
       void target.debugger
         .sendCommand(EVALUATE_COMMAND, {
           expression: applyExpression(move.ratio),
@@ -573,10 +580,13 @@ export class PaneHost {
           returnByValue: true
         })
         .then(
-          (answer: { result?: { value?: unknown } }) => {
-            if (answer?.result?.value !== true) this.echoes.unmoved(move.pane, move.ratio)
+          (answer: { result?: { value?: unknown }; exceptionDetails?: { text: string } }) => {
+            if (answer?.result?.value === false) this.echoes.unmoved(move.pane, move.ratio)
+            else if (answer?.result?.value !== true) {
+              failed(answer?.exceptionDetails?.text ?? 'scroll script did not return a boolean')
+            }
           },
-          () => this.echoes.unmoved(move.pane, move.ratio)
+          (error: unknown) => failed(error instanceof Error ? error.message : String(error))
         )
     }
   }

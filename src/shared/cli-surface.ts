@@ -387,7 +387,7 @@ function describeEntry(entry: Entry): string {
     case 'pane.consoleFailed':
       return `degraded: console not captured: ${entry.message}`
     case 'pane.scrollFailed':
-      return `degraded: scroll sync not installed: ${entry.message}`
+      return `degraded: scroll sync unavailable: ${entry.message}`
     case 'pane.scrollRecovered':
       return 'scroll sync installed again'
     case 'pane.loaded':

@@ -724,6 +724,30 @@ describe('scroll sync', () => {
     expect(evaluations(tablet)).toEqual([])
   })
 
+  it('ignores a removed pane before its guest is destroyed', async () => {
+    const [mobile, tablet] = [fakeGuest(), fakeGuest()]
+    const { ids, panes } = syncedPanes([mobile, tablet])
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalledTimes(2))
+    say(mobile.attachment, { type: 'installed' })
+    say(tablet.attachment, { type: 'installed' })
+    ids.shift()
+    say(mobile.attachment, { type: 'scroll', top: 500, max: 1000 })
+    expect(evaluations(tablet)).toEqual([])
+  })
+
+  it('degrades a follower when its scroll command is refused', async () => {
+    const mobile = fakeGuest()
+    const tablet = fakeGuest((method) => method === 'Runtime.evaluate')
+    const { ids, panes } = syncedPanes([mobile, tablet])
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalledTimes(2))
+    say(mobile.attachment, { type: 'installed' })
+    say(tablet.attachment, { type: 'installed' })
+    say(mobile.attachment, { type: 'scroll', top: 500, max: 1000 })
+    await vi.waitFor(() =>
+      expect(panes.scrollFailed).toHaveBeenCalledWith(ids[1], expect.stringContaining('refused'))
+    )
+  })
+
   it('degrades a pane whose page loaded without the script reporting in', async () => {
     vi.useFakeTimers()
     try {
