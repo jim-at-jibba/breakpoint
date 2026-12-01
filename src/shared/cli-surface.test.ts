@@ -396,6 +396,48 @@ describe('reading the event log from a terminal', () => {
   })
 })
 
+describe('settling from a terminal', () => {
+  const read = (argv: string[]): ReturnType<typeof parseArgv> => parseArgv(argv, '/cwd')
+
+  it('reads settle as the settle route, leaving the timeout to the route', () => {
+    const result = read(['settle', '--json'])
+    expect(result.kind === 'command' && result.command.route).toBe('project.settle')
+    expect(result.kind === 'command' && result.params).toEqual({})
+    expect(result.kind === 'command' && result.options).toEqual(options({ json: true }))
+  })
+
+  it.each([
+    [['settle', '--timeout', '2000'], 2_000],
+    [['settle', '--timeout=500'], 500],
+    [['--timeout', '1', 'settle'], 1]
+  ])('reads %j as a timeout of %j milliseconds', (argv, timeout) => {
+    const result = read(argv)
+    expect(result.kind === 'command' && result.params).toEqual({ timeout })
+  })
+
+  it.each(['0', '-5', '1.5', '2s', '600001', ''])('refuses a timeout of %j', (raw) => {
+    const result = read(['settle', `--timeout=${raw}`])
+    expect(result.kind).toBe('error')
+  })
+
+  it('waits on the connection as long as the route may block, the default when none is given', () => {
+    const settle = CLI_COMMANDS.find(
+      (command): command is CliCommandSpec<'project.settle'> => command.name === 'settle'
+    )
+    expect(settle?.blocksFor?.({})).toBe(10_000)
+    expect(settle?.blocksFor?.({ timeout: 2_000 })).toBe(2_000)
+  })
+
+  it('refuses --timeout on a command that does not take it', () => {
+    const result = read(['state', '--timeout', '2000'])
+    expect(result.kind === 'error' && result.message).toBe('--timeout is not a flag of state')
+  })
+
+  it('refuses --wait: settle is already stronger than ready', () => {
+    expect(read(['settle', '--wait']).kind).toBe('error')
+  })
+})
+
 describe('reading changes from a terminal', () => {
   const read = (argv: string[]): ReturnType<typeof parseArgv> => parseArgv(argv, '/cwd')
 

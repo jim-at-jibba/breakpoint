@@ -54,6 +54,7 @@ export const ROUTE_NAMES = [
   'project.setAllowedOrigins',
   'project.setLayout',
   'project.setZoom',
+  'project.settle',
   'project.state',
   'sources.open'
 ] as const
@@ -264,6 +265,18 @@ export interface RouteSignatures {
    * the renderer knows how much room it has; the main process keeps the value only.
    */
   'project.setZoom': { params: { zoom: Zoom }; payload: { zoom: Zoom } }
+  /**
+   * Blocks until the open project is settled ([CONTEXT.md], [ADR-0030]) and answers with
+   * the snapshot that was true when it became so: every pane ready, nothing in flight,
+   * and `SETTLE_QUIET_MS` with no entry from it and no request of its starting or
+   * finishing, all at the same moment. The app's own entries never disturb it, and an
+   * upgraded websocket is not in flight.
+   *
+   * `timeout` is in milliseconds, `SETTLE_TIMEOUT_MS` when omitted. Giving up is
+   * `TIMEOUT`, its details naming each unsettled pane and why; nothing open is
+   * `PROJECT_NOT_OPEN` at once.
+   */
+  'project.settle': { params: SettleRequest; payload: StateSnapshot }
   /** The snapshot every surface renders from. `project` is null until one is opened. */
   'project.state': { params: undefined; payload: StateSnapshot }
   /**
@@ -313,6 +326,11 @@ export type EmulationSetting = EmulationChanges & { pane: string }
 export interface EvaluationRequest {
   expression: string
   pane?: string
+}
+
+/** How long `project.settle` may wait, in milliseconds. */
+export interface SettleRequest {
+  timeout?: number
 }
 
 /** Whether a location reached its file, and which file it named, repo-relative. */

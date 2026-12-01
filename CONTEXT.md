@@ -133,8 +133,15 @@ _Avoid_: event, message, line, row
 **Ready**:
 A pane that has finished loading where it was sent and is drawn at the size it claims. What
 `--wait` resolves on, and all it resolves on: a degraded pane still renders the page, so it
-is ready. Weaker than settle, which Phase 3 adds network idle and log quiet on top of.
-_Avoid_: settled (that is Phase 3's and stronger), loaded (that is half of it), idle
+is ready. Weaker than settled, which adds network idle and log quiet on top of it.
+_Avoid_: settled (that is stronger), loaded (that is half of it), idle
+
+**Settled**:
+A pane that is ready, has no request in flight, and has gone 500 ms with no entry from it and
+no request of its starting or finishing. The project is settled when every pane is, at the
+same moment. The app's own entries never disturb it, and an upgraded websocket is not in
+flight. What `breakpoint settle` blocks on (ADR-0030).
+_Avoid_: idle, quiet (that is one of its three parts), ready (that is weaker), stable
 
 **Cursor**:
 A monotonic position in the event log. A reader asks for everything after its cursor and is

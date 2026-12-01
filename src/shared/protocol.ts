@@ -36,7 +36,12 @@ export const WIRE_ERROR_CODES = [
   /** No certificate is waiting on that host and fingerprint, and none is stored for it. */
   'CERTIFICATE_NOT_FOUND',
   /** The app's settings file is on disk but this build will not read it: corrupt, or newer. */
-  'SETTINGS_UNREADABLE'
+  'SETTINGS_UNREADABLE',
+  /**
+   * What was waited for did not happen in time. Raised by the app when `project.settle`
+   * gives up, and by a surface when the app does not answer or `--wait` gives up.
+   */
+  'TIMEOUT'
 ] as const
 
 /** Codes a surface raises on its own side, before or instead of a route call. */
@@ -44,7 +49,6 @@ export const SURFACE_ERROR_CODES = [
   'INVALID_USAGE',
   'APP_NOT_RUNNING',
   'LAUNCH_FAILED',
-  'TIMEOUT',
   'TRANSPORT_ERROR'
 ] as const
 

@@ -17,6 +17,7 @@ import {
   type Surface
 } from '../shared/routes'
 import { MAX_EXPANSION_DEPTH } from '../shared/console'
+import { MAX_SETTLE_TIMEOUT_MS } from '../shared/settle'
 import { isThemePreference } from '../shared/theme'
 import { isPanelSide, isPanelSize } from '../shared/panel'
 import { expandUrl } from '../shared/urls'
@@ -26,6 +27,7 @@ import { CertificateService } from './services/certificate-service'
 import { PaneService } from './services/pane-service'
 import { PresetService } from './services/preset-service'
 import { ProjectService } from './services/project-service'
+import { SettleService } from './services/settle-service'
 import { SourceService } from './services/source-service'
 
 /**
@@ -572,6 +574,32 @@ function expectZoomSetting(raw: unknown): ParamsOk<'project.setZoom'> | ParamsBa
   return { ok: true, params: { zoom } }
 }
 
+const SETTLE_SHAPE = 'this route takes { timeout }, optionally: how long to wait, in milliseconds'
+
+function expectSettleRequest(raw: unknown): ParamsOk<'project.settle'> | ParamsBad {
+  if (raw === undefined || raw === null) return { ok: true, params: {} }
+  const request = asParams(raw)
+  if (!request) return { ok: false, message: SETTLE_SHAPE }
+  const unknown = unknownFields(request, ['timeout'])
+  if (unknown.length > 0)
+    return { ok: false, message: `${SETTLE_SHAPE}, not ${unknown.join(', ')}` }
+
+  const { timeout } = request
+  if (timeout === undefined) return { ok: true, params: {} }
+  if (
+    typeof timeout !== 'number' ||
+    !Number.isSafeInteger(timeout) ||
+    timeout <= 0 ||
+    timeout > MAX_SETTLE_TIMEOUT_MS
+  ) {
+    return {
+      ok: false,
+      message: `timeout must be a whole number of milliseconds from 1 to ${MAX_SETTLE_TIMEOUT_MS}`
+    }
+  }
+  return { ok: true, params: { timeout } }
+}
+
 export interface DispatchResult {
   response: RouteResponse
   afterRespond?: () => void
@@ -591,6 +619,8 @@ export interface Services {
   panes: PaneService
   presets: PresetService
   project: ProjectService
+  /** What `project.settle` waits on. Its own service: settling reads the panes and the log. */
+  settle: SettleService
   sources: SourceService
 }
 
@@ -715,6 +745,10 @@ export function createRouteTable(services: Services): RouteTable {
     'project.setZoom': {
       parseParams: expectZoomSetting,
       handle: async ({ zoom }) => ({ payload: await services.project.setZoom(zoom) })
+    },
+    'project.settle': {
+      parseParams: expectSettleRequest,
+      handle: async ({ timeout }) => ({ payload: await services.settle.settle(timeout) })
     },
     'project.state': {
       parseParams: expectNoParams,

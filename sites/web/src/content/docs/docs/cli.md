@@ -473,6 +473,40 @@ read's limits, so a change behind a thousand resizes is still the first thing re
 payload, `cursor` and `droppedBefore` are exactly those of `logs`, and an empty read with
 no `droppedBefore` means nothing changed.
 
+### `breakpoint settle`
+
+Blocks until the project is **settled**, then prints the state snapshot and its cursor.
+Settled is stronger than ready: every pane is ready, has no request in flight, and 500ms
+have passed with no entry from it and no request of its starting or finishing — every pane
+at the same moment.
+
+```sh
+breakpoint settle --json                 # wait up to 10s, then print the settled snapshot
+breakpoint settle --timeout 30000        # give a slow page longer
+```
+
+Run it after anything that moves the page — `open --wait`, an edit your dev server reloads
+— and read the log from the cursor it prints. There is no `--settle` flag on other commands
+and `--wait` is a usage error here: settle already includes ready.
+
+Activity is what the pane itself does. The app's own entries, such as a navigation or a
+layout change, never disturb it, and neither does an open websocket: a dev server's HMR
+socket held open for the life of the page is not a request in flight. Requests are counted
+from Electron's own request events, so the attachment's `Network` domain stays off.
+
+It waits 10 seconds unless `--timeout <ms>` says otherwise. If the panes do not settle in
+that time it exits `1` with `TIMEOUT`, naming each unsettled pane and why: not ready, how
+many requests it has in flight, or activity within the last 500ms. With `--json`,
+`details.panes` carries the same, one `{ "pane", "name", "reason" }` per unsettled pane:
+
+```sh
+breakpoint settle --timeout 2000 --json
+# stderr: {"error":{"code":"TIMEOUT","message":"the panes did not settle within 2s: Mobile has 2 requests in flight; Desktop was active within 500ms","details":{"panes":[ … ]}}}
+# exit 1
+```
+
+With nothing open it exits `1` with `PROJECT_NOT_OPEN` at once.
+
 ### `breakpoint quit`
 
 Shuts the app down cleanly, releasing the single-instance lock.
@@ -530,8 +564,8 @@ where the panes were sent.
 `--wait` is only a flag of the commands that leave panes loading. On `quit` or `logs` it
 is a usage error, and exits `2`.
 
-This is **ready**, and deliberately weaker than the `settle` of a later phase, which
-adds network idle and log quiet on top of it. They are different words on purpose.
+This is **ready**, and deliberately weaker than `breakpoint settle`, which adds network
+idle and log quiet on top of it. They are different words on purpose.
 
 ## Taking focus
 
@@ -564,6 +598,7 @@ asking for it, and `--background` has nothing to say about it.
 | `--since <cursor>`, `--since <duration>` | `logs` and `changes` only. Reads what followed that cursor position, or with a unit — `30s`, `5m`, `2h`, `250ms` — what arrived within that long of now. `--since=12` is the same flag |
 | `--pane <pane>` | `logs` and `changes` only. Reads one pane's entries, by its id |
 | `--level <level>` | `logs` only. Reads entries at that level or more severe: `debug`, `log`, `info`, `warn` or `error` |
+| `--timeout <ms>` | `settle` only. How long to wait for the panes to settle, in milliseconds: from `1` to `600000`, `10000` if left out |
 | `--errors` | `logs` only. Reads only errors: the same as `--level error`, and a usage error beside it |
 | `--wait` | `breakpoint .`, `open` and `state` only. Blocks until every pane has loaded and is drawn at its declared size, for up to 30s. A usage error on any other command |
 | `--background` | Starts or hands off without bringing the window forward |
@@ -610,7 +645,9 @@ breakpoint quit --json --verbose | jq .quitting
 ## Error codes
 
 Stable strings, so a script can branch on the failure rather than on its wording. The
-first thirteen come back from the app; the rest are raised by the command itself.
+first fourteen come back from the app; the rest are raised by the command itself.
+`TIMEOUT` is both: the app raises it when `settle` gives up, and the command when the
+app does not answer or `--wait` gives up.
 
 | Code | Exit | Meaning |
 | --- | --- | --- |
@@ -627,10 +664,10 @@ first thirteen come back from the app; the rest are raised by the command itself
 | `CERTIFICATES_UNREADABLE` | `1` | The stored certificate decisions are on disk but this build will not read them. `details.file` is the path. The file is left exactly as it was, so nothing is trusted and nothing new can be stored until it is fixed or deleted |
 | `CERTIFICATE_NOT_FOUND` | `1` | No certificate is waiting on that host and fingerprint, and none is stored for it. `details.host` and `details.fingerprint` are what was named |
 | `SETTINGS_UNREADABLE` | `1` | The app's settings file is on disk but this build will not read it. `details.file` is the path. `app.setTheme`, `app.setPanel` and `app.setPreserveLog` refuse rather than overwrite it |
+| `TIMEOUT` | `1` | What was waited for did not happen in time: `settle` gave up before every pane was settled, and `details.panes` names each unsettled pane and why; the app accepted the connection but did not answer in time; or `--wait` gave up before the panes were ready. The message names what it was still waiting on |
 | `INVALID_USAGE` | `2` | The arguments could not be parsed |
 | `APP_NOT_RUNNING` | `3` | Nothing is listening, and `--no-launch` was passed |
 | `LAUNCH_FAILED` | `1` | The app could not be started, or never opened its socket |
-| `TIMEOUT` | `1` | The app accepted the connection but did not answer in time, or `--wait` gave up before the panes were ready. The message names what it was still waiting on |
 | `TRANSPORT_ERROR` | `1` | The connection failed, or the reply could not be read |
 
 ## Routes
@@ -668,6 +705,7 @@ Every route is reachable from every surface; there is no window-only behaviour.
 | `project.setAllowedOrigins` | `{ "origins": ["http://localhost:3000"] }` | `{ "origins": [ … ] }`, as stored | the window, the socket |
 | `project.setLayout` | `{ "layout": "focus", "focusedPane": id }`; `focusedPane` is optional | `{ "layout", "focusedPane" }` | the window, the socket |
 | `project.setZoom` | `{ "zoom": 50 }`, or `"fit"` | `{ "zoom": 50 }` | the window, the socket |
+| `project.settle` | `{ "timeout": 10000 }`, optional: milliseconds, from `1` to `600000` | the state snapshot, once every pane is settled. Blocks until then; giving up is `TIMEOUT` with `details.panes`, and nothing open is `PROJECT_NOT_OPEN` | `breakpoint settle` |
 | `project.state` | none | the state snapshot | `breakpoint state` |
 | `sources.open` | `{ "cursor": 12 }`: the entry whose location to open | `{ "opened": true, "path": "src/App.tsx" }`. Opens the file the entry's resolved `location` names, in the open project's repo, at its line: in your editor if one can be found, otherwise with the system's default app for the file. It finds your editor from `LAUNCH_EDITOR`, then from the editors already running, then from `VISUAL` and `EDITOR`. `opened` is `false` when there is nothing to open: the entry is gone, its location did not resolve, the project has no repo, or the file is no longer there, in which case `path` still names it. No command reaches it | the window, the socket |
 
@@ -778,7 +816,8 @@ is on by default — there is no configuration step and no first command that fa
 
 The shape a harness wants is already here: `breakpoint . --wait --json` to know the app
 is ready and see what the developer is looking at, take `cursor` from that payload, do
-the work, then `breakpoint changes --since <cursor> --json` to learn whether it fixed
+the work, `breakpoint settle --json` to let the page stop moving, then
+`breakpoint changes --since <cursor> --json` to learn whether it fixed
 anything and where the page went, or `breakpoint logs --since <cursor> --json` for
 everything. What the log carries grows with
 each phase — the console, network and layout producers arrive with the features that

@@ -1084,6 +1084,7 @@ describe("hearing a pane's console", () => {
     rejection: true,
     text: 'Uncaught (in promise) Error: later',
     error: 'Error: later',
+    objects: [],
     location: null,
     stack: []
   }
