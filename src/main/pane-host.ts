@@ -471,7 +471,11 @@ export class PaneHost {
     const position = (): HistoryPosition | null => {
       if (guest.isDestroyed()) return null
       const history = guest.navigationHistory
-      return { index: history.getActiveIndex(), length: history.length() }
+      const index = history.getActiveIndex()
+      const length = history.length()
+      const forwardUrl =
+        index + 1 < length ? (history.getEntryAtIndex(index + 1)?.url ?? null) : null
+      return { index, length, forwardUrl }
     }
     /**
      * Where history stood after the last commit, to tell a step by the next. Not read when a
@@ -479,9 +483,9 @@ export class PaneHost {
      */
     let committedAt: HistoryPosition | null = null
     /** A commit landed: how far it stepped from the last, and where history stands now. */
-    const stepped = (): number | null => {
+    const stepped = (url: string): number | null => {
       const now = position()
-      const offset = committedAt && now ? historyStep(committedAt, now) : null
+      const offset = committedAt && now ? historyStep(committedAt, now, url) : null
       committedAt = now
       // Read again once every listener has run: the bootstrap entry is dropped in one.
       queueMicrotask(() => (committedAt = position()))
@@ -530,7 +534,7 @@ export class PaneHost {
       const led = leading
       leading = false
       committed = url
-      const offset = stepped()
+      const offset = stepped(url)
       if (!current()) return
       this.heading.delete(pane)
       if (isWebUrl(guest.getURL())) {
@@ -577,7 +581,7 @@ export class PaneHost {
       }
       const from = committed
       committed = url
-      const offset = stepped()
+      const offset = stepped(url)
       if (!current()) return
       const target = this.heading.get(pane)
       if (target?.url === url) {

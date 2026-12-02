@@ -81,6 +81,7 @@ export interface Lead extends LeadMove {
 export interface HistoryPosition {
   index: number
   length: number
+  forwardUrl: string | null
 }
 
 /**
@@ -88,11 +89,21 @@ export interface HistoryPosition {
  * where it stands once it committed, or null when it added or replaced an entry instead.
  * A step moves the active entry and leaves the number of entries alone. A new entry from
  * the middle of history drops what was ahead, so it changes the length — except when exactly
- * one entry was ahead, and then pushing and stepping forward onto it leave every history the
- * same shape, so calling it a step is harmless.
+ * one entry was ahead. In that case only a commit to that entry's URL can be a step.
  */
-export function historyStep(before: HistoryPosition, after: HistoryPosition): number | null {
+export function historyStep(
+  before: HistoryPosition,
+  after: HistoryPosition,
+  url: string
+): number | null {
   if (after.length !== before.length || after.index === before.index) return null
+  if (
+    after.index === before.index + 1 &&
+    after.index === after.length - 1 &&
+    before.forwardUrl !== url
+  ) {
+    return null
+  }
   return after.index - before.index
 }
 

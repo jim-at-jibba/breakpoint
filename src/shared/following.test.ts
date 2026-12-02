@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { historyStep, openInPlace, planFollow, type FollowCandidate } from './following'
+import {
+  historyStep,
+  openInPlace,
+  planFollow,
+  type FollowCandidate,
+  type HistoryPosition
+} from './following'
 import { isWebUrl } from './urls'
 
 const at = (
@@ -116,19 +122,31 @@ describe('planFollow, when the leader stepped through its own history', () => {
 })
 
 describe('historyStep', () => {
+  const position = (
+    index: number,
+    length: number,
+    forwardUrl: string | null = null
+  ): HistoryPosition => ({
+    index,
+    length,
+    forwardUrl
+  })
+
   it('is the offset when the active entry moved and no entry was added or dropped', () => {
-    expect(historyStep({ index: 3, length: 4 }, { index: 2, length: 4 })).toBe(-1)
-    expect(historyStep({ index: 3, length: 4 }, { index: 1, length: 4 })).toBe(-2)
-    expect(historyStep({ index: 1, length: 4 }, { index: 3, length: 4 })).toBe(2)
+    expect(historyStep(position(3, 4), position(2, 4), '/two')).toBe(-1)
+    expect(historyStep(position(3, 4), position(1, 4), '/one')).toBe(-2)
+    expect(historyStep(position(1, 4), position(3, 4), '/three')).toBe(2)
+    expect(historyStep(position(2, 4, '/three'), position(3, 4), '/three')).toBe(1)
   })
 
   it('is null for a new entry, a replaced one, and a reload', () => {
     // pushState, a link or a hash change at the end of history.
-    expect(historyStep({ index: 2, length: 3 }, { index: 3, length: 4 })).toBeNull()
+    expect(historyStep(position(2, 3), position(3, 4), '/new')).toBeNull()
     // The same from the middle, dropping two entries that were ahead.
-    expect(historyStep({ index: 0, length: 3 }, { index: 1, length: 2 })).toBeNull()
+    expect(historyStep(position(0, 3), position(1, 2), '/new')).toBeNull()
+    expect(historyStep(position(1, 3, '/discarded'), position(2, 3), '/new')).toBeNull()
     // replaceState, location.replace, a reload.
-    expect(historyStep({ index: 2, length: 3 }, { index: 2, length: 3 })).toBeNull()
+    expect(historyStep(position(2, 3), position(2, 3), '/two')).toBeNull()
   })
 })
 
