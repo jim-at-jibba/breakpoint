@@ -24,7 +24,7 @@ import {
   SCROLL_INSTALL_DEADLINE_MS,
   SCROLL_SCRIPT,
   SCROLL_WORLD,
-  ScrollEchoes,
+  ScrollLeads,
   type ScrollSyncState
 } from '../shared/scroll-sync'
 import { isWebUrl } from '../shared/urls'
@@ -54,8 +54,9 @@ import type { StateFeed } from './state-feed'
  * Scroll sync (#96) installs a script in an isolated world on every new document. It
  * reports the page's scroll position through a binding only that world can see, and the
  * pane that scrolled leads: every other pane is moved to the same share of its scrollable
- * height, and its echo is swallowed ([ScrollEchoes]). The install report is awaited, not
- * assumed from the commands succeeding: a page that never reports degrades its pane.
+ * height, and the report of a scroll the script made for sync leads nothing ([ScrollLeads]).
+ * The install report is awaited, not assumed from the commands succeeding: a page that
+ * never reports degrades its pane.
  *
  * Following ([ADR-0029]): a pane whose page takes itself somewhere — a link, a redirect, a
  * script setting `location` — leads when it commits, and every other pane loads the URL it
@@ -131,8 +132,8 @@ export class PaneHost {
   private pending: PendingGuest | null = null
   /** Per pane, the host-issued navigation that has not yet committed. */
   private readonly heading = new Map<string, { url: string }>()
-  /** Who leads a scroll, and which reports are sync's own echo. */
-  private readonly echoes = new ScrollEchoes()
+  /** Who leads a scroll, and which reports are sync's own or overtaken by a move. */
+  private readonly leads = new ScrollLeads()
   /** Guests whose scroll script was installed over our attachment without a refusal. */
   private readonly scrollArmed = new WeakSet<WebContents>()
   /**
@@ -378,6 +379,7 @@ export class PaneHost {
   }
 
   private bind({ pane, guest, src }: GuestBinding): void {
+    this.leads.forget(pane)
     this.guests.set(pane, guest)
     const current = (): boolean => this.isCurrent(pane, guest)
 
@@ -705,7 +707,7 @@ export class PaneHost {
     clearTimeout(this.scrollDeadlines.get(guest))
     this.scrollDeadlines.delete(guest)
     this.scrollContexts.delete(guest)
-    if (this.isCurrent(pane, guest)) this.echoes.forget(pane)
+    if (this.isCurrent(pane, guest)) this.leads.forget(pane)
   }
 
   /** A call of the scroll binding, from the isolated world of the pane's current page. */
@@ -731,7 +733,7 @@ export class PaneHost {
         const target = this.guests.get(id)
         return target !== undefined && this.scrollContexts.has(target)
       })
-    for (const move of this.echoes.report(pane, message, targets, Date.now())) {
+    for (const move of this.leads.report(pane, message, targets)) {
       const target = this.guests.get(move.pane)
       const contextId = target && this.scrollContexts.get(target)
       if (!target || contextId === undefined || target.isDestroyed()) continue
@@ -744,14 +746,13 @@ export class PaneHost {
       }
       void target.debugger
         .sendCommand(EVALUATE_COMMAND, {
-          expression: applyExpression(move.ratio),
+          expression: applyExpression(move.ratio, move.move),
           contextId,
           returnByValue: true
         })
         .then(
           (answer: { result?: { value?: unknown }; exceptionDetails?: { text: string } }) => {
-            if (answer?.result?.value === false) this.echoes.unmoved(move.pane, move.ratio)
-            else if (answer?.result?.value !== true) {
+            if (typeof answer?.result?.value !== 'boolean') {
               failed(answer?.exceptionDetails?.text ?? 'scroll script did not return a boolean')
             }
           },
