@@ -34,6 +34,8 @@ import { bundle, BUNDLE_ENTRIES, BUNDLE_PATH, type BundleEntry } from './bundle'
  * `/flood` logs 2,000 entries in one second: see `FLOOD`.
  * `/busy?for=<ms>` logs and fetches for a while then goes quiet, `/restless` never goes
  * quiet, and `/socket` holds a websocket open for as long as the page lives: see `BUSY`.
+ * `/lead` is a page that takes itself somewhere three ways — a link, a link to a redirect,
+ * and a script setting `location` — for following: see `LEAD`.
  *
  * Every request either origin answers is recorded with its headers, which is what a
  * server doing device detection would see.
@@ -304,6 +306,31 @@ function busyPage(forMs: number | null): string {
 `
 }
 
+/**
+ * Where `/lead`'s three ways out go. `#link` goes to `linked`; `#redirect` goes through
+ * `/redirect` and lands on `redirected`; `#script` sets `location` to `scripted`.
+ */
+export const LEAD = {
+  path: '/lead',
+  linked: '/linked',
+  redirected: '/redirected',
+  scripted: '/scripted'
+} as const
+
+const LEAD_PAGE = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>lead</title>
+</head>
+<body>
+<a id="link" href="${LEAD.linked}">a link</a>
+<a id="redirect" href="/redirect?to=${encodeURIComponent(LEAD.redirected)}">a redirect</a>
+<button id="script" type="button" onclick="location.href = '${LEAD.scripted}'">a script</button>
+</body>
+</html>
+`
+
 const SOCKET_PAGE = `<!doctype html>
 <html>
 <head>
@@ -315,7 +342,7 @@ const SOCKET_PAGE = `<!doctype html>
   socket.addEventListener('close', () => (document.documentElement.dataset.socket = 'closed'));
 </script>
 </head>
-<body><p>socket</p></body>
+<body><p>socket</p><a id="again" href="/socket?again">another socket page</a></body>
 </html>
 `
 
@@ -417,6 +444,14 @@ function respond(
         response.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' })
         response.end('slow')
       }, milliseconds)
+      return
+    }
+    if (target.pathname === LEAD.path) {
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store'
+      })
+      response.end(LEAD_PAGE)
       return
     }
     if (target.pathname === '/socket') {

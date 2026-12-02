@@ -99,6 +99,15 @@ Pointing every pane of a project at one URL, from the one address bar or from a 
 Always every pane: a page that moves itself is that pane following a link, not navigation.
 _Avoid_: go, load, visit, redirect
 
+**Following**:
+A pane whose page takes itself somewhere — a link, a redirect, a script setting `location` —
+**leads**, and every other pane **follows** by loading the URL it landed on. Always on. Moves
+the app makes itself (navigation, back, forward, reload, a follow) never lead, and a pane
+already at the leader's URL does not follow. A held or failed pane stays where it is. A
+follow carries the cause of the move it copies, and never moves the project's stored URL
+([ADR-0029](docs/adr/0029-a-follow-carries-its-cause.md)).
+_Avoid_: sync (that is scroll's too), mirror, propagate
+
 **Allowed origins**:
 The origins a project's panes may be sent to programmatically. Constrains automation; never
 constrains the developer.

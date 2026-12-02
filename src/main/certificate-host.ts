@@ -7,6 +7,16 @@ export class CertificateHost {
   // Sessions outlive their guests. Keep accepted sessions even after a project closes,
   // otherwise reopening it could reuse a connection whose decision was forgotten.
   private readonly accepted = new Map<string, Set<Session>>()
+  /** Per web contents, how many of its loads are waiting on a certificate decision. */
+  private readonly holding = new WeakMap<WebContents, number>()
+
+  /**
+   * Whether a load in `contents` is waiting on the developer's certificate decision.
+   * Loading anything else in it would cancel that load, so following leaves it alone.
+   */
+  isHolding(contents: WebContents): boolean {
+    return (this.holding.get(contents) ?? 0) > 0
+  }
 
   install(app: App, certificates: CertificateService): void {
     app.on('certificate-error', (event, contents, url, error, certificate, callback) => {
@@ -17,6 +27,7 @@ export class CertificateHost {
       })
       const session = contents.session
       let cleanup = (): void => {}
+      let release = (): void => {}
       const cancel = certificates.verify(
         {
           url,
@@ -28,6 +39,7 @@ export class CertificateHost {
         },
         (trusted) => {
           cleanup()
+          release()
           if (trusted) {
             const sessions = this.accepted.get(key) ?? new Set<Session>()
             sessions.add(session)
@@ -36,8 +48,24 @@ export class CertificateHost {
           callback(trusted)
         }
       )
-      if (cancel) cleanup = watchLoad(contents, cancel)
+      if (cancel) {
+        cleanup = watchLoad(contents, cancel)
+        release = this.hold(contents)
+      }
     })
+  }
+
+  /** Counts one held load against `contents`, and returns how to let it go, once. */
+  private hold(contents: WebContents): () => void {
+    this.holding.set(contents, (this.holding.get(contents) ?? 0) + 1)
+    let held = true
+    return () => {
+      if (!held) return
+      held = false
+      const remaining = (this.holding.get(contents) ?? 1) - 1
+      if (remaining > 0) this.holding.set(contents, remaining)
+      else this.holding.delete(contents)
+    }
   }
 
   async revokeConnections(key: CertificateKey): Promise<void> {
