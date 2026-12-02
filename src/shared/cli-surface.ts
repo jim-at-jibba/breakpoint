@@ -10,10 +10,10 @@ import {
   type SourceLocation
 } from './event-log'
 import { formatDpr } from './pane-header'
-import { describeDegradation, type LoadState } from './panes'
+import { describeDegradation, type LoadState, type Step } from './panes'
 import { looksLikePath } from './paths'
 import type { Project, Zoom } from './project'
-import type { Navigation, RouteName, RouteParams } from './routes'
+import type { Navigation, RouteName, RouteParams, Stepped } from './routes'
 import type { StateSnapshot } from './state'
 
 /**
@@ -98,6 +98,7 @@ const SINCE_FLAG: CliCommandFlagSpec = { name: '--since', placeholder: '<cursor|
 const PANE_FLAG: CliCommandFlagSpec = { name: '--pane', placeholder: '<pane>' }
 const LEVEL_FLAG: CliCommandFlagSpec = { name: '--level', placeholder: '<level>' }
 const ERRORS_FLAG: CliCommandFlagSpec = { name: '--errors' }
+const HARD_FLAG: CliCommandFlagSpec = { name: '--hard' }
 
 /**
  * The command a path invokes. `breakpoint .` and `breakpoint <path>` are both this.
@@ -141,9 +142,49 @@ const NAVIGATE_COMMAND: CliCommandSpec<'project.navigate'> = {
   render: renderNavigation
 }
 
+/**
+ * Back, forward and reload: every pane takes one step through its own history, as the
+ * toolbar's buttons do. `--wait` resolves on ready exactly as `open --wait` does, because
+ * the route has put every pane that moved back to loading before it answers.
+ */
+const STEP_COMMANDS: readonly CliCommandSpec[] = [
+  {
+    name: 'back',
+    route: 'project.back',
+    summary: 'Step every pane back through its own history',
+    waits: 'payload',
+    parseParams: (): ParsedValue<RouteParams<'project.back'>> => ({ ok: true, value: undefined }),
+    render: renderStepped
+  },
+  {
+    name: 'forward',
+    route: 'project.forward',
+    summary: 'Step every pane forward through its own history',
+    waits: 'payload',
+    parseParams: (): ParsedValue<RouteParams<'project.forward'>> => ({
+      ok: true,
+      value: undefined
+    }),
+    render: renderStepped
+  },
+  {
+    name: 'reload',
+    route: 'project.reload',
+    summary: 'Reload every pane where it is; --hard bypasses the cache',
+    flags: [HARD_FLAG],
+    waits: 'payload',
+    parseParams: ({ values }: CliCommandInput): ParsedValue<RouteParams<'project.reload'>> => ({
+      ok: true,
+      value: { hard: values.has(HARD_FLAG.name) }
+    }),
+    render: renderStepped
+  }
+]
+
 export const CLI_COMMANDS: readonly CliCommandSpec[] = [
   PATH_COMMAND,
   NAVIGATE_COMMAND,
+  ...STEP_COMMANDS,
   {
     name: 'logs',
     route: 'log.read',
@@ -257,6 +298,30 @@ function renderNavigation(data: unknown): string {
   return `Pointed ${panes} ${panes === 1 ? 'pane' : 'panes'} at ${navigation?.url ?? 'nothing'}`
 }
 
+/** What a step did, as the log says it: every pane that could. */
+const STEP_DESCRIPTIONS: Readonly<Record<Step, string>> = {
+  back: 'every pane that could stepped back',
+  forward: 'every pane that could stepped forward',
+  reload: 'every pane reloaded',
+  hardReload: 'every pane reloaded, bypassing the cache'
+}
+
+const STEP_VERBS: Readonly<Record<Step, string>> = {
+  back: 'Stepped back',
+  forward: 'Stepped forward',
+  reload: 'Reloaded',
+  hardReload: 'Hard reloaded'
+}
+
+function renderStepped(data: unknown): string {
+  const stepped = data as Partial<Stepped> | undefined
+  const moved = stepped?.panes?.length ?? 0
+  const stayed = stepped?.stayed?.length ?? 0
+  const line = `${STEP_VERBS[stepped?.step ?? 'reload']} ${moved} ${moved === 1 ? 'pane' : 'panes'}`
+  if (stayed === 0) return line
+  return `${line}; ${stayed} had nowhere to go and stayed where ${stayed === 1 ? 'it was' : 'they were'}`
+}
+
 function renderSnapshot(data: unknown, verb: string): string {
   const snapshot = data as Partial<StateSnapshot> | undefined
   const project = snapshot?.project as Project | null | undefined
@@ -366,6 +431,8 @@ function describeEntry(entry: Entry): string {
       return `every pane pointed at ${entry.url}`
     case 'project.navigationRefused':
       return `refused: ${entry.url} is outside the project's allowed origins`
+    case 'project.stepped':
+      return STEP_DESCRIPTIONS[entry.step]
     case 'project.originsChanged':
       return `allowed origins ${entry.origins.length === 0 ? 'none' : entry.origins.join(', ')}`
     case 'certificate.trusted':
@@ -709,6 +776,8 @@ export function helpText(): string {
     '  breakpoint . --wait --json',
     '  breakpoint open 3000',
     '  breakpoint open https://staging.example.com/cart --json',
+    '  breakpoint back --wait',
+    '  breakpoint reload --hard --wait --json',
     '  breakpoint state --json | jq .project.panes',
     '  breakpoint logs --since 12 --json',
     '  breakpoint logs --errors --since 5m --json',

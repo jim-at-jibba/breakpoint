@@ -17,6 +17,7 @@ interface Dispatcher {
   navigate: ReturnType<typeof vi.fn<Navigate>>
   setAllowedOrigins: ReturnType<typeof vi.fn>
   list: ReturnType<typeof vi.fn>
+  step: ReturnType<typeof vi.fn>
 }
 
 /** The table over a project service that records what reached it and nothing more. */
@@ -24,12 +25,14 @@ function dispatcher(): Dispatcher {
   const navigate = vi.fn<Navigate>().mockResolvedValue({ url: 'http://localhost:3000/', panes: [] })
   const setAllowedOrigins = vi.fn().mockResolvedValue({ origins: [] })
   const list = vi.fn().mockResolvedValue({ projects: [] })
-  const project = { navigate, setAllowedOrigins, list }
+  const step = vi.fn().mockResolvedValue({ step: 'back', panes: [], stayed: [] })
+  const project = { navigate, setAllowedOrigins, list, step }
   return {
     dispatch: createDispatch(createRouteTable({ project } as unknown as Services)),
     navigate,
     setAllowedOrigins,
-    list
+    list,
+    step
   }
 }
 
@@ -111,6 +114,38 @@ describe('project.navigate', () => {
     )
 
     expect(response, why).toMatchObject({ ok: false, error: { code: 'INVALID_PARAMS' } })
+  })
+})
+
+describe('back, forward and reload', () => {
+  it.each([
+    ['project.back', undefined, 'back'],
+    ['project.forward', undefined, 'forward'],
+    ['project.reload', undefined, 'reload'],
+    ['project.reload', {}, 'reload'],
+    ['project.reload', { hard: false }, 'reload'],
+    ['project.reload', { hard: true }, 'hardReload']
+  ])('%s with %j steps every pane: %s', async (route, params, step) => {
+    const { dispatch, step: stepped } = dispatcher()
+
+    const { response } = await dispatch({ id: '1', route, params }, { surface: 'cli' })
+
+    expect(response).toMatchObject({ ok: true })
+    expect(stepped).toHaveBeenCalledWith(step, 'cli')
+  })
+
+  it.each([
+    ['project.back', { hard: true }],
+    ['project.reload', { hard: 'yes' }],
+    ['project.reload', { hard: true, pane: 'a' }],
+    ['project.reload', 'hard']
+  ])('%s refuses %j without reaching the service', async (route, params) => {
+    const { dispatch, step } = dispatcher()
+
+    const { response } = await dispatch({ id: '1', route, params }, { surface: 'window' })
+
+    expect(response).toMatchObject({ ok: false, error: { code: 'INVALID_PARAMS' } })
+    expect(step).not.toHaveBeenCalled()
   })
 })
 
