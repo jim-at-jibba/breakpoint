@@ -362,16 +362,34 @@ describe('the scroll script', () => {
 
       // The move, then the user, before either scroll event has been reported.
       page.apply(0.5, 1)
-      page.scrollTo(1400)
+      page.scrollTo(1001)
       await vi.advanceTimersByTimeAsync(SCROLL_THROTTLE_MS * 2)
       // The user scrolls back to exactly where sync had put the page: theirs, not sync's.
       page.scrollTo(1000)
       await vi.advanceTimersByTimeAsync(SCROLL_THROTTLE_MS)
 
       expect(page.take()).toEqual([
-        { type: 'scroll', top: 1400, max: 2000, seen: 1, synced: false },
+        { type: 'scroll', top: 1001, max: 2000, seen: 1, synced: false },
         { type: 'scroll', top: 1000, max: 2000, seen: 1, synced: false }
       ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reports a return to the last reported position after an intervening sync move', async () => {
+    vi.useFakeTimers()
+    try {
+      const page = runScript()
+      page.scrollTo(200)
+      await vi.advanceTimersByTimeAsync(SCROLL_THROTTLE_MS)
+      page.take()
+
+      page.apply(0.5, 1)
+      page.scrollTo(200)
+      await vi.advanceTimersByTimeAsync(SCROLL_THROTTLE_MS)
+
+      expect(page.take()).toEqual([{ type: 'scroll', top: 200, max: 2000, seen: 1, synced: false }])
     } finally {
       vi.useRealTimers()
     }
@@ -390,9 +408,7 @@ describe('the scroll script', () => {
       await vi.advanceTimersByTimeAsync(0)
       await vi.advanceTimersByTimeAsync(SCROLL_THROTTLE_MS * 2)
 
-      expect(page.take().map((message) => message.type === 'scroll' && message.synced)).toEqual(
-        expect.not.arrayContaining([false])
-      )
+      expect(page.take()).toEqual([{ type: 'scroll', top: 1000, max: 2000, seen: 1, synced: true }])
     } finally {
       vi.useRealTimers()
     }

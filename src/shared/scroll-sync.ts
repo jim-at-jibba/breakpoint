@@ -31,12 +31,6 @@ export const SCROLL_APPLY = '__breakpointScrollTo'
 export const SCROLL_THROTTLE_MS = 50
 
 /**
- * How far a page may sit from where sync last put it and still be there, in CSS pixels. A
- * move lands on a whole pixel, and the page reads back a sub-pixel one at a fractional zoom.
- */
-export const SCROLL_SYNCED_TOLERANCE_PX = 1
-
-/**
  * How long after a page has finished loading its install report may still be missing
  * before the pane is degraded. The script runs as the document is created, well before
  * the load finishes, so this is a margin for the two arriving on separate channels.
@@ -160,7 +154,7 @@ export const SCROLL_SCRIPT = `(() => {
     const { top, max } = measure();
     if (said && said.top === top && said.max === max) return;
     said = { top, max };
-    const synced = placed !== null && Math.abs(top - placed) <= ${SCROLL_SYNCED_TOLERANCE_PX};
+    const synced = top === placed;
     if (!synced) placed = null;
     send({ type: 'scroll', top, max, seen, synced });
   };
@@ -174,8 +168,9 @@ export const SCROLL_SCRIPT = `(() => {
     const share = Math.min(1, Math.max(0, Number.isFinite(ratio) ? ratio : 0));
     const target = max > 0 ? Math.round(share * max) : 0;
     if (Math.abs(target - top) < 1) return false;
-    placed = target;
     window.scrollTo({ top: target, behavior: 'instant' });
+    placed = measure().top;
+    said = null;
     return true;
   };
   send({ type: 'installed' });
