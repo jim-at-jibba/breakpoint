@@ -434,6 +434,21 @@ function expectNavigation(raw: unknown): ParamsOk<'project.navigate'> | ParamsBa
   return { ok: true, params: { url: expanded } }
 }
 
+/** Nothing, which is a soft reload, or `{ hard }`. */
+function expectReload(raw: unknown): ParamsOk<'project.reload'> | ParamsBad {
+  if (raw === undefined || raw === null) return { ok: true, params: { hard: false } }
+  const shape = 'this route takes { hard }, optional'
+  const setting = asParams(raw)
+  if (!setting) return { ok: false, message: shape }
+  const unknown = unknownFields(setting, ['hard'])
+  if (unknown.length > 0) return { ok: false, message: `${shape}, not ${unknown.join(', ')}` }
+  const { hard } = setting
+  if (hard !== undefined && typeof hard !== 'boolean') {
+    return { ok: false, message: 'hard must be a boolean' }
+  }
+  return { ok: true, params: { hard: hard === true } }
+}
+
 function expectAllowedOrigins(raw: unknown): ParamsOk<'project.setAllowedOrigins'> | ParamsBad {
   const shape = 'this route takes { origins }: an array of http or https origins'
   const setting = asParams(raw)
@@ -718,6 +733,18 @@ export function createRouteTable(services: Services): RouteTable {
       parseParams: expectNoParams,
       handle: async () => ({ payload: await services.presets.list() })
     },
+    'project.back': {
+      parseParams: expectNoParams,
+      handle: async (_params, { surface }) => ({
+        payload: await services.project.step('back', surface)
+      })
+    },
+    'project.forward': {
+      parseParams: expectNoParams,
+      handle: async (_params, { surface }) => ({
+        payload: await services.project.step('forward', surface)
+      })
+    },
     'project.list': {
       parseParams: expectNoParams,
       handle: async () => ({ payload: await services.project.list() })
@@ -731,6 +758,12 @@ export function createRouteTable(services: Services): RouteTable {
     'project.open': {
       parseParams: expectPath,
       handle: async ({ path }) => ({ payload: await services.project.open(path) })
+    },
+    'project.reload': {
+      parseParams: expectReload,
+      handle: async (params, { surface }) => ({
+        payload: await services.project.step(params?.hard ? 'hardReload' : 'reload', surface)
+      })
     },
     'project.setAllowedOrigins': {
       parseParams: expectAllowedOrigins,

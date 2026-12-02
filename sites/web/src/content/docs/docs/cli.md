@@ -236,6 +236,45 @@ Certificates: 1 trusted, 1 waiting
 Answering one is the `certificates.decide` route over the socket; there is no command for
 it yet, because the question is one a human is being asked.
 
+### `breakpoint back`, `breakpoint forward` and `breakpoint reload`
+
+Step every pane of the open project through its own history, or reload each where it is
+— what the back, forward and reload buttons beside the address bar do.
+
+```sh
+breakpoint back                    # every pane one entry back
+breakpoint forward --wait          # one entry forward, and return once they are there
+breakpoint reload                  # every pane reloads the page it is on
+breakpoint reload --hard --json    # bypassing the cache
+```
+
+There is no project history. Each pane takes one step through its own, so a pane with
+no entry to step to stays exactly where it is while the others move. Following a link
+or changing a route in just one pane can give it a different history from the others.
+A reload reloads the page each pane is on, which is not
+necessarily where the project points: a pane that followed a link reloads that page.
+`--hard` bypasses the cache, as Shift-clicking reload in the window does.
+
+The payload names which panes took the step and which had nowhere to go:
+
+```json
+{ "step": "back", "panes": ["9f1c…", "b207…"], "stayed": ["ad34…"] }
+```
+
+`step` is `back`, `forward`, `reload` or `hardReload`. Stepping never moves where the
+project points — only `open` does — so a project reopens where it was last navigated
+to. A step any pane took is logged once, as `project.stepped`, and each pane's own
+arrival follows as `pane.loaded`; a step no pane could take writes nothing.
+
+Each command returns as soon as the panes have set off. [`--wait`](#waiting-for-the-panes)
+blocks until every pane is ready, exactly as `open --wait` does, and times out with
+`TIMEOUT` the same way. With nothing open, each fails with `PROJECT_NOT_OPEN`.
+
+They are held to the project's [allowed origins](#allowed-origins) as `open` is: if the
+step would take any pane outside them, it fails with `ORIGIN_NOT_ALLOWED`, `details.url`
+names where that pane would have gone, and no pane moves. The buttons in the window are
+never held to them.
+
 ### `breakpoint logs`
 
 Prints what the event log holds after a cursor position, or within a window of time. The
@@ -340,7 +379,8 @@ The app's own entries carry `"pane": null`:
 | --- | --- | --- |
 | `project.openFailed` | `path`, `code`, `message` | A project could not be opened |
 | `project.navigated` | `url` | Every pane was pointed at `url`, as expanded |
-| `project.navigationRefused` | `url` | `breakpoint open` named an origin the project does not allow, and no pane moved |
+| `project.navigationRefused` | `url` | `breakpoint open`, `back`, `forward` or `reload` would have taken a pane to an origin the project does not allow, and no pane moved |
+| `project.stepped` | `step` | Every pane that could took one step through its own history — `back` or `forward` — or reloaded — `reload` or `hardReload` |
 | `project.originsChanged` | `origins` | The allowed origins were replaced, as now stored |
 | `project.layoutChanged` | `layout`, `focusedPane` | The panes were rearranged |
 | `project.zoomChanged` | `zoom` | The canvas zoom changed; may be `"fit"` |
@@ -456,8 +496,9 @@ These are changes:
   (`pane.geometryMismatch`, `pane.geometryMatched`)
 - an emulation override refused, and working again (`pane.emulationFailed`,
   `pane.emulationRecovered`)
-- a navigation, a navigation refused, and every page a pane arrived at, reloads included
-  (`project.navigated`, `project.navigationRefused`, `pane.loaded`)
+- a navigation, a navigation refused, a step back, forward or reload, and every page a
+  pane arrived at, reloads included (`project.navigated`, `project.navigationRefused`,
+  `project.stepped`, `pane.loaded`)
 - a pane held on a certificate (`certificate.prompted`)
 
 A recovery is a change because a read that reported the failure and never its end would
@@ -534,6 +575,7 @@ check, and only then prints the payload — so the next command is not racing th
 ```sh
 breakpoint . --wait --json              # open, wait, then print the ready snapshot
 breakpoint open 3000 --wait             # navigate, and return once the panes are there
+breakpoint reload --wait                # reload, and return once the panes are back
 breakpoint state --wait --json | jq .   # wait for panes something else set loading
 ```
 
@@ -561,7 +603,7 @@ against a dev server that is not running waits out the full timeout and then rep
 Where the route's payload is the state snapshot — `breakpoint .` and `breakpoint state`
 — the printed payload is the snapshot the wait ended on, not the one taken before the
 panes had loaded. `breakpoint open --wait` prints what the navigation answered, which is
-where the panes were sent.
+where the panes were sent, and `back`, `forward` and `reload` print which panes moved.
 
 `--wait` is only a flag of the commands that leave panes loading. On `quit` or `logs` it
 is a usage error, and exits `2`.
@@ -602,7 +644,8 @@ asking for it, and `--background` has nothing to say about it.
 | `--level <level>` | `logs` only. Reads entries at that level or more severe: `debug`, `log`, `info`, `warn` or `error` |
 | `--timeout <ms>` | `settle` only. How long to wait for the panes to settle, in milliseconds: from `1` to `600000`, `10000` if left out |
 | `--errors` | `logs` only. Reads only errors: the same as `--level error`, and a usage error beside it |
-| `--wait` | `breakpoint .`, `open` and `state` only. Blocks until every pane has loaded and is drawn at its declared size, for up to 30s. A usage error on any other command |
+| `--hard` | `reload` only. Bypasses the cache |
+| `--wait` | `breakpoint .`, `open`, `back`, `forward`, `reload` and `state` only. Blocks until every pane has loaded and is drawn at its declared size, for up to 30s. A usage error on any other command |
 | `--background` | Starts or hands off without bringing the window forward |
 | `--no-launch` | Exits 3 rather than starting the app if it is not running |
 | `--verbose` | Prints diagnostics on stderr, where they cannot pollute stdout |
@@ -662,7 +705,7 @@ app does not answer or `--wait` gives up.
 | `PRESETS_UNREADABLE` | `1` | The global presets file is on disk but this build will not read it. `details.reason` is `newer` or `corrupt`, and `details.file` is the path. The file is left exactly as it was |
 | `PRESET_NOT_FOUND` | `1` | `panes.add` named a preset the presets file does not have |
 | `PROJECT_NOT_OPEN` | `1` | The route changes the open project and nothing is open |
-| `ORIGIN_NOT_ALLOWED` | `1` | `breakpoint open` named an origin the project does not allow. `details.url` is the expanded URL and `details.allowedOrigins` is the list it was checked against. Nothing moved |
+| `ORIGIN_NOT_ALLOWED` | `1` | `breakpoint open` named an origin the project does not allow, or `back`, `forward` or `reload` would have taken a pane to one. `details.url` is the expanded URL and `details.allowedOrigins` is the list it was checked against. Nothing moved |
 | `CERTIFICATES_UNREADABLE` | `1` | The stored certificate decisions are on disk but this build will not read them. `details.file` is the path. The file is left exactly as it was, so nothing is trusted and nothing new can be stored until it is fixed or deleted |
 | `CERTIFICATE_NOT_FOUND` | `1` | No certificate is waiting on that host and fingerprint, and none is stored for it. `details.host` and `details.fingerprint` are what was named |
 | `SETTINGS_UNREADABLE` | `1` | The app's settings file is on disk but this build will not read it. `details.file` is the path. `app.setTheme`, `app.setPanel` and `app.setPreserveLog` refuse rather than overwrite it |
@@ -701,9 +744,12 @@ Every route is reachable from every surface; there is no window-only behaviour.
 | `panes.rotate` | `{ "pane": id }` | the same | the window, the socket |
 | `panes.setEmulation` | `{ "pane": id, "dpr": 2, "mobile": true, "touch": true, "colorScheme": "dark" }`, any of them | the same | the window, the socket |
 | `presets.list` | none | `{ "presets": [ … ] }`, read from the presets file per call | the window, the socket |
+| `project.back` | none | `{ "step": "back", "panes": [ … ], "stayed": [ … ] }`: the panes that stepped back one entry through their own history, and the ones with nothing behind them, which stayed where they were | `breakpoint back`, the back button |
+| `project.forward` | none | the same, one entry forward | `breakpoint forward`, the forward button |
 | `project.list` | none | `{ "projects": [ … ] }`: every stored project, the unopenable ones with the reason | the window, the socket |
 | `project.navigate` | `{ "url": "3000" }`, as typed | `{ "url": "http://localhost:3000/", "panes": [ … ] }` | `breakpoint open`, the address bar |
 | `project.open` | `{ "path": "/abs/repo" }` | the state snapshot | `breakpoint .`, `breakpoint <path>` |
+| `project.reload` | `{ "hard": true }`, optional; none is a soft reload | the same, with `step` `reload` or `hardReload`. A hard reload bypasses the cache | `breakpoint reload`, the reload button |
 | `project.setAllowedOrigins` | `{ "origins": ["http://localhost:3000"] }` | `{ "origins": [ … ] }`, as stored | the window, the socket |
 | `project.setLayout` | `{ "layout": "focus", "focusedPane": id }`; `focusedPane` is optional | `{ "layout", "focusedPane" }` | the window, the socket |
 | `project.setZoom` | `{ "zoom": 50 }`, or `"fit"` | `{ "zoom": 50 }` | the window, the socket |
@@ -743,7 +789,8 @@ The top-level `panes` is what is observed of each pane while the app runs, keyed
     "colorScheme": "applied"
   },
   "degraded": [],
-  "errors": 0
+  "errors": 0,
+  "history": { "back": true, "forward": false }
 }
 ```
 
@@ -761,7 +808,9 @@ unhandled rejections, and anything the page or the browser logged at `error` lev
 warning does not count. A page that could not be loaded counts as one error. The count
 starts again when the pane's page is replaced by another — the pane was sent somewhere,
 followed a link or reloaded — and on nothing else. A route change inside a single-page
-app, a link that answered with no content, resizing and zooming all leave it alone. `panes.list` returns the same statuses joined to the
+app, a link that answered with no content, resizing and zooming all leave it alone.
+`history` says whether the pane's own history has an entry behind it and ahead of it,
+which is what `back` and `forward` step to. `panes.list` returns the same statuses joined to the
 stored panes, as `{ "panes": [ { "id": …, "name": …, …, "status": { … } } ] }`.
 
 `--wait` resolves on `load` and `geometry` alone: a pane can be `loaded`, `ok` and
@@ -785,7 +834,9 @@ lists as they now stand.
 `project.navigate` expands `url` itself, so every surface means the same thing by `3000`,
 and answers `INVALID_PARAMS` for anything that does not expand to an `http` or `https`
 URL. `ORIGIN_NOT_ALLOWED` is raised only for a call arriving over the socket; the same
-call from the window is never checked against the allow-list.
+call from the window is never checked against the allow-list. `project.back`,
+`project.forward` and `project.reload` are held to it the same way, checked against
+where each pane would land, and answer `PROJECT_NOT_OPEN` with nothing open.
 `project.setAllowedOrigins` replaces the whole list, and answers `INVALID_PARAMS` if any
 entry is not an `http` or `https` URL.
 

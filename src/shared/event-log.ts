@@ -1,6 +1,6 @@
 import type { CertificateTrustReason } from './certificates'
 import type { EmulationCapability, EmulationChanges } from './emulation'
-import type { Size } from './panes'
+import type { Size, Step } from './panes'
 import type { Layout, Zoom } from './project'
 import {
   jsonByteLength,
@@ -66,6 +66,12 @@ export type ProjectEntryBody =
    * origins and no pane moved ([ADR-0013]).
    */
   | { readonly type: 'project.navigationRefused'; readonly url: string }
+  /**
+   * Every pane that could took one step through its own history, or reloaded. Untagged
+   * like a navigation; each pane's own load follows as `pane.loaded` or `pane.loadFailed`,
+   * and a pane with nowhere to step writes nothing.
+   */
+  | { readonly type: 'project.stepped'; readonly step: Step }
   /** The origins automation may navigate to were replaced, as now stored. */
   | { readonly type: 'project.originsChanged'; readonly origins: readonly string[] }
   /**
@@ -262,6 +268,7 @@ const CHANGE_KINDS: Readonly<Record<EntryBody['type'], boolean>> = {
   'project.zoomChanged': false,
   'project.navigated': true,
   'project.navigationRefused': true,
+  'project.stepped': true,
   'project.originsChanged': false,
   'certificate.trusted': false,
   // A pane held on a certificate did not arrive where it was sent.
@@ -603,6 +610,8 @@ function copyBody(body: EntryBody): EntryBody {
     case 'project.navigated':
     case 'project.navigationRefused':
       return { type: body.type, url: body.url }
+    case 'project.stepped':
+      return { type: body.type, step: body.step }
     case 'project.originsChanged':
       return { type: body.type, origins: Object.freeze([...body.origins]) }
     case 'certificate.trusted':
