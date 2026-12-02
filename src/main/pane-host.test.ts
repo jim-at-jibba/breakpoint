@@ -904,6 +904,7 @@ describe('following', () => {
         })
       },
       getURL: () => at.url,
+      navigationHistory: { getActiveIndex: () => 0, length: () => 0 },
       isDestroyed: () => false,
       loadURL
     }) as unknown as WebContents
@@ -926,7 +927,12 @@ describe('following', () => {
       load?: Record<number, 'pending' | 'loaded' | 'failed'>
       held?: Set<WebContents>
     }
-  ): { ids: string[]; led: ReturnType<typeof vi.fn>; loading: ReturnType<typeof vi.fn> } {
+  ): {
+    ids: string[]
+    led: ReturnType<typeof vi.fn>
+    loading: ReturnType<typeof vi.fn>
+    loaded: ReturnType<typeof vi.fn>
+  } {
     const project = createProject('/repos/shop')
     const ids = project.panes.slice(0, guests.length).map((pane) => pane.id)
     const feed = new StateFeed()
@@ -959,7 +965,7 @@ describe('following', () => {
     guests.forEach(({ guest }, index) => {
       bind.call(host, { pane: ids[index], guest, src: project.startUrl })
     })
-    return { ids, led, loading }
+    return { ids, led, loading, loaded: panes.loaded }
   }
 
   const next = 'http://localhost:3000/next'
@@ -1044,6 +1050,26 @@ describe('following', () => {
         { pane: ids[2], reason: 'failed' }
       ]
     })
+  })
+
+  it('retries a follow whose load was aborted before committing', async () => {
+    const [mobile, tablet] = [followGuest(), followGuest()]
+    followingPanes([mobile, tablet])
+    tablet.loadURL.mockRejectedValueOnce(new Error('ERR_ABORTED'))
+    mobile.move(next, next, true)
+    await Promise.resolve()
+    mobile.move(next, next, true)
+    expect(tablet.loadURL.mock.calls).toEqual([[next], [next]])
+  })
+
+  it('reports a follower arriving at a fragment in its current document', () => {
+    const [mobile, tablet] = [followGuest(), followGuest(next)]
+    const { ids, loaded } = followingPanes([mobile, tablet])
+    const fragment = `${next}#section`
+    mobile.move(fragment, fragment, true)
+    tablet.at.url = fragment
+    tablet.guest.emit('did-navigate-in-page', {}, fragment, true)
+    expect(loaded.mock.calls).toEqual([[ids[1], fragment]])
   })
 
   it('does not lead from a load that failed', () => {

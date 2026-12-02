@@ -129,8 +129,8 @@ export class PaneHost {
   /** The latest navigation missed by each pane because it had no live guest at the time. */
   private readonly pendingNavigations = new Map<string, string>()
   private pending: PendingGuest | null = null
-  /** Per pane, the URL a follow has sent it to and it has not yet arrived at. */
-  private readonly heading = new Map<string, string>()
+  /** Per pane, the host-issued navigation that has not yet committed. */
+  private readonly heading = new Map<string, { url: string }>()
   /** Who leads a scroll, and which reports are sync's own echo. */
   private readonly echoes = new ScrollEchoes()
   /** Guests whose scroll script was installed over our attachment without a refusal. */
@@ -280,21 +280,24 @@ export class PaneHost {
    */
   private navigate(url: string): void {
     for (const { id: pane } of this.panes.list().panes) {
-      // Navigation supersedes a follow still on its way.
-      this.heading.delete(pane)
       const guest = this.guests.get(pane)
       if (!guest || guest.isDestroyed()) {
         this.pendingNavigations.set(pane, url)
         continue
       }
-      this.pendingNavigations.delete(pane)
       this.navigateGuest(pane, guest, url)
     }
   }
 
   private navigateGuest(pane: string, guest: WebContents, url: string): void {
     if (!this.panes.has(pane) || guest.isDestroyed()) return
-    void guest.loadURL(url).catch(() => undefined)
+    this.pendingNavigations.delete(pane)
+    const target = { url }
+    this.heading.set(pane, target)
+    void guest.loadURL(url).catch(() => {
+      // An aborted load need not commit or report a failure. A newer load owns its own target.
+      if (this.heading.get(pane) === target) this.heading.delete(pane)
+    })
   }
 
   /**
@@ -312,7 +315,7 @@ export class PaneHost {
       return {
         pane: id,
         url: at !== undefined && isWebUrl(at) ? at : null,
-        heading: this.heading.get(id) ?? this.pendingNavigations.get(id) ?? null,
+        heading: this.pendingNavigations.get(id) ?? this.heading.get(id)?.url ?? null,
         load: status?.load ?? 'pending',
         held: live !== undefined && (this.following?.isHeld(live) ?? false)
       }
@@ -325,7 +328,6 @@ export class PaneHost {
         this.pendingNavigations.set(pane, url)
         continue
       }
-      this.heading.set(pane, url)
       // Loading from here, before Electron says it set off, as a navigation is.
       this.panes.loading(pane)
       this.navigateGuest(pane, guest, url)
@@ -414,8 +416,8 @@ export class PaneHost {
       if (!isMainFrame || code === ERR_ABORTED || !isWebUrl(url)) return
       failed = true
       leading = false
-      if (current()) this.heading.delete(pane)
       if (current()) {
+        this.heading.delete(pane)
         // Without Runtime there is no executionContextsCleared event, so the committed
         // error page has to be observed here before its one failure is counted.
         if (!this.runtimeAttachments.has(guest)) this.panes.pageReplaced(pane)
@@ -462,9 +464,12 @@ export class PaneHost {
       const url = guest.getURL()
       if (isWebUrl(url)) this.panes.loaded(pane, url)
     }
-    guest.on('did-navigate-in-page', () => {
+    guest.on('did-navigate-in-page', (_event, url, isMainFrame) => {
       reportHistory()
-      finishHistoryStep()
+      if (isMainFrame && current() && this.heading.get(pane)?.url === url) {
+        this.heading.delete(pane)
+        this.panes.loaded(pane, url)
+      } else finishHistoryStep()
     })
     guest.on('did-frame-navigate', reportHistory)
     guest.on('did-frame-finish-load', (_event, isMainFrame) => {
@@ -480,6 +485,7 @@ export class PaneHost {
       },
       take: (step: Step) => {
         if (!current() || guest.isDestroyed()) return
+        this.heading.delete(pane)
         // By index rather than `goBack`, which skips entries a page pushed without a
         // user gesture: a step is to the entry either side, the one `target` named.
         if (step === 'back' || step === 'forward') {
@@ -519,7 +525,6 @@ export class PaneHost {
       this.allowLoads.get(guest)?.()
       const url = this.pendingNavigations.get(pane)
       if (url !== undefined && current() && !guest.isDestroyed()) {
-        this.pendingNavigations.delete(pane)
         this.navigateGuest(pane, guest, url)
       }
     })
