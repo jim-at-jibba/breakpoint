@@ -9,7 +9,7 @@ import {
   type LogRead,
   type SourceLocation
 } from './event-log'
-import type { FollowRefusal } from './following'
+import type { FollowRefusal, WindowRefusal } from './following'
 import { formatDpr } from './pane-header'
 import { describeDegradation, type LoadState, type Step } from './panes'
 import { looksLikePath } from './paths'
@@ -346,6 +346,13 @@ const NOT_FOLLOWED: Readonly<Record<FollowRefusal, string>> = {
   failed: 'its page had failed to load'
 }
 
+/** Why a page's request for a new window opened nothing, as the log says it. */
+const WINDOW_DENIED: Readonly<Record<WindowRefusal, string>> = {
+  gesture: 'it came without a user gesture',
+  scheme: 'it was not for a web page',
+  unattached: 'the pane has no attachment to tell whether it came with a user gesture'
+}
+
 const STEP_VERBS: Readonly<Record<Step, string>> = {
   back: 'Stepped back',
   forward: 'Stepped forward',
@@ -453,6 +460,14 @@ function renderLog(data: unknown, emptyLabel = 'Nothing'): string {
   return lines.join('\n')
 }
 
+/** How a leader moved, as a verb phrase ending in the preposition before its URL. */
+function describeLeadMove({ inPage, offset }: { inPage: boolean; offset: number | null }): string {
+  const how = inPage ? ' in page' : ''
+  if (offset === null) return `went${how} to`
+  const entries = Math.abs(offset) === 1 ? 'entry' : 'entries'
+  return `stepped ${offset < 0 ? 'back' : 'forward'} ${Math.abs(offset)} ${entries}${how} to`
+}
+
 function describeEntry(entry: Entry): string {
   switch (entry.type) {
     case 'project.openFailed':
@@ -474,7 +489,7 @@ function describeEntry(entry: Entry): string {
     case 'project.stepped':
       return STEP_DESCRIPTIONS[entry.step]
     case 'project.led':
-      return `pane ${entry.leader} went to ${entry.url}; every pane that could followed`
+      return `pane ${entry.leader} ${describeLeadMove(entry)} ${entry.url}; every pane that could followed`
     case 'project.originsChanged':
       return `allowed origins ${entry.origins.length === 0 ? 'none' : entry.origins.join(', ')}`
     case 'certificate.trusted':
@@ -505,6 +520,8 @@ function describeEntry(entry: Entry): string {
       return `could not load ${entry.url}: ${entry.code} ${entry.message}`
     case 'pane.notFollowed':
       return `stayed when pane ${entry.leader} went to ${entry.url}: ${NOT_FOLLOWED[entry.reason]}`
+    case 'pane.windowDenied':
+      return `opened no window for ${entry.url}: ${WINDOW_DENIED[entry.reason]}`
     case 'pane.geometryMismatch':
       return `degraded: ${entry.message}`
     case 'pane.geometryMatched':

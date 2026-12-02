@@ -35,7 +35,9 @@ import { bundle, BUNDLE_ENTRIES, BUNDLE_PATH, type BundleEntry } from './bundle'
  * `/busy?for=<ms>` logs and fetches for a while then goes quiet, `/restless` never goes
  * quiet, and `/socket` holds a websocket open for as long as the page lives: see `BUSY`.
  * `/lead` is a page that takes itself somewhere three ways — a link, a link to a redirect,
- * and a script setting `location` — for following: see `LEAD`.
+ * and a script setting `location` — for following: see `LEAD`. `/route` and every path under
+ * it is one single-page app that moves itself without loading — `pushState`, `replaceState`,
+ * a hash change, `history.back()` — and asks for new windows: see `ROUTE`.
  *
  * Every request either origin answers is recorded with its headers, which is what a
  * server doing device detection would see.
@@ -331,6 +333,41 @@ const LEAD_PAGE = `<!doctype html>
 </html>
 `
 
+/**
+ * `/route`'s ways of moving and of asking for a window. Every path under `/route` serves the
+ * same page, as a single-page app's server does, so a pane can load any URL its router wrote.
+ * `#push` and `#pushAgain` call `pushState` to `pushed` and `pushedAgain`, `#replace` calls
+ * `replaceState` to `replaced`, `#hash` sets the hash to `hash`, and `#back` calls
+ * `history.back()`. `#blank` is a `target=_blank` link and `#open` a button calling
+ * `window.open`, both to `opened`: whether either has a user gesture is up to the click.
+ */
+export const ROUTE = {
+  path: '/route',
+  pushed: '/route/pushed',
+  pushedAgain: '/route/again',
+  replaced: '/route/replaced',
+  hash: '#hashed',
+  opened: '/route/opened'
+} as const
+
+const ROUTE_PAGE = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>route</title>
+</head>
+<body>
+<button id="push" type="button" onclick="history.pushState({}, '', '${ROUTE.pushed}')">pushState</button>
+<button id="pushAgain" type="button" onclick="history.pushState({}, '', '${ROUTE.pushedAgain}')">pushState again</button>
+<button id="replace" type="button" onclick="history.replaceState({}, '', '${ROUTE.replaced}')">replaceState</button>
+<button id="hash" type="button" onclick="location.hash = '${ROUTE.hash}'">a hash change</button>
+<button id="back" type="button" onclick="history.back()">history.back()</button>
+<a id="blank" href="${ROUTE.opened}" target="_blank">a new window</a>
+<button id="open" type="button" onclick="window.open('${ROUTE.opened}')">window.open</button>
+</body>
+</html>
+`
+
 const SOCKET_PAGE = `<!doctype html>
 <html>
 <head>
@@ -452,6 +489,14 @@ function respond(
         'cache-control': 'no-store'
       })
       response.end(LEAD_PAGE)
+      return
+    }
+    if (target.pathname === ROUTE.path || target.pathname.startsWith(`${ROUTE.path}/`)) {
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store'
+      })
+      response.end(ROUTE_PAGE)
       return
     }
     if (target.pathname === '/socket') {

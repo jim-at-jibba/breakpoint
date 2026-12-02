@@ -46,6 +46,7 @@ each on a free port. Its header comment lists every page. The useful ones:
 | `/resolution` | Logs from scripts that resolve to paths in a repo |
 | `/bundled`, `/bundled?entry=responsive` | A production-style bundle with source maps. `responsive` throws only below 640 CSS px |
 | `/flood` | 2,000 entries in one second |
+| `/route`, `/route/…` | One single-page app at every path: buttons for `pushState`, `replaceState`, a hash change and `history.back()`, a `target=_blank` link and a `window.open` button |
 | `/delay?ms=N` | Answers after N ms |
 
 To run it on its own, keep this script outside the repo:

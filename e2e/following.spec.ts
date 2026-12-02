@@ -10,13 +10,15 @@ import {
   type StoredProject
 } from '../src/shared/project'
 import type { StateSnapshot } from '../src/shared/state'
-import { LEAD, startFixture, type Fixture, type RecordedRequest } from './fixture'
+import { LEAD, ROUTE, startFixture, type Fixture, type RecordedRequest } from './fixture'
 import { closeApp, launchApp, runCli, Sandbox, type CliRun, type LaunchedApp } from './harness'
 
 /**
- * Following (#92, ADR-0029): a pane whose page takes itself somewhere leads, and every other
- * pane follows by loading where it landed. No loop is proved by counting each guest's
+ * Following (#92, #93, ADR-0029): a pane whose page takes itself somewhere leads, and every
+ * other pane follows by loading where it landed. No loop is proved by counting each guest's
  * `did-navigate`, never by comparing URLs: a loop that bounces back lands where it started.
+ * Where a hop can arrive without a load — an in-page route change, a hash, a step onto an
+ * entry of the same document — the count is of main-frame commits, in page or not.
  */
 
 let sandbox: Sandbox
@@ -310,4 +312,176 @@ test('an open websocket in every pane survives following', async () => {
 
   expect(await navigations(ids)).toEqual(ids.map(() => 1))
   await expect.poll(sockets).toEqual(ids.map(() => 'open'))
+})
+
+/** Starts counting each guest's main-frame commits, a load or in page, from zero. */
+async function countMoves(ids: number[]): Promise<void> {
+  await launched!.app.evaluate(({ webContents }, ids) => {
+    const counts = ((globalThis as Record<string, unknown>).moves ??= {}) as Record<number, number>
+    for (const id of ids) {
+      if (counts[id] === undefined) {
+        const guest = webContents.fromId(id)!
+        guest.on('did-navigate', () => (counts[id] += 1))
+        guest.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
+          if (isMainFrame) counts[id] += 1
+        })
+      }
+      counts[id] = 0
+    }
+  }, ids)
+}
+
+function moves(ids: number[]): Promise<number[]> {
+  return launched!.app.evaluate((_electron, ids) => {
+    const counts = (globalThis as Record<string, unknown>).moves as Record<number, number>
+    return ids.map((id) => counts[id])
+  }, ids)
+}
+
+/** Clicks as a user would: with a user gesture, which a new window needs to open in place. */
+function clickWithGesture(id: number, selector: string): Promise<unknown> {
+  return launched!.app.evaluate(
+    ({ webContents }, { id, script }) => webContents.fromId(id)!.executeJavaScript(script, true),
+    { id, script: `document.querySelector(${JSON.stringify(selector)}).click(); 0` }
+  )
+}
+
+/** Every web contents the app has, by type: a spawned window would show up here. */
+function contentsByType(): Promise<Record<string, number>> {
+  return launched!.app.evaluate(({ webContents }) => {
+    const counts: Record<string, number> = {}
+    for (const contents of webContents.getAllWebContents()) {
+      counts[contents.getType()] = (counts[contents.getType()] ?? 0) + 1
+    }
+    return counts
+  })
+}
+
+async function onRoute(page: Page): Promise<{ shop: StoredProject; ids: number[] }> {
+  const shop = makeRepo('shop')
+  await ok(['.', '--wait'], shop.repoPath)
+  await ok(['open', `${fixture.a}${ROUTE.path}`, '--wait'])
+  return { shop, ids: await guestIds(page, shop) }
+}
+
+test('pushState, replaceState and a hash change are each followed by every pane, once each, and never move the floor', async () => {
+  launched = await launchApp(sandbox)
+  const page = await launched.app.firstWindow()
+  const { shop, ids } = await onRoute(page)
+  const leader = shop.panes[0].id
+  const preserve = await page.evaluate(() =>
+    window.breakpoint.invoke('app.setPreserveLog', { preserveLog: false })
+  )
+  expect(preserve.ok).toBe(true)
+  await settled()
+  const { cursor, console: floor } = await state()
+
+  const hops: Array<[string, string]> = [
+    ['#push', `${fixture.a}${ROUTE.pushed}`],
+    ['#replace', `${fixture.a}${ROUTE.replaced}`],
+    ['#hash', `${fixture.a}${ROUTE.replaced}${ROUTE.hash}`]
+  ]
+  for (const [button, url] of hops) {
+    await countMoves(ids)
+    await clickIn(ids[0], button)
+    await expectPanesAt(page, shop, url)
+    await settled()
+    expect(await moves(ids), button).toEqual(ids.map(() => 1))
+  }
+
+  const entries = await logs(cursor)
+  expect(entries.filter((entry) => entry.type === 'project.led')).toEqual(
+    hops.map(([, url]) => expect.objectContaining({ leader, url, inPage: true, offset: null }))
+  )
+  // A follower loaded the pushed and replaced URLs, and only the last arrived without a load.
+  expect(documents(ROUTE.pushed)).toHaveLength(ids.length - 1)
+  expect(documents(ROUTE.replaced)).toHaveLength(ids.length - 1)
+  // With preserve log off, no in-page lead moved the floor.
+  expect((await state()).console).toEqual(floor)
+})
+
+test("a page's own history.back() after two leads steps every pane back, and forward brings them all on", async () => {
+  launched = await launchApp(sandbox)
+  const page = await launched.app.firstWindow()
+  const { shop, ids } = await onRoute(page)
+  const pushed = `${fixture.a}${ROUTE.pushed}`
+  const again = `${fixture.a}${ROUTE.pushedAgain}`
+
+  await clickIn(ids[0], '#push')
+  await expectPanesAt(page, shop, pushed)
+  await settled()
+  await clickIn(ids[0], '#pushAgain')
+  await expectPanesAt(page, shop, again)
+  await settled()
+  await countMoves(ids)
+  const cursor = (await state()).cursor
+
+  await clickIn(ids[0], '#back')
+  await expectPanesAt(page, shop, pushed)
+  await settled()
+  expect(await moves(ids)).toEqual(ids.map(() => 1))
+  expect((await logs(cursor)).filter((entry) => entry.type === 'project.led')).toEqual([
+    expect.objectContaining({ leader: shop.panes[0].id, url: pushed, inPage: true, offset: -1 })
+  ])
+  // The followers stepped rather than loaded, so each still has where it came from ahead.
+  const { panes } = await state()
+  for (const pane of shop.panes) expect(panes[pane.id].history.forward, pane.id).toBe(true)
+
+  await countMoves(ids)
+  await ok(['forward', '--wait'])
+  await expectPanesAt(page, shop, again)
+  await settled()
+  expect(await moves(ids)).toEqual(ids.map(() => 1))
+})
+
+test('a target=_blank link clicked in one pane opens in that pane and is followed, and no window is created', async () => {
+  launched = await launchApp(sandbox)
+  const page = await launched.app.firstWindow()
+  const { shop, ids } = await onRoute(page)
+  await settled()
+  const before = await contentsByType()
+  expect(before).toEqual({ window: 1, webview: ids.length })
+  await countMoves(ids)
+  const cursor = (await state()).cursor
+  const opened = `${fixture.a}${ROUTE.opened}`
+
+  await clickWithGesture(ids[1], '#blank')
+  await expectPanesAt(page, shop, opened)
+  await settled()
+
+  expect(await moves(ids)).toEqual(ids.map(() => 1))
+  expect(await contentsByType()).toEqual(before)
+  const entries = await logs(cursor)
+  expect(entries.filter((entry) => entry.type === 'project.led')).toEqual([
+    expect.objectContaining({ leader: shop.panes[1].id, url: opened, inPage: false })
+  ])
+  expect(entries.filter((entry) => entry.type === 'pane.windowDenied')).toEqual([])
+})
+
+test('a window.open with no user gesture creates no window, moves no pane, and says so', async () => {
+  launched = await launchApp(sandbox)
+  const page = await launched.app.firstWindow()
+  const { shop, ids } = await onRoute(page)
+  await settled()
+  const before = await contentsByType()
+  const urls = await paneUrls(page, shop)
+  await countMoves(ids)
+  const cursor = (await state()).cursor
+
+  await clickIn(ids[0], '#open')
+  await expect
+    .poll(async () => (await logs(cursor)).filter((entry) => entry.type === 'pane.windowDenied'))
+    .toEqual([
+      expect.objectContaining({
+        pane: shop.panes[0].id,
+        url: `${fixture.a}${ROUTE.opened}`,
+        reason: 'gesture'
+      })
+    ])
+  await settled()
+
+  expect(await contentsByType()).toEqual(before)
+  expect(await paneUrls(page, shop)).toEqual(urls)
+  expect(await moves(ids)).toEqual(ids.map(() => 0))
+  expect((await logs(cursor)).filter((entry) => entry.type === 'project.led')).toEqual([])
 })

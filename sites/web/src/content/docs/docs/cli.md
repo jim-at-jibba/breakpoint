@@ -139,11 +139,27 @@ arriving where it followed to, so following never loops. A pane already at the l
 URL does not follow, which is why a dev server's full reload, with every page reloading
 itself, reloads each pane once.
 
+An in-page route change leads too: `pushState`, `replaceState` or a hash change in one
+pane, and every other pane loads the URL it changed to. The followers load it rather than
+replaying the route change inside their pages, because the Next.js App Router ignores
+history state it did not write. A route change that leaves the URL as it was, such as a
+router writing its own state over the entry it is on, leads nowhere.
+
+When a page steps through its own history, with `history.back()`, `history.forward()` or
+`history.go(n)`, each other pane takes the same step where that step lands on the leader's
+URL, and loads the URL where it does not. That way the panes keep alike forward histories,
+and a `forward` afterwards moves them all to the same place.
+
+A page never opens a new window. A `target=_blank` link or a `window.open` with a user
+gesture, such as a click, opens in the same pane instead, and that pane leads. Without a
+gesture nothing opens and no pane moves, and the pane says so in `pane.windowDenied`.
+
 A lead is logged once, as `project.led` naming the leader and the URL, and each pane's
 arrival follows as `pane.loaded`. A pane waiting on a certificate decision, or whose page
 had failed to load, stays as it is while the others go, and says so in `pane.notFollowed`.
-Following never moves where the project points, and with the Console's log not preserved
-a lead clears it as navigating does.
+Following never moves where the project points. With the Console's log not preserved, a
+lead that loaded a page clears the Console as navigating does, and an in-page route change
+never does.
 
 #### Allowed origins
 
@@ -399,7 +415,7 @@ The app's own entries carry `"pane": null`:
 | `project.navigated` | `url` | Every pane was pointed at `url`, as expanded |
 | `project.navigationRefused` | `url` | `breakpoint open`, `back`, `forward` or `reload` would have taken a pane to an origin the project does not allow, and no pane moved |
 | `project.stepped` | `step` | Every pane that could took one step through its own history — `back` or `forward` — or reloaded — `reload` or `hardReload` |
-| `project.led` | `leader`, `url` | The pane `leader` took itself to `url` — a link, a redirect, a script setting `location` — and every other pane that could followed it there |
+| `project.led` | `leader`, `url`, `inPage`, `offset` | The pane `leader` took itself to `url` — a link, a redirect, a script setting `location`, a new window opened in place, an in-page route change, a step through its own history — and every other pane that could followed it there. `inPage` is `true` when it changed its URL without loading a page. `offset` is how many entries it stepped through its own history, negative for back, or `null` when it did not step |
 | `project.originsChanged` | `origins` | The allowed origins were replaced, as now stored |
 | `project.layoutChanged` | `layout`, `focusedPane` | The panes were rearranged |
 | `project.zoomChanged` | `zoom` | The canvas zoom changed; may be `"fit"` |
@@ -422,6 +438,7 @@ Pane entries are tagged with the pane's `id`:
 | `pane.loaded` | `url` | The pane finished loading `url` |
 | `pane.loadFailed` | `url`, `code`, `message` | The pane could not load `url`. `code` is Chromium's net error, such as `-102` |
 | `pane.notFollowed` | `leader`, `url`, `reason` | The pane stayed where it was when `leader` led to `url`. `reason` is `held` (waiting on a certificate decision) or `failed` (its page had failed to load) |
+| `pane.windowDenied` | `url`, `reason` | The pane's page asked for a new window at `url`, and nothing opened and the pane did not move. `reason` is `gesture` (it came without a user gesture), `scheme` (it was not for an `http:` or `https:` page) or `unattached` (the pane has no attachment to tell whether a gesture asked) |
 | `pane.geometryMismatch` | `expected`, `measured`, `message` | The pane's element is not drawn at its declared size times the zoom. Both sizes are `{ "width", "height" }` in screen pixels |
 | `pane.geometryMatched` | none | A mismatched pane is drawn at its declared size again |
 | `pane.destroyed` | none | The pane's page went away: the pane was removed, or another project opened |
@@ -525,6 +542,7 @@ These are changes:
   (`project.navigated`, `project.navigationRefused`, `project.stepped`, `project.led`,
   `pane.loaded`)
 - a pane left behind when another led (`pane.notFollowed`)
+- a page asking for a new window and getting none (`pane.windowDenied`)
 - a pane held on a certificate (`certificate.prompted`)
 
 A recovery is a change because a read that reported the failure and never its end would
