@@ -6,6 +6,7 @@ import { Canvas } from '@renderer/components/canvas'
 import { CanvasControls } from '@renderer/components/canvas-controls'
 import { CertificatePrompt } from '@renderer/components/certificate-prompt'
 import { CanvasWithPanel, PanelToggle } from '@renderer/components/canvas-with-panel'
+import { HistoryControls } from '@renderer/components/history-controls'
 import { ProjectSwitcher } from '@renderer/components/project-switcher'
 import { ScrollSyncToggle } from '@renderer/components/scroll-sync-toggle'
 import { TrustedCertificates } from '@renderer/components/trusted-certificates'
@@ -121,6 +122,15 @@ export default function App(): React.JSX.Element {
         {/* The switcher is mounted whether or not a project is open: with nothing open it
             is the way in, and it names the open project when there is one. */}
         <ProjectSwitcher project={project} open={snapshot.switcher.open} />
+        <HistoryControls
+          project={project}
+          panes={snapshot.panes}
+          onStep={(step) => {
+            if (step === 'back') void invokeAction('project.back', undefined)
+            else if (step === 'forward') void invokeAction('project.forward', undefined)
+            else void invokeAction('project.reload', { hard: step === 'hardReload' })
+          }}
+        />
         <AddressBar
           key={draftKey(project)}
           project={project}

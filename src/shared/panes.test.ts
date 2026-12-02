@@ -57,7 +57,22 @@ describe('a pane status', () => {
         colorScheme: 'pending'
       },
       degraded: [],
-      errors: 0
+      errors: 0,
+      history: { back: false, forward: false }
+    })
+  })
+
+  it("holds where the pane's own history can step, and forgets it with the guest", () => {
+    const stepped = foldPaneStatus(initialPaneStatus(), {
+      type: 'history',
+      history: { back: true, forward: false }
+    })
+    expect(stepped.history).toEqual({ back: true, forward: false })
+    // A load leaves it alone; a new guest has no history at all.
+    expect(foldPaneStatus(stepped, { type: 'loading' }).history).toEqual(stepped.history)
+    expect(foldPaneStatus(stepped, { type: 'guestCreated' }).history).toEqual({
+      back: false,
+      forward: false
     })
   })
 

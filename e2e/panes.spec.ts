@@ -241,7 +241,8 @@ test('a pane whose attachment fails still renders, degraded with the reason, and
       },
       degraded: [{ cause: 'attachment', message: 'Debugger is already attached to the target' }],
       // The page itself loaded; it is the instrumentation that did not.
-      errors: 0
+      errors: 0,
+      history: { back: false, forward: false }
     })
     expect(await webviewBox(page, pane.id)).toEqual({ width: pane.width, height: pane.height })
   }

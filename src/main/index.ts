@@ -23,6 +23,8 @@ import { CertificateService } from './services/certificate-service'
 import { CertificateStore } from './services/certificate-store'
 import { CertificateHost } from './certificate-host'
 import { PaneService } from './services/pane-service'
+import { SettleService } from './services/settle-service'
+import { RequestTracker } from './request-tracker'
 import { PresetService } from './services/preset-service'
 import { PresetStore } from './services/preset-store'
 import { ProjectService } from './services/project-service'
@@ -245,8 +247,16 @@ if (!hasSingleInstanceLock) {
       certificates,
       appService
     )
-    paneHost = new PaneHost(panes, feed, () => appService.scrollSync())
-    paneHost.install(app)
+    // The one owner of every pane session's request events ([ADR-0030]).
+    const requests = new RequestTracker()
+    const host = new PaneHost(panes, feed, requests, () => appService.scrollSync())
+    paneHost = host
+    host.install(app)
+    const settle = new SettleService({
+      snapshot: () => projects.snapshot(),
+      requestsOf: (pane) => host.requestsOf(pane),
+      log
+    })
     dispatch = createDispatch(
       createRouteTable({
         app: appService,
@@ -255,6 +265,7 @@ if (!hasSingleInstanceLock) {
         panes,
         presets,
         project: projects,
+        settle,
         sources: new SourceService(log, () => projects.repoPath(), openInEditor)
       })
     )

@@ -2,7 +2,7 @@ import { realpath, stat } from 'node:fs/promises'
 import type { CertificateState } from '../../shared/certificates'
 import type { EventLog } from '../../shared/event-log'
 import { clampZoom } from '../../shared/canvas'
-import { rotateSize } from '../../shared/panes'
+import { rotateSize, type Step } from '../../shared/panes'
 import { paneFromPreset, paneFromSize, presetById, type PaneDraft } from '../../shared/presets'
 import {
   createAdHocProject,
@@ -16,7 +16,7 @@ import {
   type Zoom
 } from '../../shared/project'
 import type { ProjectListing } from '../../shared/project-listing'
-import type { LayoutSetting, LayoutState, Navigation, Surface } from '../../shared/routes'
+import type { LayoutSetting, LayoutState, Navigation, Stepped, Surface } from '../../shared/routes'
 import { isOriginAllowed, normaliseOrigins, sameOrigins } from '../../shared/urls'
 import type { StateSnapshot, SwitcherState } from '../../shared/state'
 import type { ThemeState } from '../../shared/theme'
@@ -235,6 +235,19 @@ export class ProjectService {
     return this.enqueue(() => this.pointPanes(url, surface))
   }
 
+  /**
+   * Every pane takes one step through its own history, or reloads where it is. There is
+   * no project history, and the project's stored URL does not move: only navigation
+   * moves it. A pane with nowhere to step stays where it is, and the others still go.
+   *
+   * From the CLI it is held to the allowed origins as navigation is: if any pane's step
+   * would land outside them, the whole step is refused and no pane moves, so an agent
+   * never leaves the panes half-stepped. From the window it never is ([ADR-0013]).
+   */
+  step(step: Step, surface: Surface): Promise<Stepped> {
+    return this.enqueue(async () => this.stepPanes(step, surface))
+  }
+
   /** Replaces the origins automation may navigate to, and keeps them with the project. */
   setAllowedOrigins(origins: readonly string[]): Promise<{ origins: string[] }> {
     return this.enqueue(() => this.replaceAllowedOrigins(origins))
@@ -354,6 +367,34 @@ export class ProjectService {
     this.feed.publish({ type: 'project.url', url })
     // The pane set is what it was: navigating moves the pages, not the panes.
     return { url, panes: project.panes.map((pane) => pane.id) }
+  }
+
+  private stepPanes(step: Step, surface: Surface): Stepped {
+    const project = this.requireOpen()
+    const targets = this.panes.stepTargets(step)
+    if (surface === 'cli') {
+      const refused = targets.find(
+        ({ url }) => url !== null && !isOriginAllowed(url, project.allowedOrigins)
+      )
+      if (refused?.url) {
+        this.log.append(null, { type: 'project.navigationRefused', url: refused.url })
+        throw new RouteError(
+          'ORIGIN_NOT_ALLOWED',
+          `${refused.url} is outside this project's allowed origins`,
+          { url: refused.url, allowedOrigins: [...project.allowedOrigins] }
+        )
+      }
+    }
+
+    const moving = targets.filter(({ url }) => url !== null).map(({ pane }) => pane)
+    const stayed = targets.filter(({ url }) => url === null).map(({ pane }) => pane)
+    // A step nothing took is not one the log or the Console's floor should hear about.
+    if (moving.length > 0) {
+      const stepped = this.log.append(null, { type: 'project.stepped', step })
+      this.appState.navigated(stepped.cursor)
+      for (const pane of moving) this.panes.step(pane, step)
+    }
+    return { step, panes: moving, stayed }
   }
 
   /**

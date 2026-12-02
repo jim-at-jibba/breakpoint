@@ -16,7 +16,7 @@ import type { EmulationChanges } from './emulation'
 import type { LogRead, ReadParams } from './event-log'
 import type { PanelSetting, PanelState } from './panel'
 import type { ScrollSyncState } from './scroll-sync'
-import type { PaneStatus, Size } from './panes'
+import type { PaneStatus, Size, Step } from './panes'
 import type { Preset } from './presets'
 import type { Layout, Pane, Zoom } from './project'
 import type { ProjectListing } from './project-listing'
@@ -50,12 +50,16 @@ export const ROUTE_NAMES = [
   'panes.rotate',
   'panes.setEmulation',
   'presets.list',
+  'project.back',
+  'project.forward',
   'project.list',
   'project.navigate',
   'project.open',
+  'project.reload',
   'project.setAllowedOrigins',
   'project.setLayout',
   'project.setZoom',
+  'project.settle',
   'project.state',
   'sources.open'
 ] as const
@@ -230,6 +234,18 @@ export interface RouteSignatures {
    */
   'presets.list': { params: undefined; payload: { presets: Preset[] } }
   /**
+   * Steps every pane of the open project back one entry through its own history. There
+   * is no project history: each pane takes its own step, and a pane with nothing behind
+   * it stays where it is while the others move. Nothing open is `PROJECT_NOT_OPEN`.
+   *
+   * Held to the allowed origins as navigation is: from the CLI, a step that would take
+   * any pane outside them is refused with `ORIGIN_NOT_ALLOWED` and no pane moves; from
+   * the window it never is ([ADR-0013]).
+   */
+  'project.back': { params: undefined; payload: Stepped }
+  /** The same as `project.back`, one entry the other way. */
+  'project.forward': { params: undefined; payload: Stepped }
+  /**
    * Every project Breakpoint has stored, which is what the switcher lists. Derived from
    * the project directory per call rather than from an index, so it cannot fall out of
    * step with what is on disk, and a project whose file refuses to load is listed as
@@ -252,6 +268,12 @@ export interface RouteSignatures {
    */
   'project.open': { params: { path: string }; payload: StateSnapshot }
   /**
+   * Reloads every pane of the open project where it is now, which is not necessarily
+   * where the project points: a pane that followed a link reloads that page. `hard`
+   * bypasses the cache. Held to the allowed origins as `project.back` is.
+   */
+  'project.reload': { params: { hard?: boolean } | undefined; payload: Stepped }
+  /**
    * Replaces the origins automation may navigate the project to. Each is stored as its
    * origin, so a value with a path on it is kept as the origin it names. Kept with the
    * project, so an edit survives a restart.
@@ -272,6 +294,18 @@ export interface RouteSignatures {
    * the renderer knows how much room it has; the main process keeps the value only.
    */
   'project.setZoom': { params: { zoom: Zoom }; payload: { zoom: Zoom } }
+  /**
+   * Blocks until the open project is settled ([CONTEXT.md], [ADR-0030]) and answers with
+   * the snapshot that was true when it became so: every pane ready, nothing in flight,
+   * and `SETTLE_QUIET_MS` with no entry from it and no request of its starting or
+   * finishing, all at the same moment. The app's own entries never disturb it, and an
+   * upgraded websocket is not in flight.
+   *
+   * `timeout` is in milliseconds, `SETTLE_TIMEOUT_MS` when omitted. Giving up is
+   * `TIMEOUT`, its details naming each unsettled pane and why; nothing open is
+   * `PROJECT_NOT_OPEN` at once.
+   */
+  'project.settle': { params: SettleRequest; payload: StateSnapshot }
   /** The snapshot every surface renders from. `project` is null until one is opened. */
   'project.state': { params: undefined; payload: StateSnapshot }
   /**
@@ -295,6 +329,15 @@ export interface Navigation {
   url: string
   /** The ids of the panes pointed at it, in the order the project holds them. */
   panes: string[]
+}
+
+/** Which panes took a step through their own history, and which had nowhere to go. */
+export interface Stepped {
+  step: Step
+  /** The ids of the panes that took it, in the order the project holds them. */
+  panes: string[]
+  /** The ids of the panes with no entry to step to, left where they were. */
+  stayed: string[]
 }
 
 export interface LayoutSetting {
@@ -321,6 +364,11 @@ export type EmulationSetting = EmulationChanges & { pane: string }
 export interface EvaluationRequest {
   expression: string
   pane?: string
+}
+
+/** How long `project.settle` may wait, in milliseconds. */
+export interface SettleRequest {
+  timeout?: number
 }
 
 /** Whether a location reached its file, and which file it named, repo-relative. */

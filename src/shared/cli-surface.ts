@@ -10,10 +10,11 @@ import {
   type SourceLocation
 } from './event-log'
 import { formatDpr } from './pane-header'
-import { describeDegradation, type LoadState } from './panes'
+import { describeDegradation, type LoadState, type Step } from './panes'
 import { looksLikePath } from './paths'
 import type { Project, Zoom } from './project'
-import type { Navigation, RouteName, RouteParams } from './routes'
+import { MAX_SETTLE_TIMEOUT_MS, SETTLE_QUIET_MS, SETTLE_TIMEOUT_MS } from './settle'
+import type { Navigation, RouteName, RouteParams, Stepped } from './routes'
 import type { StateSnapshot } from './state'
 
 /**
@@ -62,6 +63,12 @@ interface CommandSpec<N extends RouteName> {
    * something, and everything else is a question rather than an act.
    */
   activates?: true
+  /**
+   * How long the route may hold the call before it answers, for a route that blocks by
+   * design. The CLI waits that long for the answer on top of its usual patience, so the
+   * route's own timeout is the one that is reported rather than the connection's.
+   */
+  blocksFor?(params: RouteParams<N>): number
   parseParams(input: CliCommandInput): ParsedValue<RouteParams<N>>
   /** How the route's payload reads on a terminal, when `--json` was not asked for. */
   render(data: unknown): string
@@ -98,6 +105,8 @@ const SINCE_FLAG: CliCommandFlagSpec = { name: '--since', placeholder: '<cursor|
 const PANE_FLAG: CliCommandFlagSpec = { name: '--pane', placeholder: '<pane>' }
 const LEVEL_FLAG: CliCommandFlagSpec = { name: '--level', placeholder: '<level>' }
 const ERRORS_FLAG: CliCommandFlagSpec = { name: '--errors' }
+const TIMEOUT_FLAG: CliCommandFlagSpec = { name: '--timeout', placeholder: '<ms>' }
+const HARD_FLAG: CliCommandFlagSpec = { name: '--hard' }
 
 /**
  * The command a path invokes. `breakpoint .` and `breakpoint <path>` are both this.
@@ -141,9 +150,49 @@ const NAVIGATE_COMMAND: CliCommandSpec<'project.navigate'> = {
   render: renderNavigation
 }
 
+/**
+ * Back, forward and reload: every pane takes one step through its own history, as the
+ * toolbar's buttons do. `--wait` resolves on ready exactly as `open --wait` does, because
+ * the route has put every pane that moved back to loading before it answers.
+ */
+const STEP_COMMANDS: readonly CliCommandSpec[] = [
+  {
+    name: 'back',
+    route: 'project.back',
+    summary: 'Step every pane back through its own history',
+    waits: 'payload',
+    parseParams: (): ParsedValue<RouteParams<'project.back'>> => ({ ok: true, value: undefined }),
+    render: renderStepped
+  },
+  {
+    name: 'forward',
+    route: 'project.forward',
+    summary: 'Step every pane forward through its own history',
+    waits: 'payload',
+    parseParams: (): ParsedValue<RouteParams<'project.forward'>> => ({
+      ok: true,
+      value: undefined
+    }),
+    render: renderStepped
+  },
+  {
+    name: 'reload',
+    route: 'project.reload',
+    summary: 'Reload every pane where it is; --hard bypasses the cache',
+    flags: [HARD_FLAG],
+    waits: 'payload',
+    parseParams: ({ values }: CliCommandInput): ParsedValue<RouteParams<'project.reload'>> => ({
+      ok: true,
+      value: { hard: values.has(HARD_FLAG.name) }
+    }),
+    render: renderStepped
+  }
+]
+
 export const CLI_COMMANDS: readonly CliCommandSpec[] = [
   PATH_COMMAND,
   NAVIGATE_COMMAND,
+  ...STEP_COMMANDS,
   {
     name: 'logs',
     route: 'log.read',
@@ -171,6 +220,15 @@ export const CLI_COMMANDS: readonly CliCommandSpec[] = [
     waits: 'snapshot',
     parseParams: (): ParsedValue<RouteParams<'project.state'>> => ({ ok: true, value: undefined }),
     render: (data) => renderSnapshot(data, 'Open')
+  },
+  {
+    name: 'settle',
+    route: 'project.settle',
+    summary: `Block until every pane is settled — ready, nothing in flight, ${SETTLE_QUIET_MS}ms quiet — for up to ${SETTLE_TIMEOUT_MS / 1000}s, then print the state`,
+    flags: [TIMEOUT_FLAG],
+    blocksFor: ({ timeout }) => timeout ?? SETTLE_TIMEOUT_MS,
+    parseParams: parseSettleParams,
+    render: (data) => renderSnapshot(data, 'Settled')
   },
   {
     name: 'quit',
@@ -220,6 +278,22 @@ function parseLogParams({ values }: CliCommandInput): ParsedValue<RouteParams<'l
   return { ok: true, value: params }
 }
 
+/** A whole number of milliseconds; the route's default stands when it is not given. */
+function parseSettleParams({
+  values
+}: CliCommandInput): ParsedValue<RouteParams<'project.settle'>> {
+  const raw = values.get(TIMEOUT_FLAG.name)?.at(-1)
+  if (raw === undefined) return { ok: true, value: {} }
+  const timeout = /^\d+$/.test(raw) ? Number(raw) : NaN
+  if (!Number.isSafeInteger(timeout) || timeout <= 0 || timeout > MAX_SETTLE_TIMEOUT_MS) {
+    return {
+      ok: false,
+      message: `--timeout takes a whole number of milliseconds from 1 to ${MAX_SETTLE_TIMEOUT_MS}, not ${raw}`
+    }
+  }
+  return { ok: true, value: { timeout } }
+}
+
 const DURATION_UNITS: Readonly<Record<string, number>> = {
   ms: 1,
   s: 1_000,
@@ -255,6 +329,30 @@ function renderNavigation(data: unknown): string {
   const navigation = data as Partial<Navigation> | undefined
   const panes = navigation?.panes?.length ?? 0
   return `Pointed ${panes} ${panes === 1 ? 'pane' : 'panes'} at ${navigation?.url ?? 'nothing'}`
+}
+
+/** What a step did, as the log says it: every pane that could. */
+const STEP_DESCRIPTIONS: Readonly<Record<Step, string>> = {
+  back: 'every pane that could stepped back',
+  forward: 'every pane that could stepped forward',
+  reload: 'every pane reloaded',
+  hardReload: 'every pane reloaded, bypassing the cache'
+}
+
+const STEP_VERBS: Readonly<Record<Step, string>> = {
+  back: 'Stepped back',
+  forward: 'Stepped forward',
+  reload: 'Reloaded',
+  hardReload: 'Hard reloaded'
+}
+
+function renderStepped(data: unknown): string {
+  const stepped = data as Partial<Stepped> | undefined
+  const moved = stepped?.panes?.length ?? 0
+  const stayed = stepped?.stayed?.length ?? 0
+  const line = `${STEP_VERBS[stepped?.step ?? 'reload']} ${moved} ${moved === 1 ? 'pane' : 'panes'}`
+  if (stayed === 0) return line
+  return `${line}; ${stayed} had nowhere to go and stayed where ${stayed === 1 ? 'it was' : 'they were'}`
 }
 
 function renderSnapshot(data: unknown, verb: string): string {
@@ -366,6 +464,8 @@ function describeEntry(entry: Entry): string {
       return `every pane pointed at ${entry.url}`
     case 'project.navigationRefused':
       return `refused: ${entry.url} is outside the project's allowed origins`
+    case 'project.stepped':
+      return STEP_DESCRIPTIONS[entry.step]
     case 'project.originsChanged':
       return `allowed origins ${entry.origins.length === 0 ? 'none' : entry.origins.join(', ')}`
     case 'certificate.trusted':
@@ -713,10 +813,14 @@ export function helpText(): string {
     '  breakpoint . --wait --json',
     '  breakpoint open 3000',
     '  breakpoint open https://staging.example.com/cart --json',
+    '  breakpoint back --wait',
+    '  breakpoint reload --hard --wait --json',
     '  breakpoint state --json | jq .project.panes',
     '  breakpoint logs --since 12 --json',
     '  breakpoint logs --errors --since 5m --json',
     '  breakpoint changes --since 30s',
+    '  breakpoint settle --json',
+    '  breakpoint settle --timeout 30000',
     '  breakpoint quit',
     ''
   ].join('\n')
