@@ -17,6 +17,7 @@ import {
 import { applyEmulation, currentHostIdentity, emulationFor } from '../shared/emulation'
 import { PANE_PREFERENCE, paneIdFromPreferences, type Step } from '../shared/panes'
 import { isWebUrl } from '../shared/urls'
+import type { PageRequests, RequestTracker } from './request-tracker'
 import {
   fetchTextWith,
   type LiveHandles,
@@ -93,9 +94,15 @@ export class PaneHost {
   private readonly pendingNavigations = new Map<string, string>()
   private pending: PendingGuest | null = null
 
+  /**
+   * `requests` counts what each pane's page has in flight, for `settle` ([ADR-0030]).
+   * Every pane session is handed to it as it is secured, and it is the only thing that
+   * listens to that session's request events.
+   */
   constructor(
     private readonly panes: PaneService,
-    feed: StateFeed
+    feed: StateFeed,
+    private readonly requests?: RequestTracker
   ) {
     feed.subscribe(({ patch }) => {
       if (patch.type === 'project.opened') {
@@ -178,6 +185,7 @@ export class PaneHost {
     if (this.sessions.has(session)) return
     session.setPermissionCheckHandler(() => false)
     session.setPermissionRequestHandler((_contents, _permission, respond) => respond(false))
+    this.requests?.watch(session)
     this.sessions.add(session)
   }
 
@@ -189,6 +197,17 @@ export class PaneHost {
   /** The pane's guest, for whatever needs to act on the page over its attachment. */
   webContentsFor(pane: string): WebContents | undefined {
     return this.guests.get(pane)
+  }
+
+  /**
+   * What the pane's page has in flight and when it last started or finished a request,
+   * or nothing when it has no page. Asked of its current guest only: a guest it has since
+   * replaced is a page no longer on screen.
+   */
+  requestsOf(pane: string): PageRequests | undefined {
+    const guest = this.guests.get(pane)
+    if (!guest || guest.isDestroyed()) return undefined
+    return this.requests?.requestsOf(guest.id)
   }
 
   /**
@@ -305,6 +324,8 @@ export class PaneHost {
         void this.emulate(pane, guest)
       }
     })
+    // Read now: a destroyed guest's id can no longer be asked for.
+    const guestId = guest.id
     // The pane's own history, as back and forward see it. The host's bootstrap
     // `about:blank` is never an entry to step to, whether or not it has been dropped yet.
     const entryUrl = (offset: number): string | null => {
@@ -362,6 +383,7 @@ export class PaneHost {
     }
 
     guest.once('destroyed', () => {
+      this.requests?.forget(guestId)
       const wasCurrent = current()
       if (wasCurrent) this.guests.delete(pane)
       this.panes.guestDestroyed({ pane, current: wasCurrent })

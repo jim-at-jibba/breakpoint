@@ -13,6 +13,7 @@ import { formatDpr } from './pane-header'
 import { describeDegradation, type LoadState, type Step } from './panes'
 import { looksLikePath } from './paths'
 import type { Project, Zoom } from './project'
+import { MAX_SETTLE_TIMEOUT_MS, SETTLE_QUIET_MS, SETTLE_TIMEOUT_MS } from './settle'
 import type { Navigation, RouteName, RouteParams, Stepped } from './routes'
 import type { StateSnapshot } from './state'
 
@@ -62,6 +63,12 @@ interface CommandSpec<N extends RouteName> {
    * something, and everything else is a question rather than an act.
    */
   activates?: true
+  /**
+   * How long the route may hold the call before it answers, for a route that blocks by
+   * design. The CLI waits that long for the answer on top of its usual patience, so the
+   * route's own timeout is the one that is reported rather than the connection's.
+   */
+  blocksFor?(params: RouteParams<N>): number
   parseParams(input: CliCommandInput): ParsedValue<RouteParams<N>>
   /** How the route's payload reads on a terminal, when `--json` was not asked for. */
   render(data: unknown): string
@@ -98,6 +105,7 @@ const SINCE_FLAG: CliCommandFlagSpec = { name: '--since', placeholder: '<cursor|
 const PANE_FLAG: CliCommandFlagSpec = { name: '--pane', placeholder: '<pane>' }
 const LEVEL_FLAG: CliCommandFlagSpec = { name: '--level', placeholder: '<level>' }
 const ERRORS_FLAG: CliCommandFlagSpec = { name: '--errors' }
+const TIMEOUT_FLAG: CliCommandFlagSpec = { name: '--timeout', placeholder: '<ms>' }
 const HARD_FLAG: CliCommandFlagSpec = { name: '--hard' }
 
 /**
@@ -214,6 +222,15 @@ export const CLI_COMMANDS: readonly CliCommandSpec[] = [
     render: (data) => renderSnapshot(data, 'Open')
   },
   {
+    name: 'settle',
+    route: 'project.settle',
+    summary: `Block until every pane is settled — ready, nothing in flight, ${SETTLE_QUIET_MS}ms quiet — for up to ${SETTLE_TIMEOUT_MS / 1000}s, then print the state`,
+    flags: [TIMEOUT_FLAG],
+    blocksFor: ({ timeout }) => timeout ?? SETTLE_TIMEOUT_MS,
+    parseParams: parseSettleParams,
+    render: (data) => renderSnapshot(data, 'Settled')
+  },
+  {
     name: 'quit',
     route: 'app.quit',
     summary: 'Shut the app down cleanly, releasing the single-instance lock',
@@ -259,6 +276,22 @@ function parseLogParams({ values }: CliCommandInput): ParsedValue<RouteParams<'l
     params.errors = true
   }
   return { ok: true, value: params }
+}
+
+/** A whole number of milliseconds; the route's default stands when it is not given. */
+function parseSettleParams({
+  values
+}: CliCommandInput): ParsedValue<RouteParams<'project.settle'>> {
+  const raw = values.get(TIMEOUT_FLAG.name)?.at(-1)
+  if (raw === undefined) return { ok: true, value: {} }
+  const timeout = /^\d+$/.test(raw) ? Number(raw) : NaN
+  if (!Number.isSafeInteger(timeout) || timeout <= 0 || timeout > MAX_SETTLE_TIMEOUT_MS) {
+    return {
+      ok: false,
+      message: `--timeout takes a whole number of milliseconds from 1 to ${MAX_SETTLE_TIMEOUT_MS}, not ${raw}`
+    }
+  }
+  return { ok: true, value: { timeout } }
 }
 
 const DURATION_UNITS: Readonly<Record<string, number>> = {
@@ -782,6 +815,8 @@ export function helpText(): string {
     '  breakpoint logs --since 12 --json',
     '  breakpoint logs --errors --since 5m --json',
     '  breakpoint changes --since 30s',
+    '  breakpoint settle --json',
+    '  breakpoint settle --timeout 30000',
     '  breakpoint quit',
     ''
   ].join('\n')

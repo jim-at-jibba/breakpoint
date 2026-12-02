@@ -3,6 +3,7 @@ import { EventLog, type LogRead } from '../shared/event-log'
 import type { RouteResponse } from '../shared/protocol'
 import type { Navigation, Surface } from '../shared/routes'
 import { createDispatch, createRouteTable, type Dispatch, type Services } from './routes'
+import { RouteError } from './route-error'
 
 /**
  * The route table's own end of navigation: what it makes of the params, and that the
@@ -785,5 +786,67 @@ describe('log.read', () => {
     const response = await read(params)
     expect(response).toMatchObject({ ok: false, error: { code: 'INVALID_PARAMS' } })
     expect(response.ok === false && response.error.message).toContain(message)
+  })
+})
+
+describe('project.settle', () => {
+  function settleDispatcher(): { dispatch: Dispatch; settle: ReturnType<typeof vi.fn> } {
+    const settle = vi.fn().mockResolvedValue({ cursor: 3 })
+    return {
+      dispatch: createDispatch(createRouteTable({ settle: { settle } } as unknown as Services)),
+      settle
+    }
+  }
+
+  it.each([
+    [undefined, undefined],
+    [{}, undefined],
+    [{ timeout: 2_000 }, 2_000]
+  ])('hands %j to the service as a timeout of %j', async (params, timeout) => {
+    const { dispatch, settle } = settleDispatcher()
+
+    const { response } = await dispatch(
+      { id: '1', route: 'project.settle', params },
+      { surface: 'cli' }
+    )
+
+    expect(response).toEqual({ id: '1', ok: true, data: { cursor: 3 } })
+    expect(settle).toHaveBeenCalledWith(timeout)
+  })
+
+  it.each([
+    { timeout: 0 },
+    { timeout: -1 },
+    { timeout: 1.5 },
+    { timeout: '2000' },
+    { timeout: 600_001 },
+    { wait: 2_000 },
+    [2_000]
+  ])('refuses %j without reaching the service', async (params) => {
+    const { dispatch, settle } = settleDispatcher()
+
+    const { response } = await dispatch(
+      { id: '1', route: 'project.settle', params },
+      { surface: 'cli' }
+    )
+
+    expect(response).toMatchObject({ ok: false, error: { code: 'INVALID_PARAMS' } })
+    expect(settle).not.toHaveBeenCalled()
+  })
+
+  it('carries a timeout out as TIMEOUT, with the unsettled panes in its details', async () => {
+    const panes = [{ pane: 'p', name: 'Mobile', reason: { kind: 'inFlight', requests: 1 } }]
+    const settle = vi
+      .fn()
+      .mockRejectedValue(new RouteError('TIMEOUT', 'the panes did not settle', { panes }))
+    const dispatch = createDispatch(createRouteTable({ settle: { settle } } as unknown as Services))
+
+    const { response } = await dispatch({ id: '1', route: 'project.settle' }, { surface: 'cli' })
+
+    expect(response).toEqual({
+      id: '1',
+      ok: false,
+      error: { code: 'TIMEOUT', message: 'the panes did not settle', details: { panes } }
+    })
   })
 })
