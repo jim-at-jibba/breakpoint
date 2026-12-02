@@ -15,6 +15,7 @@ import {
   RELEASE_GROUP_COMMAND
 } from '../shared/console'
 import { applyEmulation, currentHostIdentity, emulationFor } from '../shared/emulation'
+import { planFollow, type FollowCandidate, type Lead } from '../shared/following'
 import { PANE_PREFERENCE, paneIdFromPreferences, type Step } from '../shared/panes'
 import {
   applyExpression,
@@ -57,6 +58,12 @@ import type { StateFeed } from './state-feed'
  * The install report is awaited, not assumed from the commands succeeding: a page that
  * never reports degrades its pane.
  *
+ * Following ([ADR-0029]): a pane whose page takes itself somewhere — a link, a redirect, a
+ * script setting `location` — leads when it commits, and every other pane loads the URL it
+ * landed on. A move is the page's own when a frame started it: the app's own moves —
+ * navigation, a step, a follow — are started by no frame, so none of them leads and
+ * following cannot loop.
+ *
  * Emulation travels over the attachment too, and is applied on attach, on every
  * main-frame navigation, and when a pane's declared values change — never on a renderer
  * process swap, which overrides were measured surviving untouched ([ADR-0002]). Reapplying
@@ -75,6 +82,15 @@ const BINDING_CALLED = 'Runtime.bindingCalled'
 
 /** Chromium's code for a load that was superseded rather than failed. */
 const ERR_ABORTED = -3
+
+/**
+ * What following needs from outside the host: where a lead is recorded, and whether a
+ * guest's load is waiting on a certificate decision, which a follow would cancel.
+ */
+export interface Following {
+  led(lead: Lead): void
+  isHeld(guest: WebContents): boolean
+}
 
 interface PendingGuest {
   pane: string
@@ -114,6 +130,8 @@ export class PaneHost {
   /** The latest navigation missed by each pane because it had no live guest at the time. */
   private readonly pendingNavigations = new Map<string, string>()
   private pending: PendingGuest | null = null
+  /** Per pane, the host-issued navigation that has not yet committed. */
+  private readonly heading = new Map<string, { url: string }>()
   /** Who leads a scroll, and which reports are sync's own or overtaken by a move. */
   private readonly leads = new ScrollLeads()
   /** Guests whose scroll script was installed over our attachment without a refusal. */
@@ -136,7 +154,8 @@ export class PaneHost {
     private readonly panes: PaneService,
     feed: StateFeed,
     private readonly requests?: RequestTracker,
-    scrollSync: () => ScrollSyncState = () => ({ enabled: true })
+    scrollSync: () => ScrollSyncState = () => ({ enabled: true }),
+    private readonly following?: Following
   ) {
     this.scrollSync = scrollSync()
     feed.subscribe(({ patch }) => {
@@ -146,10 +165,12 @@ export class PaneHost {
       }
       if (patch.type === 'project.opened') {
         this.pendingNavigations.clear()
+        this.heading.clear()
         return
       }
       if (patch.type === 'pane.removed') {
         this.pendingNavigations.delete(patch.pane)
+        this.heading.delete(patch.pane)
         return
       }
       if (patch.type === 'pane.changed') {
@@ -265,14 +286,53 @@ export class PaneHost {
         this.pendingNavigations.set(pane, url)
         continue
       }
-      this.pendingNavigations.delete(pane)
       this.navigateGuest(pane, guest, url)
     }
   }
 
   private navigateGuest(pane: string, guest: WebContents, url: string): void {
     if (!this.panes.has(pane) || guest.isDestroyed()) return
-    void guest.loadURL(url).catch(() => undefined)
+    this.pendingNavigations.delete(pane)
+    const target = { url }
+    this.heading.set(pane, target)
+    void guest.loadURL(url).catch(() => {
+      // An aborted load need not commit or report a failure. A newer load owns its own target.
+      if (this.heading.get(pane) === target) this.heading.delete(pane)
+    })
+  }
+
+  /**
+   * `leader` took itself to `url`. Every other pane loads it, unless it is already there or
+   * on its way, or is held or failed ([planFollow]), and the lead is recorded. A follow
+   * carries the cause of the move it copies ([ADR-0029]): in Phase 3 that is always the
+   * developer's or the page's own, so it is never held to the allowed origins.
+   */
+  private lead(leader: string, url: string): void {
+    if (!this.panes.has(leader)) return
+    const candidates: FollowCandidate[] = this.panes.list().panes.map(({ id, status }) => {
+      const guest = this.guests.get(id)
+      const live = guest && !guest.isDestroyed() ? guest : undefined
+      const at = live?.getURL()
+      return {
+        pane: id,
+        url: at !== undefined && isWebUrl(at) ? at : null,
+        heading: this.pendingNavigations.get(id) ?? this.heading.get(id)?.url ?? null,
+        load: status?.load ?? 'pending',
+        held: live !== undefined && (this.following?.isHeld(live) ?? false)
+      }
+    })
+    const { follow, stayed } = planFollow(leader, url, candidates)
+    this.following?.led({ leader, url, stayed })
+    for (const pane of follow) {
+      const guest = this.guests.get(pane)
+      if (!guest || guest.isDestroyed()) {
+        this.pendingNavigations.set(pane, url)
+        continue
+      }
+      // Loading from here, before Electron says it set off, as a navigation is.
+      this.panes.loading(pane)
+      this.navigateGuest(pane, guest, url)
+    }
   }
 
   /**
@@ -329,6 +389,8 @@ export class PaneHost {
     // is not the pane's page loading. Each load starts clean.
     let failed = false
     let pendingHistoryIndex: number | null = null
+    /** Whether the main-frame load under way was started by a frame: the page's own move. */
+    let leading = false
     guest.on(
       'did-start-navigation',
       (event: Electron.WebContentsDidStartNavigationEventParams): void => {
@@ -340,6 +402,9 @@ export class PaneHost {
         if (!event.isMainFrame || event.isSameDocument) return
         pendingHistoryIndex = null
         failed = false
+        // A link, a form, a script setting `location`, the page's own reload. Navigation,
+        // a step and a follow are the app's, and no frame starts those.
+        leading = event.initiator != null
         if (current()) this.panes.loading(pane)
       }
     )
@@ -352,20 +417,28 @@ export class PaneHost {
     guest.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
       if (!isMainFrame || code === ERR_ABORTED || !isWebUrl(url)) return
       failed = true
+      leading = false
       if (current()) {
+        this.heading.delete(pane)
         // Without Runtime there is no executionContextsCleared event, so the committed
         // error page has to be observed here before its one failure is counted.
         if (!this.runtimeAttachments.has(guest)) this.panes.pageReplaced(pane)
         this.panes.loadFailed({ pane, url, code, message: description })
       }
     })
-    guest.on('did-navigate', () => {
-      if (current() && isWebUrl(guest.getURL())) {
+    guest.on('did-navigate', (_event: Electron.Event, url: string) => {
+      const led = leading
+      leading = false
+      if (!current()) return
+      this.heading.delete(pane)
+      if (isWebUrl(guest.getURL())) {
         // Runtime is the ordered source while it is available. A committed main-frame
         // navigation is the fallback after Runtime was refused or the attachment ended.
         if (!failed && !this.runtimeAttachments.has(guest)) this.panes.pageReplaced(pane)
         void this.emulate(pane, guest)
       }
+      // Where it landed, after any redirect: the others go straight there.
+      if (led && !failed && isWebUrl(url)) this.lead(pane, url)
     })
     // Read now: a destroyed guest's id can no longer be asked for.
     const guestId = guest.id
@@ -393,9 +466,12 @@ export class PaneHost {
       const url = guest.getURL()
       if (isWebUrl(url)) this.panes.loaded(pane, url)
     }
-    guest.on('did-navigate-in-page', () => {
+    guest.on('did-navigate-in-page', (_event, url, isMainFrame) => {
       reportHistory()
-      finishHistoryStep()
+      if (isMainFrame && current() && this.heading.get(pane)?.url === url) {
+        this.heading.delete(pane)
+        this.panes.loaded(pane, url)
+      } else finishHistoryStep()
     })
     guest.on('did-frame-navigate', reportHistory)
     guest.on('did-frame-finish-load', (_event, isMainFrame) => {
@@ -411,6 +487,7 @@ export class PaneHost {
       },
       take: (step: Step) => {
         if (!current() || guest.isDestroyed()) return
+        this.heading.delete(pane)
         // By index rather than `goBack`, which skips entries a page pushed without a
         // user gesture: a step is to the entry either side, the one `target` named.
         if (step === 'back' || step === 'forward') {
@@ -429,7 +506,10 @@ export class PaneHost {
       this.forgetScroll(pane, guest)
       this.requests?.forget(guestId)
       const wasCurrent = current()
-      if (wasCurrent) this.guests.delete(pane)
+      if (wasCurrent) {
+        this.guests.delete(pane)
+        this.heading.delete(pane)
+      }
       this.panes.guestDestroyed({ pane, current: wasCurrent })
     })
 
@@ -447,7 +527,6 @@ export class PaneHost {
       this.allowLoads.get(guest)?.()
       const url = this.pendingNavigations.get(pane)
       if (url !== undefined && current() && !guest.isDestroyed()) {
-        this.pendingNavigations.delete(pane)
         this.navigateGuest(pane, guest, url)
       }
     })

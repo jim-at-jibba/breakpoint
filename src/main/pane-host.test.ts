@@ -916,3 +916,209 @@ describe('scroll sync', () => {
     )
   })
 })
+
+describe('following', () => {
+  interface FollowGuest {
+    guest: WebContents
+    loadURL: ReturnType<typeof vi.fn>
+    /** Where the page is, as `getURL` answers. */
+    at: { url: string }
+    /** The page moving itself, or the app moving it: started, then committed at `landed`. */
+    move(started: string, landed: string, byFrame: boolean): void
+  }
+
+  function followGuest(url = 'http://localhost:3000/'): FollowGuest {
+    const at = { url }
+    const loadURL = vi.fn<(url: string) => Promise<void>>().mockResolvedValue(undefined)
+    const guest = Object.assign(new EventEmitter(), {
+      debugger: {
+        attach: vi.fn(() => {
+          throw new Error('attachment unavailable in this test')
+        })
+      },
+      getURL: () => at.url,
+      navigationHistory: { getActiveIndex: () => 0, length: () => 0 },
+      isDestroyed: () => false,
+      loadURL
+    }) as unknown as WebContents
+    const move = (started: string, landed: string, byFrame: boolean): void => {
+      guest.emit('did-start-navigation', {
+        url: started,
+        isMainFrame: true,
+        isSameDocument: false,
+        initiator: byFrame ? {} : null
+      })
+      at.url = landed
+      guest.emit('did-navigate', {}, landed, 200, 'OK')
+    }
+    return { guest, loadURL, at, move }
+  }
+
+  function followingPanes(
+    guests: FollowGuest[],
+    { load = {}, held = new Set<WebContents>() } = {} as {
+      load?: Record<number, 'pending' | 'loaded' | 'failed'>
+      held?: Set<WebContents>
+    }
+  ): {
+    ids: string[]
+    led: ReturnType<typeof vi.fn>
+    loading: ReturnType<typeof vi.fn>
+    loaded: ReturnType<typeof vi.fn>
+  } {
+    const project = createProject('/repos/shop')
+    const ids = project.panes.slice(0, guests.length).map((pane) => pane.id)
+    const feed = new StateFeed()
+    const loading = vi.fn()
+    const panes = {
+      has: (id: string) => ids.includes(id),
+      list: () => ({
+        panes: ids.map((id, index) => ({ id, status: { load: load[index] ?? 'loaded' } }))
+      }),
+      paneFor: (id: string) => project.panes.find((candidate) => candidate.id === id),
+      guestCreated: vi.fn(),
+      attachFailed: vi.fn(),
+      history: vi.fn(),
+      loading,
+      loaded: vi.fn(),
+      loadFailed: vi.fn(),
+      pageReplaced: vi.fn()
+    }
+    const led = vi.fn()
+    const host = new PaneHost(panes as unknown as PaneService, feed, undefined, undefined, {
+      led,
+      isHeld: (guest) => held.has(guest)
+    })
+    feed.publish({ type: 'project.opened', project })
+    const bind = Reflect.get(host, 'bind') as (binding: {
+      pane: string
+      guest: WebContents
+      src: string
+    }) => void
+    guests.forEach(({ guest }, index) => {
+      bind.call(host, { pane: ids[index], guest, src: project.startUrl })
+    })
+    return { ids, led, loading, loaded: panes.loaded }
+  }
+
+  const next = 'http://localhost:3000/next'
+
+  it("sends every other pane to where a page's own move landed, and records the lead once", () => {
+    const [mobile, tablet, desktop] = [followGuest(), followGuest(), followGuest()]
+    const { ids, led, loading } = followingPanes([mobile, tablet, desktop])
+
+    mobile.move(next, next, true)
+
+    expect(mobile.loadURL).not.toHaveBeenCalled()
+    expect(tablet.loadURL).toHaveBeenCalledTimes(1)
+    expect(tablet.loadURL).toHaveBeenCalledWith(next)
+    expect(desktop.loadURL).toHaveBeenCalledWith(next)
+    // Loading as soon as they are sent, beside the leader's own load.
+    expect(loading.mock.calls).toEqual([[ids[0]], [ids[1]], [ids[2]]])
+    expect(led.mock.calls).toEqual([[{ leader: ids[0], url: next, stayed: [] }]])
+  })
+
+  it('follows a redirect to where it landed, not where it started', () => {
+    const [mobile, tablet] = [followGuest(), followGuest()]
+    followingPanes([mobile, tablet])
+
+    mobile.move('http://localhost:3000/redirect?to=/next', next, true)
+
+    expect(tablet.loadURL.mock.calls).toEqual([[next]])
+  })
+
+  it("never leads from the app's own moves, a follow's arrival included", () => {
+    const [mobile, tablet] = [followGuest(), followGuest()]
+    const { led } = followingPanes([mobile, tablet])
+
+    mobile.move(next, next, true)
+    // The follow arriving: started by no frame, so it is not a lead of its own.
+    tablet.move(next, next, false)
+    // Navigation, a reload, a step: the app's, so nobody follows.
+    mobile.move('http://localhost:3000/other', 'http://localhost:3000/other', false)
+
+    expect(led).toHaveBeenCalledTimes(1)
+    expect(mobile.loadURL).not.toHaveBeenCalled()
+    expect(tablet.loadURL).toHaveBeenCalledTimes(1)
+  })
+
+  it('reloads nobody twice when every page reloads itself at once', () => {
+    const guests = [followGuest(next), followGuest(next), followGuest(next)]
+    const { led } = followingPanes(guests)
+
+    for (const guest of guests) guest.move(next, next, true)
+
+    for (const { loadURL } of guests) expect(loadURL).not.toHaveBeenCalled()
+    expect(led).toHaveBeenCalledTimes(3)
+  })
+
+  it('sends a pane once while its follow is on its way, however many lead there', () => {
+    const [mobile, tablet, desktop] = [followGuest(), followGuest(), followGuest()]
+    followingPanes([mobile, tablet, desktop])
+
+    mobile.move(next, next, true)
+    // Tablet has arrived; desktop is still on its way when tablet's own page moves there.
+    tablet.at.url = next
+    tablet.move(next, next, true)
+
+    expect(desktop.loadURL).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves a held pane and a failed one where they are, and says so in the lead', () => {
+    const [mobile, tablet, desktop] = [followGuest(), followGuest(), followGuest()]
+    const { ids, led } = followingPanes([mobile, tablet, desktop], {
+      held: new Set([tablet.guest]),
+      load: { 2: 'failed' }
+    })
+
+    mobile.move(next, next, true)
+
+    expect(tablet.loadURL).not.toHaveBeenCalled()
+    expect(desktop.loadURL).not.toHaveBeenCalled()
+    expect(led).toHaveBeenCalledWith({
+      leader: ids[0],
+      url: next,
+      stayed: [
+        { pane: ids[1], reason: 'held' },
+        { pane: ids[2], reason: 'failed' }
+      ]
+    })
+  })
+
+  it('retries a follow whose load was aborted before committing', async () => {
+    const [mobile, tablet] = [followGuest(), followGuest()]
+    followingPanes([mobile, tablet])
+    tablet.loadURL.mockRejectedValueOnce(new Error('ERR_ABORTED'))
+    mobile.move(next, next, true)
+    await Promise.resolve()
+    mobile.move(next, next, true)
+    expect(tablet.loadURL.mock.calls).toEqual([[next], [next]])
+  })
+
+  it('reports a follower arriving at a fragment in its current document', () => {
+    const [mobile, tablet] = [followGuest(), followGuest(next)]
+    const { ids, loaded } = followingPanes([mobile, tablet])
+    const fragment = `${next}#section`
+    mobile.move(fragment, fragment, true)
+    tablet.at.url = fragment
+    tablet.guest.emit('did-navigate-in-page', {}, fragment, true)
+    expect(loaded.mock.calls).toEqual([[ids[1], fragment]])
+  })
+
+  it('does not lead from a load that failed', () => {
+    const [mobile, tablet] = [followGuest(), followGuest()]
+    const { led } = followingPanes([mobile, tablet])
+
+    mobile.guest.emit('did-start-navigation', {
+      url: next,
+      isMainFrame: true,
+      isSameDocument: false,
+      initiator: {}
+    })
+    mobile.guest.emit('did-fail-load', {}, -105, 'NAME_NOT_RESOLVED', next, true)
+    mobile.guest.emit('did-navigate', {}, next, 0, '')
+
+    expect(led).not.toHaveBeenCalled()
+    expect(tablet.loadURL).not.toHaveBeenCalled()
+  })
+})
