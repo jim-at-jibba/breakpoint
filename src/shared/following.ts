@@ -67,10 +67,9 @@ export function planFollow(
   const stayed: StayedPane[] = []
   for (const candidate of candidates) {
     if (candidate.pane === leader) continue
-    if (candidate.url === url || candidate.heading === url) continue
     if (candidate.held) stayed.push({ pane: candidate.pane, reason: 'held' })
     else if (candidate.load === 'failed') stayed.push({ pane: candidate.pane, reason: 'failed' })
-    else follow.push(candidate.pane)
+    else if ((candidate.heading ?? candidate.url) !== url) follow.push(candidate.pane)
   }
   return { follow, stayed }
 }

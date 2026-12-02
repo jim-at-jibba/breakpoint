@@ -54,4 +54,26 @@ describe('planFollow', () => {
       stayed: []
     })
   })
+
+  it('supersedes a pending departure even when the new lead returns to the current page', () => {
+    expect(planFollow('mobile', url, [at('tablet', url, { heading: '/away' })])).toEqual({
+      follow: ['tablet'],
+      stayed: []
+    })
+  })
+
+  it('reports blocked followers even when their target or last URL matches the lead', () => {
+    expect(
+      planFollow('mobile', url, [
+        at('tablet', null, { heading: url, held: true }),
+        at('desktop', url, { load: 'failed' })
+      ])
+    ).toEqual({
+      follow: [],
+      stayed: [
+        { pane: 'tablet', reason: 'held' },
+        { pane: 'desktop', reason: 'failed' }
+      ]
+    })
+  })
 })
