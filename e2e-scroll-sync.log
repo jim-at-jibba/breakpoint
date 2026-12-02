@@ -1,0 +1,11 @@
+
+Running 5 tests using 1 worker
+
+  ✓  1 e2e/scroll-sync.spec.ts:128:5 › scrolling one pane to its bottom takes every other to its own bottom, once (1.6s)
+  ✓  2 e2e/scroll-sync.spec.ts:176:5 › two panes scrolled in quick succession leave every pane at the last one’s position (#101) (1.4s)
+  ✓  3 e2e/scroll-sync.spec.ts:205:5 › with scroll sync off the other panes stay put, and the setting outlives a restart (3.3s)
+  ✓  4 e2e/scroll-sync.spec.ts:229:5 › the page cannot see the binding, and the script cannot see the page (682ms)
+Page events, 6 panes × 3 loads: 120 (6.7 per pane per load) {"Page.frameStartedNavigating":18,"Page.frameStartedLoading":18,"Page.frameNavigated":18,"Page.frameResized":12,"Page.domContentEventFired":18,"Page.loadEventFired":18,"Page.frameStoppedLoading":18}
+  ✓  5 e2e/scroll-sync.spec.ts:275:5 › measures the Page event volume with six panes through a few loads (§12 item 8) (1.7s)
+
+  5 passed (9.2s)

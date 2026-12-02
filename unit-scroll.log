@@ -1,0 +1,66 @@
+
+ RUN  v3.2.7 /home/jamesgbest/Projects/breakpoint/feature-101-scroll-sync-a-real-scroll-right-after-a
+
+ ✓ src/shared/scroll-sync.test.ts > mapping a scroll position to a share of scrollable height > reads the top as 0, the bottom as 1, and halfway as half 1ms
+ ✓ src/shared/scroll-sync.test.ts > mapping a scroll position to a share of scrollable height > reads a page that cannot scroll as at its top 0ms
+ ✓ src/shared/scroll-sync.test.ts > mapping a scroll position to a share of scrollable height > clamps an overscroll, such as a rubber-band past either end 0ms
+ ✓ src/shared/scroll-sync.test.ts > mapping a scroll position to a share of scrollable height > puts a page at the same share of its own height, on a whole pixel 0ms
+ ✓ src/shared/scroll-sync.test.ts > mapping a scroll position to a share of scrollable height > maps the bottom of a short page to the bottom of a long one 0ms
+ ✓ src/shared/scroll-sync.test.ts > mapping a scroll position to a share of scrollable height > never sends a page outside its range on a ratio it was not given 0ms
+ ✓ src/shared/scroll-sync.test.ts > reading what the script says > reads the install report and a scroll 0ms
+ ↓ src/shared/scroll-sync.test.ts > reading what the script says > refuses anything else rather than trusting it
+ ↓ src/shared/scroll-sync.test.ts > leading and following > moves every other pane to the leader’s share, and never the leader
+ ↓ src/shared/scroll-sync.test.ts > leading and following > does not take a report the script marked as sync’s for a lead
+ ↓ src/shared/scroll-sync.test.ts > leading and following > drops a report written before a move it had not yet been handed
+ ✓ src/shared/scroll-sync.test.ts > leading and following > lets a pane moved by sync lead the moment it is scrolled, with no window 0ms
+ ↓ src/shared/scroll-sync.test.ts > leading and following > forgets what was sent to a pane that went, so its next page can lead
+ ✓ src/shared/scroll-sync.test.ts > scroll sync end to end, against the script > lets a follower scrolled by the user right after a sync move lead, taking every pane with it 2ms
+ ✓ src/shared/scroll-sync.test.ts > scroll sync end to end, against the script > does not oscillate: a lead and its echoes settle, and each later lead is heard once 1ms
+ ✓ src/shared/scroll-sync.test.ts > scroll sync end to end, against the script > ends two panes scrolled at once in one place, not crossed over 0ms
+ ✓ src/shared/scroll-sync.test.ts > the scroll script > reports installing, then the position it scrolled to 0ms
+ ✓ src/shared/scroll-sync.test.ts > the scroll script > moves the page the way `topFor` would, and says whether it moved 1ms
+ ✓ src/shared/scroll-sync.test.ts > the scroll script > marks the report of a scroll it made for sync, and says which move it had seen 0ms
+ ✓ src/shared/scroll-sync.test.ts > the scroll script > reports a user scroll that overtook a sync move unmarked, then marks nothing it did not make 0ms
+ ✓ src/shared/scroll-sync.test.ts > the scroll script > keeps the mark for a move’s scroll event that arrives after its report 0ms
+ ✓ src/shared/scroll-sync.test.ts > the scroll script > stays out of frames inside the page 0ms
+ ↓ src/main/pane-host.test.ts > pane navigation > catches up a guest that attaches after the project was navigated
+ ↓ src/main/pane-host.test.ts > pane navigation > leaves a missed navigation for the current guest when an older guest finishes attaching
+ ↓ src/main/pane-host.test.ts > a pane's console > listens, then enables Runtime, Log and Page and nothing else, before any override is sent
+ ↓ src/main/pane-host.test.ts > a pane's console > reports what it hears against the pane, even when every override is refused
+ ↓ src/main/pane-host.test.ts > a pane's console > names a rejection by its id, so the page handling it later can give its error back
+ ↓ src/main/pane-host.test.ts > a pane's console > hands over the handles behind what it heard, asked about over the same attachment
+ ↓ src/main/pane-host.test.ts > a pane's console > opens DevTools detached on the guest it bound, beside its attachment and not in place of it
+ ↓ src/main/pane-host.test.ts > a pane's console > reports the pane's own history on every committed navigation, never offering the bootstrap page
+ ↓ src/main/pane-host.test.ts > a pane's console > steps the guest it bound: back and forward to the entry either side, reload where it is
+ ↓ src/main/pane-host.test.ts > a pane's console > says a step onto an entry in the same document arrived, since no load will
+ ↓ src/main/pane-host.test.ts > a pane's console > opens nothing on a guest that has gone
+ ↓ src/main/pane-host.test.ts > a pane's console > evaluates over the attachment it made, in REPL mode, and lets go of the result
+ ↓ src/main/pane-host.test.ts > a pane's console > reports an execution context going, so the objects it minted go with it
+ ↓ src/main/pane-host.test.ts > a pane's console > says so, rather than going quiet, when capture cannot be enabled
+ ↓ src/main/pane-host.test.ts > a pane's console > stops listening and degrades a live pane when its attachment ends
+ ↓ src/main/pane-host.test.ts > a pane's console > cleans up without degrading when the target closed
+ ↓ src/main/pane-host.test.ts > a pane's console > drops an emulation result that completes after detachment
+ ↓ src/main/pane-host.test.ts > a pane's console > stops reporting for a guest the pane has replaced
+ ↓ src/main/pane-host.test.ts > a pane's console > is loading only while its main document is, never for a frame inside it (#63)
+ ↓ src/main/pane-host.test.ts > a pane's console > reports the next load after a failed one, once its main document starts
+ ↓ src/main/pane-host.test.ts > a pane's console > says the page was replaced only when the attachment hears its contexts cleared
+ ↓ src/main/pane-host.test.ts > a pane's console > uses a committed navigation when Runtime could not report the replacement
+ ↓ src/main/pane-host.test.ts > a pane's console > starts over before counting a failed load when Runtime could not report it
+ ↓ src/main/pane-host.test.ts > a pane's console > uses a committed navigation after the attachment ends
+ ↓ src/main/pane-host.test.ts > a pane's console > does not report a committed navigation twice when Runtime already reported it
+ ↓ src/main/pane-host.test.ts > a pane's console > says nothing of a page replaced in a guest the pane has replaced
+ ✓ src/main/pane-host.test.ts > scroll sync > installs the script in an isolated world, with the binding exposed to that world only 54ms
+ ✓ src/main/pane-host.test.ts > scroll sync > moves every other pane, in its isolated world, and is not led by sync’s own scroll 53ms
+ ✓ src/main/pane-host.test.ts > scroll sync > leaves the other panes where they are with scroll sync off, and moves them once it is on 53ms
+ ✓ src/main/pane-host.test.ts > scroll sync > ignores a report from a document the pane has since left 52ms
+ ✓ src/main/pane-host.test.ts > scroll sync > ignores a removed pane before its guest is destroyed 52ms
+ ✓ src/main/pane-host.test.ts > scroll sync > degrades a follower when its scroll command is refused 102ms
+ ✓ src/main/pane-host.test.ts > scroll sync > degrades a pane whose page loaded without the script reporting in 53ms
+ ✓ src/main/pane-host.test.ts > scroll sync > does not degrade a pane whose script reported in 51ms
+ ✓ src/main/pane-host.test.ts > scroll sync > degrades a pane whose attachment refused to install the script, naming the command 51ms
+
+ Test Files  2 passed (2)
+      Tests  26 passed | 31 skipped (57)
+   Start at  08:59:05
+   Duration  860ms (transform 144ms, setup 0ms, collect 194ms, tests 530ms, environment 0ms, prepare 116ms)
+

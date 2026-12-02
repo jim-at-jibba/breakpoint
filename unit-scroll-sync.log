@@ -1,0 +1,31 @@
+
+ RUN  v3.2.7 /home/jamesgbest/Projects/breakpoint/feature-101-scroll-sync-a-real-scroll-right-after-a
+
+ ✓ src/shared/scroll-sync.test.ts > mapping a scroll position to a share of scrollable height > reads the top as 0, the bottom as 1, and halfway as half 1ms
+ ✓ src/shared/scroll-sync.test.ts > mapping a scroll position to a share of scrollable height > reads a page that cannot scroll as at its top 0ms
+ ✓ src/shared/scroll-sync.test.ts > mapping a scroll position to a share of scrollable height > clamps an overscroll, such as a rubber-band past either end 0ms
+ ✓ src/shared/scroll-sync.test.ts > mapping a scroll position to a share of scrollable height > puts a page at the same share of its own height, on a whole pixel 0ms
+ ✓ src/shared/scroll-sync.test.ts > mapping a scroll position to a share of scrollable height > maps the bottom of a short page to the bottom of a long one 0ms
+ ✓ src/shared/scroll-sync.test.ts > mapping a scroll position to a share of scrollable height > never sends a page outside its range on a ratio it was not given 0ms
+ ✓ src/shared/scroll-sync.test.ts > reading what the script says > reads the install report and a scroll 0ms
+ ✓ src/shared/scroll-sync.test.ts > reading what the script says > refuses anything else rather than trusting it 0ms
+ ✓ src/shared/scroll-sync.test.ts > leading and following > moves every other pane to the leader’s share, and never the leader 0ms
+ ✓ src/shared/scroll-sync.test.ts > leading and following > does not take a report the script marked as sync’s for a lead 0ms
+ ✓ src/shared/scroll-sync.test.ts > leading and following > drops a report written before a move it had not yet been handed 0ms
+ ✓ src/shared/scroll-sync.test.ts > leading and following > lets a pane moved by sync lead the moment it is scrolled, with no window 0ms
+ ✓ src/shared/scroll-sync.test.ts > leading and following > forgets what was sent to a pane that went, so its next page can lead 0ms
+ ✓ src/shared/scroll-sync.test.ts > scroll sync end to end, against the script > lets a follower scrolled by the user right after a sync move lead, taking every pane with it 2ms
+ ✓ src/shared/scroll-sync.test.ts > scroll sync end to end, against the script > does not oscillate: a lead and its echoes settle, and each later lead is heard once 1ms
+ ✓ src/shared/scroll-sync.test.ts > scroll sync end to end, against the script > ends two panes scrolled at once in one place, not crossed over 0ms
+ ✓ src/shared/scroll-sync.test.ts > the scroll script > reports installing, then the position it scrolled to 0ms
+ ✓ src/shared/scroll-sync.test.ts > the scroll script > moves the page the way `topFor` would, and says whether it moved 0ms
+ ✓ src/shared/scroll-sync.test.ts > the scroll script > marks the report of a scroll it made for sync, and says which move it had seen 0ms
+ ✓ src/shared/scroll-sync.test.ts > the scroll script > reports a user scroll that overtook a sync move unmarked, then marks nothing it did not make 0ms
+ ✓ src/shared/scroll-sync.test.ts > the scroll script > keeps the mark for a move’s scroll event that arrives after its report 0ms
+ ✓ src/shared/scroll-sync.test.ts > the scroll script > stays out of frames inside the page 0ms
+
+ Test Files  1 passed (1)
+      Tests  22 passed (22)
+   Start at  08:59:10
+   Duration  238ms (transform 31ms, setup 0ms, collect 33ms, tests 8ms, environment 0ms, prepare 52ms)
+

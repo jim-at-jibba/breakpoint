@@ -1,0 +1,45 @@
+
+> breakpoint@0.1.1 build
+> npm run typecheck && electron-vite build
+
+
+> breakpoint@0.1.1 typecheck
+> npm run typecheck:node && npm run typecheck:web
+
+
+> breakpoint@0.1.1 typecheck:node
+> tsc --noEmit -p tsconfig.node.json --composite false
+
+
+> breakpoint@0.1.1 typecheck:web
+> tsc --noEmit -p tsconfig.web.json --composite false
+
+vite v7.3.6 building ssr environment for production...
+transforming...
+✓ 53 modules transformed.
+rendering chunks...
+out/main/cli.js                                28.21 kB
+out/main/chunks/launch-arguments-DSzhSZnD.js   42.49 kB
+out/main/index.js                             178.13 kB
+✓ built in 276ms
+vite v7.3.6 building ssr environment for production...
+transforming...
+✓ 2 modules transformed.
+rendering chunks...
+out/preload/index.js  1.15 kB
+✓ built in 6ms
+vite v7.3.6 building client environment for production...
+transforming...
+✓ 2228 modules transformed.
+rendering chunks...
+../../out/renderer/index.html                                                0.73 kB
+../../out/renderer/assets/inter-vietnamese-wght-normal-CBcvBZtf.woff2       10.25 kB
+../../out/renderer/assets/inter-greek-ext-wght-normal-DlzME5K_.woff2        11.23 kB
+../../out/renderer/assets/inter-cyrillic-wght-normal-DqGufNeO.woff2         18.75 kB
+../../out/renderer/assets/inter-greek-wght-normal-CkhJZR-_.woff2            19.00 kB
+../../out/renderer/assets/inter-cyrillic-ext-wght-normal-BOeWTOD4.woff2     25.96 kB
+../../out/renderer/assets/inter-latin-wght-normal-Dx4kXJAl.woff2            48.26 kB
+../../out/renderer/assets/inter-latin-ext-wght-normal-DO1Apj_S.woff2        85.07 kB
+../../out/renderer/assets/index-BUI-qcXf.css                                70.37 kB
+../../out/renderer/assets/index-C_vITup9.js                              1,444.68 kB
+✓ built in 1.55s
