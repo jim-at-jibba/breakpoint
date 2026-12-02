@@ -1,0 +1,50 @@
+open code=0
+panes: 527e0e59-f4ec-480e-bd7f-3626b91fdcc0,7ef53fad-56a9-4466-bb23-a071e7730ca1,b7690a41-9834-44c0-b3ef-49557a86b6eb
+guest ids: 4,3,2
+types before: {"webview":3,"window":1}
+preserveLog off: {"id":"7bfa689d-9f60-4858-a680-be0b9c341e19","ok":true,"data":{"floor":0,"preserveLog":false}}
+console/floor before: {"floor":0,"preserveLog":false}
+## 01 pushState
+urls: ["http://127.0.0.1:38189/route/pushed","http://127.0.0.1:38189/route/pushed","http://127.0.0.1:38189/route/pushed"]
+navigations per pane: [1,1,1]
+navlog: ["4 in-page http://127.0.0.1:38189/route/pushed","2 did-navigate http://127.0.0.1:38189/route/pushed","3 did-navigate http://127.0.0.1:38189/route/pushed"]
+## 02 replaceState
+urls: ["http://127.0.0.1:38189/route/replaced","http://127.0.0.1:38189/route/replaced","http://127.0.0.1:38189/route/replaced"]
+navigations per pane: [1,1,1]
+navlog: ["4 in-page http://127.0.0.1:38189/route/replaced","2 did-navigate http://127.0.0.1:38189/route/replaced","3 did-navigate http://127.0.0.1:38189/route/replaced"]
+## 03 hash change
+urls: ["http://127.0.0.1:38189/route/replaced#hashed","http://127.0.0.1:38189/route/replaced#hashed","http://127.0.0.1:38189/route/replaced#hashed"]
+navigations per pane: [1,1,1]
+navlog: ["4 in-page http://127.0.0.1:38189/route/replaced#hashed","2 in-page http://127.0.0.1:38189/route/replaced#hashed","3 in-page http://127.0.0.1:38189/route/replaced#hashed"]
+console/floor after 3 in-page leads: {"floor":0,"preserveLog":false} equal=true
+## 04 push one
+urls: ["http://127.0.0.1:38189/route/pushed","http://127.0.0.1:38189/route/pushed","http://127.0.0.1:38189/route/pushed"]
+navigations per pane: [1,1,1]
+navlog: ["4 in-page http://127.0.0.1:38189/route/pushed","2 did-navigate http://127.0.0.1:38189/route/pushed","3 did-navigate http://127.0.0.1:38189/route/pushed"]
+## 05 push two
+urls: ["http://127.0.0.1:38189/route/again","http://127.0.0.1:38189/route/again","http://127.0.0.1:38189/route/again"]
+navigations per pane: [1,1,1]
+navlog: ["4 in-page http://127.0.0.1:38189/route/again","2 did-navigate http://127.0.0.1:38189/route/again","3 did-navigate http://127.0.0.1:38189/route/again"]
+## 06 page history.back()
+urls: ["http://127.0.0.1:38189/route/pushed","http://127.0.0.1:38189/route/pushed","http://127.0.0.1:38189/route/pushed"]
+navigations per pane: [1,1,1]
+navlog: ["4 in-page http://127.0.0.1:38189/route/pushed","2 did-navigate http://127.0.0.1:38189/route/pushed","3 did-navigate http://127.0.0.1:38189/route/pushed"]
+forward code=0
+## 07 toolbar forward
+urls: ["http://127.0.0.1:38189/route/again","http://127.0.0.1:38189/route/again","http://127.0.0.1:38189/route/again"]
+counts: [2,2,2]
+## 08 target blank with gesture in pane 2
+urls: ["http://127.0.0.1:38189/route/opened","http://127.0.0.1:38189/route/opened","http://127.0.0.1:38189/route/opened"]
+navigations per pane: [1,1,1]
+navlog: ["3 did-navigate http://127.0.0.1:38189/route/opened","2 did-navigate http://127.0.0.1:38189/route/opened","4 did-navigate http://127.0.0.1:38189/route/opened"]
+types before/after: {"webview":3,"window":1} / {"webview":3,"window":1}
+## 09 gestureless window.open
+urls: ["http://127.0.0.1:38189/route","http://127.0.0.1:38189/route","http://127.0.0.1:38189/route"]
+navigations per pane: [0,0,0]
+navlog: []
+types before/after: {"webview":3,"window":1} / {"webview":3,"window":1} urls unchanged=true
+logs since cursor:
+{"entries":[{"cursor":55,"time":1796212668619,"pane":"b7690a41-9834-44c0-b3ef-49557a86b6eb","type":"pane.windowDenied","url":"http://127.0.0.1:38189/route/opened","reason":"gesture"}],"cursor":55}
+
+all logs windowDenied/led:
+{"entries":[{"cursor":1,"time":1796212647442,"pane":null,"type":"project.navigated","url":"http://127.0.0.1:38189/route"},{"cursor":2,"time":1796212647481,"pane":"527e0e59-f4ec-480e-bd7f-3626b91fdcc0","type":"pane.created","url":"http://127.0.0.1:38189/route"},{"cursor":3,"time":1796212647482,"pane":"527e0e59-f4ec-480e-bd7f-3626b91fdcc0","type":"pane.attached","attempt":1},{"cursor":4,"time":1796212647489,"pane":"7ef53fad-56a9-4466-bb23-a071e7730ca1","type":"pane.created","url":"http://127.0.0.1:38189/route"},{"cursor":5,"time":1796212647489,"pane":"7ef53fad-56a9-4466-bb23-a071e7730ca1","type":"pane.attached","attempt":1},{"cursor":6,"time":1796212647495,"pane":"b7690a41-9834-44c0-b3ef-49557a86b6eb","type":"pane.created","url":"http://127.0.0.1:38189/route"},{"cursor":7,"time":1796212647495,"pane":"b7690a41-9834-44c0-b3ef-49557a86b6eb","type":"pane.attached","attempt":1},{"cursor":8,"time":1796212647521,"pane":"527e0e59-f4ec-480e-bd7f-3626b91fdcc0","type":"pane.geometryMismatch","expected":{"width":390,"height":844},"measured":{"width":132.60000610351562,"height":286.9580078125},"message":"drawn 132.6×287, declared 390×844 at this zoom"},{"cursor":9,"time":1796212647521,"pane":"7ef53fad-56a9-4466-bb23-a071e7730ca1","type":"pane.geometryMismatch","expected":{"width":820,"height":1180},"measured":{"width":278.8000183105469,"height":401.1999816894531},"message":"drawn 278.8×401.2, declared 820×1180 at this zoom"},{"cursor":10,"time":1796212647521,"pane":"b7690a41-9834-44c0-b3ef-49557a86b6eb","type":"pane.geometryMismatch","expected":{"width":1440,"height":900},"measured":{"width":489.5999755859375,"height":306},"message":"drawn 489.6×306, declared 1440×900 at this zoom"},{"cursor":11,"time":1796212647528,"pane":"527e0e59-f4ec-480e-bd7f-3626b91fdcc0","type":"pane.geometryMatched"},{"cursor":12,"time":1796212647529,"pane":"7ef53fad-56a9-4466-bb23-a071e7730ca1","type":"pane.geometryMatched"},{"cursor":13,"time":1796212647529,"pane":"b7690a41-9834-44c0-b3ef-49557a86b6eb","type":"pane.geometryMatched"},{"cursor":14,"time":1796212647561,"pane":"7ef53fad-56a9-4466-bb23-a071e7730ca1","type":"pane.loaded","url":"http://127.0.0.1:38189/route"},{"cursor":15,"time":1796212647562,"pane":"527e0e59-f4ec-480e-bd7f-3626b91fdcc0","type":"pane.loaded","url":"http://127.0.0.1:38189/route"},{"cursor":16,"time":1796212647566,"pane":"b7690a41-9834-44c0-b3ef-49557a86b6eb","type":"pane.loaded","url":"http://127.0.0.1:38189/route"},{"cursor":17,"time":1796212650862,"pane":null,"type":"project.led","leader":"b7690a41-9834-44c0-b3ef-49557a86b6eb","url":"http://127.0.0.1:38189/route/pushed","inPage":true,"offset":null},{"cursor":18,"time":1796212650875,"pane":"527e0e59-f4ec-480e-bd7f-3626b91fdcc0","type":"pane.loaded","url":"http://127.0.0.1:38189/route/pushed"},{"cursor":19,"time":1796212650876,"pane":"7ef53fad-56a9-4466-bb23-a071e7730ca1","type":"pane.loaded","url":"http://127.0.0.1:38189/route/pushed"},{"cursor":20,"time":1796212652429,"pane":null,"type":"project.led","leader":"b7690a41-9834-44c0-b3ef-49557a86b6eb","url":"http://127.0.0.1:38189/route/replaced","inPage":true,"offset":null},{"cursor":21,"time":1796212652441,"pane":"527e0e59-f4ec-480e-bd7f-3626b91fdcc0","type":"pane.loaded","url":"http://127.0.0.1:38189/route/replaced"},{"cursor":22,"time":1796212652442,"pane":"7ef53fad-56a9-4466-bb23-a071e7730ca1","type":"pane.loaded","url":"http://127.0.0.1:38189/route/replaced"},{"cursor":23,"time":1796212653984,"pane":null,"type":"project.led","leader":"b7690a41-9834-44c0-b3ef-49557a86b6eb","url":"http://127.0.0.1:38189/route/replaced#hashed","inPage":true,"offset":null},{"cursor":24,"time":1796212653985,"pane":"527e0e59-f4ec-480e-bd7f-3626b91fdcc0","type":"pane.loaded","url":"http://127.0.0.1:38189/route/replaced#hashed"},{"cursor":25,"time":1796212653986,"pane":"7ef53fad-56a9-4466-bb23-a071e7730ca1","type":"pane.loaded","url":"http://127.0.0.1:38189/route/replaced#hashed"},{"cursor":26,"time":1796212655676,"pane":null,"type":"project.navigated","url":"

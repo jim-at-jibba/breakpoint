@@ -1,0 +1,21 @@
+
+Running 16 tests using 1 worker
+
+  ✓   1 e2e/following.spec.ts:151:5 › a link clicked in one pane moves every pane there, once each, and is one lead (1.4s)
+  ✓   2 e2e/following.spec.ts:197:5 › a redirect is followed to where it landed, and a script setting location is followed (2.0s)
+  ✓   3 e2e/following.spec.ts:227:5 › every page reloading itself at once reloads each pane exactly once (1.3s)
+  ✓   4 e2e/following.spec.ts:245:5 › open, reload, back and forward are the app's own moves, and nothing leads (1.9s)
+  ✓   5 e2e/following.spec.ts:261:5 › a failed pane stays where it is, the others follow, and it says why (2.4s)
+  ✓   6 e2e/following.spec.ts:297:5 › an open websocket in every pane survives following (1.4s)
+  ✓   7 e2e/following.spec.ts:367:5 › pushState, replaceState and a hash change are each followed by every pane, once each, and never move the floor (2.9s)
+  ✓   8 e2e/following.spec.ts:403:5 › a page's own history.back() after two leads steps every pane back, and forward brings them all on (3.1s)
+  ✓   9 e2e/following.spec.ts:437:5 › a target=_blank link clicked in one pane opens in that pane and is followed, and no window is created (1.9s)
+  ✓  10 e2e/following.spec.ts:461:5 › a window.open with no user gesture creates no window, moves no pane, and says so (1.9s)
+  ✓  11 e2e/history.spec.ts:131:5 › open A then B; back puts every pane on A, forward on B, reload reloads each once (1.7s)
+  ✓  12 e2e/history.spec.ts:182:5 › a pane with no entry to step to stays where it is, and the others still move (1.3s)
+  ✓  13 e2e/history.spec.ts:215:5 › a history entry made inside an iframe can be stepped and waited on (922ms)
+  ✓  14 e2e/history.spec.ts:248:5 › a hard reload bypasses the cache and a soft one does not (930ms)
+  ✓  15 e2e/history.spec.ts:269:5 › from a terminal a step is held to the allowed origins; from the window it never is (1.0s)
+  ✓  16 e2e/history.spec.ts:306:5 › the toolbar buttons step every pane, and are offered only where a pane can go (1.0s)
+
+  16 passed (27.4s)
