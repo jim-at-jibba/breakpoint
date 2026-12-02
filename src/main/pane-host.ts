@@ -160,14 +160,9 @@ export class PaneHost {
   private readonly pendingNavigations = new Map<string, string>()
   private pending: PendingGuest | null = null
   /** Per pane, the host-issued navigation that has not yet committed. */
-  private readonly heading = new Map<string, { url: string }>()
+  private readonly heading = new Map<string, { url: string; cause?: 'window' }>()
   /** Per pane, its current guest's history, for following a leader's history step. */
   private readonly histories = new Map<string, HistoryFollower>()
-  /**
-   * A new window opened in place, per guest, until its load starts: the app loads it, but
-   * it is the page's move, so it leads.
-   */
-  private readonly openings = new WeakMap<WebContents, string>()
   /** Guests whose `Page` domain is enabled over our attachment, so `Page.windowOpen` arrives. */
   private readonly pageEnabled = new WeakSet<WebContents>()
   /** Who leads a scroll, and which reports are sync's own or overtaken by a move. */
@@ -332,10 +327,10 @@ export class PaneHost {
     }
   }
 
-  private navigateGuest(pane: string, guest: WebContents, url: string): void {
+  private navigateGuest(pane: string, guest: WebContents, url: string, cause?: 'window'): void {
     if (!this.panes.has(pane) || guest.isDestroyed()) return
     this.pendingNavigations.delete(pane)
-    const target = { url }
+    const target = { url, cause }
     this.heading.set(pane, target)
     void guest.loadURL(url).catch(() => {
       // An aborted load need not commit or report a failure. A newer load owns its own target.
@@ -411,9 +406,8 @@ export class PaneHost {
       this.panes.windowDenied(pane, url, decision.reason)
       return
     }
-    this.openings.set(guest, url)
     this.panes.loading(pane)
-    this.navigateGuest(pane, guest, url)
+    this.navigateGuest(pane, guest, url, 'window')
   }
 
   /**
@@ -508,9 +502,9 @@ export class PaneHost {
         // A link, a form, a script setting `location`, the page's own reload or history
         // step, a new window it opened in place. Navigation, a step and a follow are the
         // app's, and no frame starts those.
-        const opening = this.openings.get(guest)
-        this.openings.delete(guest)
-        leading = event.initiator != null || opening === event.url
+        const target = this.heading.get(pane)
+        leading =
+          event.initiator != null || (target?.cause === 'window' && target.url === event.url)
         if (current()) this.panes.loading(pane)
       }
     )
@@ -584,11 +578,14 @@ export class PaneHost {
       committed = url
       const offset = stepped()
       if (!current()) return
-      // A follow arriving at a fragment of the document it is on.
-      if (this.heading.get(pane)?.url === url) {
+      const target = this.heading.get(pane)
+      if (target?.url === url) {
         this.heading.delete(pane)
         pendingHistoryIndex = null
         this.panes.loaded(pane, url)
+        if (target.cause === 'window' && url !== from) {
+          this.lead(pane, url, { inPage: true, offset })
+        }
         return
       }
       // The app's own step onto an entry of this document.

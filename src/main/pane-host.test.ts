@@ -1348,6 +1348,21 @@ describe('following', () => {
       expect(tablet.loadURL.mock.calls).toEqual([[opened]])
     })
 
+    it('leads when a window opens at a fragment of the current document', () => {
+      const [mobile, tablet] = [followGuest(), followGuest()]
+      const { ids, led, loaded, host } = followingPanes([mobile, tablet])
+      const fragment = `${mobile.at.url}#section`
+      windowOpened(host, ids[0], mobile.guest, { url: fragment, userGesture: true })
+      mobile.route(fragment)
+      tablet.route(fragment)
+
+      expect(loaded).toHaveBeenCalledWith(ids[0], fragment)
+      expect(tablet.loadURL.mock.calls).toEqual([[fragment]])
+      expect(led.mock.calls).toEqual([
+        [{ leader: ids[0], url: fragment, stayed: [], inPage: true, offset: null }]
+      ])
+    })
+
     it('moves nothing without a gesture, and says so', () => {
       const [mobile, tablet] = [followGuest(), followGuest()]
       const { ids, led, windowDenied, host } = followingPanes([mobile, tablet])
