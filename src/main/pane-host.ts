@@ -319,6 +319,7 @@ export class PaneHost {
   }
 
   private bind({ pane, guest, src }: GuestBinding): void {
+    this.leads.forget(pane)
     this.guests.set(pane, guest)
     const current = (): boolean => this.isCurrent(pane, guest)
 

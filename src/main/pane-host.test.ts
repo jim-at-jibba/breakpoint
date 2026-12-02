@@ -696,6 +696,7 @@ describe('scroll sync', () => {
     ids: string[]
     feed: StateFeed
     panes: Record<'emulated' | 'scrollFailed' | 'scrollInstalled', ReturnType<typeof vi.fn>>
+    bindGuest(pane: string, guest: WebContents): void
   } {
     const project = createProject('/repos/shop')
     const ids = project.panes.slice(0, guests.length).map((pane) => pane.id)
@@ -725,10 +726,10 @@ describe('scroll sync', () => {
       guest: WebContents
       src: string
     }) => void
-    guests.forEach(({ guest }, index) => {
-      bind.call(host, { pane: ids[index], guest, src: project.startUrl })
-    })
-    return { ids, feed, panes }
+    const bindGuest = (pane: string, guest: WebContents): void =>
+      bind.call(host, { pane, guest, src: project.startUrl })
+    guests.forEach(({ guest }, index) => bindGuest(ids[index], guest))
+    return { ids, feed, panes, bindGuest }
   }
 
   function say(attachment: EventEmitter, message: unknown, executionContextId = 7): void {
@@ -795,6 +796,25 @@ describe('scroll sync', () => {
       }
     ])
     expect(evaluations(desktop)).toHaveLength(2)
+  })
+
+  it('lets a replacement guest lead before it receives any sync moves', async () => {
+    const mobile = fakeGuest()
+    const tablet = fakeGuest()
+    const { panes, ids, bindGuest } = syncedPanes([mobile, tablet])
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalledTimes(2))
+    say(mobile.attachment, { type: 'installed' })
+    say(tablet.attachment, { type: 'installed' })
+    const scroll = { type: 'scroll', top: 500, max: 1000, seen: 0, synced: false }
+    say(mobile.attachment, scroll)
+    expect(evaluations(tablet)).toHaveLength(1)
+
+    const replacement = fakeGuest()
+    bindGuest(ids[1], replacement.guest)
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalledTimes(3))
+    say(replacement.attachment, { type: 'installed' })
+    say(replacement.attachment, { ...scroll, top: 800 })
+    expect(evaluations(mobile)).toHaveLength(1)
   })
 
   it('leaves the other panes where they are with scroll sync off, and moves them once it is on', async () => {
