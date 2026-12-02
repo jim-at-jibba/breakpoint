@@ -2,6 +2,7 @@ import { realpath, stat } from 'node:fs/promises'
 import type { CertificateState } from '../../shared/certificates'
 import type { EventLog } from '../../shared/event-log'
 import { clampZoom } from '../../shared/canvas'
+import type { Lead } from '../../shared/following'
 import { rotateSize, type Step } from '../../shared/panes'
 import { paneFromPreset, paneFromSize, presetById, type PaneDraft } from '../../shared/presets'
 import {
@@ -246,6 +247,25 @@ export class ProjectService {
    */
   step(step: Step, surface: Surface): Promise<Stepped> {
     return this.enqueue(async () => this.stepPanes(step, surface))
+  }
+
+  /**
+   * A pane of the open project took itself somewhere and the others that could were sent
+   * after it (following, [ADR-0029]). One entry names the leader and where it went, and
+   * one per pane that stayed says why. With the log not preserved, the Console's floor
+   * moves to the lead as it does to a navigation ([ADR-0022]).
+   *
+   * The project's stored URL does not move: only navigation moves it. Not queued: the
+   * panes have already moved, and the entry says so in the order it happened.
+   */
+  lead({ leader, url, stayed }: Lead): void {
+    const project = this.current
+    if (!project?.panes.some((pane) => pane.id === leader)) return
+    const led = this.log.append(null, { type: 'project.led', leader, url })
+    this.appState.navigated(led.cursor)
+    for (const { pane, reason } of stayed) {
+      this.log.append(pane, { type: 'pane.notFollowed', leader, url, reason })
+    }
   }
 
   /** Replaces the origins automation may navigate to, and keeps them with the project. */

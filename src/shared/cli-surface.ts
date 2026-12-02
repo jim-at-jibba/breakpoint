@@ -9,6 +9,7 @@ import {
   type LogRead,
   type SourceLocation
 } from './event-log'
+import type { FollowRefusal } from './following'
 import { formatDpr } from './pane-header'
 import { describeDegradation, type LoadState, type Step } from './panes'
 import { looksLikePath } from './paths'
@@ -339,6 +340,12 @@ const STEP_DESCRIPTIONS: Readonly<Record<Step, string>> = {
   hardReload: 'every pane reloaded, bypassing the cache'
 }
 
+/** Why a pane stayed behind when another led, as the log says it. */
+const NOT_FOLLOWED: Readonly<Record<FollowRefusal, string>> = {
+  held: 'held on a certificate decision',
+  failed: 'its page had failed to load'
+}
+
 const STEP_VERBS: Readonly<Record<Step, string>> = {
   back: 'Stepped back',
   forward: 'Stepped forward',
@@ -466,6 +473,8 @@ function describeEntry(entry: Entry): string {
       return `refused: ${entry.url} is outside the project's allowed origins`
     case 'project.stepped':
       return STEP_DESCRIPTIONS[entry.step]
+    case 'project.led':
+      return `pane ${entry.leader} went to ${entry.url}; every pane that could followed`
     case 'project.originsChanged':
       return `allowed origins ${entry.origins.length === 0 ? 'none' : entry.origins.join(', ')}`
     case 'certificate.trusted':
@@ -494,6 +503,8 @@ function describeEntry(entry: Entry): string {
       return `loaded ${entry.url}`
     case 'pane.loadFailed':
       return `could not load ${entry.url}: ${entry.code} ${entry.message}`
+    case 'pane.notFollowed':
+      return `stayed when pane ${entry.leader} went to ${entry.url}: ${NOT_FOLLOWED[entry.reason]}`
     case 'pane.geometryMismatch':
       return `degraded: ${entry.message}`
     case 'pane.geometryMatched':

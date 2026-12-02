@@ -810,3 +810,42 @@ describe('the project list the switcher reads', () => {
     expect((await service.list()).projects).toHaveLength(1)
   })
 })
+
+describe('a pane leading', () => {
+  it('writes one entry for the lead and one per pane that stayed, and moves the floor once', async () => {
+    const opened = await service.open(shop)
+    const [mobile, tablet, desktop] = opened.project!.panes
+    const url = 'http://localhost:3000/next'
+    const before = log.cursor
+
+    service.lead({ leader: mobile.id, url, stayed: [{ pane: desktop.id, reason: 'held' }] })
+
+    const entries = log.read({ since: before }).entries
+    expect(entries).toEqual([
+      expect.objectContaining({ type: 'project.led', pane: null, leader: mobile.id, url }),
+      expect.objectContaining({
+        type: 'pane.notFollowed',
+        pane: desktop.id,
+        leader: mobile.id,
+        url,
+        reason: 'held'
+      })
+    ])
+    expect(entries.some((entry) => entry.pane === tablet.id)).toBe(false)
+    expect(navigations).toEqual([entries[0].cursor])
+    // Both are changes: where the panes went, and which were left behind.
+    expect(log.read({ since: before, changes: true }).entries).toHaveLength(2)
+    // A follow never moves where the project points.
+    expect(service.snapshot().project?.startUrl).toBe(opened.project!.startUrl)
+  })
+
+  it('records nothing for a pane that is not in the open project', async () => {
+    await service.open(shop)
+    const before = log.cursor
+
+    service.lead({ leader: 'gone', url: 'http://localhost:3000/next', stayed: [] })
+
+    expect(log.read({ since: before }).entries).toEqual([])
+    expect(navigations).toEqual([])
+  })
+})

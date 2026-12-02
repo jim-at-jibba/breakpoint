@@ -129,6 +129,22 @@ inside itself since.
 
 Where the project points is kept with the project, so it reopens where you left it.
 
+#### Following
+
+A pane whose page takes itself somewhere — a link, a redirect, a script setting
+`location` — leads, and every other pane follows it by loading the URL it landed on, after
+any redirect. It is always on. Moves the app makes itself — `open`, `back`, `forward` and
+`reload`, and the same controls in the window — are not leads, and neither is a pane
+arriving where it followed to, so following never loops. A pane already at the leader's
+URL does not follow, which is why a dev server's full reload, with every page reloading
+itself, reloads each pane once.
+
+A lead is logged once, as `project.led` naming the leader and the URL, and each pane's
+arrival follows as `pane.loaded`. A pane waiting on a certificate decision, or whose page
+had failed to load, stays as it is while the others go, and says so in `pane.notFollowed`.
+Following never moves where the project points, and with the Console's log not preserved
+a lead clears it as navigating does.
+
 #### Allowed origins
 
 A project stores the origins **automation** may navigate it to. `breakpoint open` is held
@@ -383,6 +399,7 @@ The app's own entries carry `"pane": null`:
 | `project.navigated` | `url` | Every pane was pointed at `url`, as expanded |
 | `project.navigationRefused` | `url` | `breakpoint open`, `back`, `forward` or `reload` would have taken a pane to an origin the project does not allow, and no pane moved |
 | `project.stepped` | `step` | Every pane that could took one step through its own history — `back` or `forward` — or reloaded — `reload` or `hardReload` |
+| `project.led` | `leader`, `url` | The pane `leader` took itself to `url` — a link, a redirect, a script setting `location` — and every other pane that could followed it there |
 | `project.originsChanged` | `origins` | The allowed origins were replaced, as now stored |
 | `project.layoutChanged` | `layout`, `focusedPane` | The panes were rearranged |
 | `project.zoomChanged` | `zoom` | The canvas zoom changed; may be `"fit"` |
@@ -404,6 +421,7 @@ Pane entries are tagged with the pane's `id`:
 | `pane.scrollRecovered` | none | Scroll sync's script reported in again on a pane that had been degraded with cause `scroll` |
 | `pane.loaded` | `url` | The pane finished loading `url` |
 | `pane.loadFailed` | `url`, `code`, `message` | The pane could not load `url`. `code` is Chromium's net error, such as `-102` |
+| `pane.notFollowed` | `leader`, `url`, `reason` | The pane stayed where it was when `leader` led to `url`. `reason` is `held` (waiting on a certificate decision) or `failed` (its page had failed to load) |
 | `pane.geometryMismatch` | `expected`, `measured`, `message` | The pane's element is not drawn at its declared size times the zoom. Both sizes are `{ "width", "height" }` in screen pixels |
 | `pane.geometryMatched` | none | A mismatched pane is drawn at its declared size again |
 | `pane.destroyed` | none | The pane's page went away: the pane was removed, or another project opened |
@@ -502,9 +520,11 @@ These are changes:
   `pane.scrollRecovered`)
 - an emulation override refused, and working again (`pane.emulationFailed`,
   `pane.emulationRecovered`)
-- a navigation, a navigation refused, a step back, forward or reload, and every page a
-  pane arrived at, reloads included (`project.navigated`, `project.navigationRefused`,
-  `project.stepped`, `pane.loaded`)
+- a navigation, a navigation refused, a step back, forward or reload, a pane leading the
+  others somewhere, and every page a pane arrived at, reloads included
+  (`project.navigated`, `project.navigationRefused`, `project.stepped`, `project.led`,
+  `pane.loaded`)
+- a pane left behind when another led (`pane.notFollowed`)
 - a pane held on a certificate (`certificate.prompted`)
 
 A recovery is a change because a read that reported the failure and never its end would
