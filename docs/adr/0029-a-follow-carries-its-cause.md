@@ -27,3 +27,7 @@ With the log not preserved, a lead moves the Console's display floor as navigati
 
 A dev server's full reload makes every pane lead at once, each to the URL every other pane
 is already on. Nobody follows, and each lead is still recorded.
+
+The alternative, in which a follow is always the developer's, was rejected. It would let an agent's click in one pane carry every other pane past the allow-list.
+
+Followers load the leader's URL rather than replaying the route change inside the page. Replaying `pushState` and dispatching `popstate` is quicker and keeps the app's state. It only works with routers that accept history state they did not write, and the Next.js App Router does not. When the page takes a back or forward step itself (#93), it is followed as the same step where that step lands on the leader's URL, and as a load where it does not, so the panes' forward histories stay alike.
