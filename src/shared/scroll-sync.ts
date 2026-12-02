@@ -103,11 +103,12 @@ export function readScrollMessage(payload: unknown): ScrollMessage | null {
     type === 'scroll' &&
     isPixels(top) &&
     isPixels(max) &&
+    typeof seen === 'number' &&
     Number.isSafeInteger(seen) &&
-    (seen as number) >= 0 &&
+    seen >= 0 &&
     typeof synced === 'boolean'
   ) {
-    return { type, top, max, seen: seen as number, synced }
+    return { type, top, max, seen, synced }
   }
   return null
 }

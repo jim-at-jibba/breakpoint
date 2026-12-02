@@ -298,10 +298,11 @@ function runScript({ inFrame = false, height = 3000 } = {}): Page {
     scrolledTo,
     scrollTo,
     scrollBy: (delta) => scrollTo(root.scrollTop + delta),
-    take: () =>
-      sent
-        .slice(taken, (taken = sent.length))
-        .map((message) => readScrollMessage(JSON.stringify(message))!),
+    take: () => {
+      const pending = sent.slice(taken)
+      taken = sent.length
+      return pending.map((message) => readScrollMessage(JSON.stringify(message))!)
+    },
     apply: (ratio, move = 1) =>
       (world[SCROLL_APPLY] as (ratio: number, move: number) => unknown)(ratio, move)
   }
