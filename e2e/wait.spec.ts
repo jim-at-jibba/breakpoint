@@ -185,7 +185,8 @@ test('state --json carries the project, URL, panes, layout, zoom and cursor', as
         colorScheme: 'applied'
       },
       degraded: [],
-      errors: 0
+      errors: 0,
+      history: { back: false, forward: false }
     })
   }
 })

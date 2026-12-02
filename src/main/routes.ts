@@ -17,6 +17,7 @@ import {
   type Surface
 } from '../shared/routes'
 import { MAX_EXPANSION_DEPTH } from '../shared/console'
+import { MAX_SETTLE_TIMEOUT_MS } from '../shared/settle'
 import { isThemePreference } from '../shared/theme'
 import { isPanelSide, isPanelSize } from '../shared/panel'
 import { expandUrl } from '../shared/urls'
@@ -26,6 +27,7 @@ import { CertificateService } from './services/certificate-service'
 import { PaneService } from './services/pane-service'
 import { PresetService } from './services/preset-service'
 import { ProjectService } from './services/project-service'
+import { SettleService } from './services/settle-service'
 import { SourceService } from './services/source-service'
 
 /**
@@ -432,6 +434,21 @@ function expectNavigation(raw: unknown): ParamsOk<'project.navigate'> | ParamsBa
   return { ok: true, params: { url: expanded } }
 }
 
+/** Nothing, which is a soft reload, or `{ hard }`. */
+function expectReload(raw: unknown): ParamsOk<'project.reload'> | ParamsBad {
+  if (raw === undefined || raw === null) return { ok: true, params: { hard: false } }
+  const shape = 'this route takes { hard }, optional'
+  const setting = asParams(raw)
+  if (!setting) return { ok: false, message: shape }
+  const unknown = unknownFields(setting, ['hard'])
+  if (unknown.length > 0) return { ok: false, message: `${shape}, not ${unknown.join(', ')}` }
+  const { hard } = setting
+  if (hard !== undefined && typeof hard !== 'boolean') {
+    return { ok: false, message: 'hard must be a boolean' }
+  }
+  return { ok: true, params: { hard: hard === true } }
+}
+
 function expectAllowedOrigins(raw: unknown): ParamsOk<'project.setAllowedOrigins'> | ParamsBad {
   const shape = 'this route takes { origins }: an array of http or https origins'
   const setting = asParams(raw)
@@ -556,6 +573,18 @@ function expectPreserveLogSetting(raw: unknown): ParamsOk<'app.setPreserveLog'> 
   return { ok: true, params: { preserveLog } }
 }
 
+function expectScrollSyncSetting(raw: unknown): ParamsOk<'app.setScrollSync'> | ParamsBad {
+  const shape = 'this route takes { enabled }: whether scrolling one pane scrolls the others'
+  const setting = asParams(raw)
+  if (!setting) return { ok: false, message: shape }
+  const unknown = unknownFields(setting, ['enabled'])
+  if (unknown.length > 0) return { ok: false, message: `${shape}, not ${unknown.join(', ')}` }
+
+  const { enabled } = setting
+  if (typeof enabled !== 'boolean') return { ok: false, message: shape }
+  return { ok: true, params: { enabled } }
+}
+
 function expectZoomSetting(raw: unknown): ParamsOk<'project.setZoom'> | ParamsBad {
   const shape = 'this route takes { zoom }: a number of percent, or "fit"'
   const setting = asParams(raw)
@@ -570,6 +599,32 @@ function expectZoomSetting(raw: unknown): ParamsOk<'project.setZoom'> | ParamsBa
     return { ok: false, message: shape }
   }
   return { ok: true, params: { zoom } }
+}
+
+const SETTLE_SHAPE = 'this route takes { timeout }, optionally: how long to wait, in milliseconds'
+
+function expectSettleRequest(raw: unknown): ParamsOk<'project.settle'> | ParamsBad {
+  if (raw === undefined || raw === null) return { ok: true, params: {} }
+  const request = asParams(raw)
+  if (!request) return { ok: false, message: SETTLE_SHAPE }
+  const unknown = unknownFields(request, ['timeout'])
+  if (unknown.length > 0)
+    return { ok: false, message: `${SETTLE_SHAPE}, not ${unknown.join(', ')}` }
+
+  const { timeout } = request
+  if (timeout === undefined) return { ok: true, params: {} }
+  if (
+    typeof timeout !== 'number' ||
+    !Number.isSafeInteger(timeout) ||
+    timeout <= 0 ||
+    timeout > MAX_SETTLE_TIMEOUT_MS
+  ) {
+    return {
+      ok: false,
+      message: `timeout must be a whole number of milliseconds from 1 to ${MAX_SETTLE_TIMEOUT_MS}`
+    }
+  }
+  return { ok: true, params: { timeout } }
 }
 
 export interface DispatchResult {
@@ -591,6 +646,8 @@ export interface Services {
   panes: PaneService
   presets: PresetService
   project: ProjectService
+  /** What `project.settle` waits on. Its own service: settling reads the panes and the log. */
+  settle: SettleService
   sources: SourceService
 }
 
@@ -619,6 +676,10 @@ export function createRouteTable(services: Services): RouteTable {
       handle: async ({ preserveLog }) => ({
         payload: await services.app.setPreserveLog(preserveLog)
       })
+    },
+    'app.setScrollSync': {
+      parseParams: expectScrollSyncSetting,
+      handle: async ({ enabled }) => ({ payload: await services.app.setScrollSync(enabled) })
     },
     'app.setSwitcher': {
       parseParams: expectSwitcherSetting,
@@ -688,6 +749,18 @@ export function createRouteTable(services: Services): RouteTable {
       parseParams: expectNoParams,
       handle: async () => ({ payload: await services.presets.list() })
     },
+    'project.back': {
+      parseParams: expectNoParams,
+      handle: async (_params, { surface }) => ({
+        payload: await services.project.step('back', surface)
+      })
+    },
+    'project.forward': {
+      parseParams: expectNoParams,
+      handle: async (_params, { surface }) => ({
+        payload: await services.project.step('forward', surface)
+      })
+    },
     'project.list': {
       parseParams: expectNoParams,
       handle: async () => ({ payload: await services.project.list() })
@@ -702,6 +775,12 @@ export function createRouteTable(services: Services): RouteTable {
       parseParams: expectPath,
       handle: async ({ path }) => ({ payload: await services.project.open(path) })
     },
+    'project.reload': {
+      parseParams: expectReload,
+      handle: async (params, { surface }) => ({
+        payload: await services.project.step(params?.hard ? 'hardReload' : 'reload', surface)
+      })
+    },
     'project.setAllowedOrigins': {
       parseParams: expectAllowedOrigins,
       handle: async ({ origins }) => ({
@@ -715,6 +794,10 @@ export function createRouteTable(services: Services): RouteTable {
     'project.setZoom': {
       parseParams: expectZoomSetting,
       handle: async ({ zoom }) => ({ payload: await services.project.setZoom(zoom) })
+    },
+    'project.settle': {
+      parseParams: expectSettleRequest,
+      handle: async ({ timeout }) => ({ payload: await services.settle.settle(timeout) })
     },
     'project.state': {
       parseParams: expectNoParams,

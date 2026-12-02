@@ -3,6 +3,7 @@ import { EventLog, type LogRead } from '../shared/event-log'
 import type { RouteResponse } from '../shared/protocol'
 import type { Navigation, Surface } from '../shared/routes'
 import { createDispatch, createRouteTable, type Dispatch, type Services } from './routes'
+import { RouteError } from './route-error'
 
 /**
  * The route table's own end of navigation: what it makes of the params, and that the
@@ -17,6 +18,7 @@ interface Dispatcher {
   navigate: ReturnType<typeof vi.fn<Navigate>>
   setAllowedOrigins: ReturnType<typeof vi.fn>
   list: ReturnType<typeof vi.fn>
+  step: ReturnType<typeof vi.fn>
 }
 
 /** The table over a project service that records what reached it and nothing more. */
@@ -24,12 +26,14 @@ function dispatcher(): Dispatcher {
   const navigate = vi.fn<Navigate>().mockResolvedValue({ url: 'http://localhost:3000/', panes: [] })
   const setAllowedOrigins = vi.fn().mockResolvedValue({ origins: [] })
   const list = vi.fn().mockResolvedValue({ projects: [] })
-  const project = { navigate, setAllowedOrigins, list }
+  const step = vi.fn().mockResolvedValue({ step: 'back', panes: [], stayed: [] })
+  const project = { navigate, setAllowedOrigins, list, step }
   return {
     dispatch: createDispatch(createRouteTable({ project } as unknown as Services)),
     navigate,
     setAllowedOrigins,
-    list
+    list,
+    step
   }
 }
 
@@ -111,6 +115,38 @@ describe('project.navigate', () => {
     )
 
     expect(response, why).toMatchObject({ ok: false, error: { code: 'INVALID_PARAMS' } })
+  })
+})
+
+describe('back, forward and reload', () => {
+  it.each([
+    ['project.back', undefined, 'back'],
+    ['project.forward', undefined, 'forward'],
+    ['project.reload', undefined, 'reload'],
+    ['project.reload', {}, 'reload'],
+    ['project.reload', { hard: false }, 'reload'],
+    ['project.reload', { hard: true }, 'hardReload']
+  ])('%s with %j steps every pane: %s', async (route, params, step) => {
+    const { dispatch, step: stepped } = dispatcher()
+
+    const { response } = await dispatch({ id: '1', route, params }, { surface: 'cli' })
+
+    expect(response).toMatchObject({ ok: true })
+    expect(stepped).toHaveBeenCalledWith(step, 'cli')
+  })
+
+  it.each([
+    ['project.back', { hard: true }],
+    ['project.reload', { hard: 'yes' }],
+    ['project.reload', { hard: true, pane: 'a' }],
+    ['project.reload', 'hard']
+  ])('%s refuses %j without reaching the service', async (route, params) => {
+    const { dispatch, step } = dispatcher()
+
+    const { response } = await dispatch({ id: '1', route, params }, { surface: 'window' })
+
+    expect(response).toMatchObject({ ok: false, error: { code: 'INVALID_PARAMS' } })
+    expect(step).not.toHaveBeenCalled()
   })
 })
 
@@ -443,6 +479,43 @@ describe('app.setPreserveLog', () => {
   })
 })
 
+describe('app.setScrollSync', () => {
+  function scrollDispatcher(): { dispatch: Dispatch; setScrollSync: ReturnType<typeof vi.fn> } {
+    const setScrollSync = vi.fn().mockResolvedValue({ enabled: false })
+    return {
+      dispatch: createDispatch(createRouteTable({ app: { setScrollSync } } as unknown as Services)),
+      setScrollSync
+    }
+  }
+
+  it.each([true, false])('hands %j to the service', async (enabled) => {
+    const { dispatch, setScrollSync } = scrollDispatcher()
+
+    const { response } = await dispatch(
+      { id: '1', route: 'app.setScrollSync', params: { enabled } },
+      { surface: 'cli' }
+    )
+
+    expect(response.ok).toBe(true)
+    expect(setScrollSync).toHaveBeenCalledWith(enabled)
+  })
+
+  it.each([undefined, {}, { enabled: 'off' }, { enabled: 1 }, { enabled: true, pane: 'a' }])(
+    'refuses %j without reaching the service',
+    async (params) => {
+      const { dispatch, setScrollSync } = scrollDispatcher()
+
+      const { response } = await dispatch(
+        { id: '1', route: 'app.setScrollSync', params },
+        { surface: 'window' }
+      )
+
+      expect(response).toMatchObject({ ok: false, error: { code: 'INVALID_PARAMS' } })
+      expect(setScrollSync).not.toHaveBeenCalled()
+    }
+  )
+})
+
 describe('app.setSwitcher', () => {
   interface SwitcherDispatcher {
     dispatch: Dispatch
@@ -750,5 +823,67 @@ describe('log.read', () => {
     const response = await read(params)
     expect(response).toMatchObject({ ok: false, error: { code: 'INVALID_PARAMS' } })
     expect(response.ok === false && response.error.message).toContain(message)
+  })
+})
+
+describe('project.settle', () => {
+  function settleDispatcher(): { dispatch: Dispatch; settle: ReturnType<typeof vi.fn> } {
+    const settle = vi.fn().mockResolvedValue({ cursor: 3 })
+    return {
+      dispatch: createDispatch(createRouteTable({ settle: { settle } } as unknown as Services)),
+      settle
+    }
+  }
+
+  it.each([
+    [undefined, undefined],
+    [{}, undefined],
+    [{ timeout: 2_000 }, 2_000]
+  ])('hands %j to the service as a timeout of %j', async (params, timeout) => {
+    const { dispatch, settle } = settleDispatcher()
+
+    const { response } = await dispatch(
+      { id: '1', route: 'project.settle', params },
+      { surface: 'cli' }
+    )
+
+    expect(response).toEqual({ id: '1', ok: true, data: { cursor: 3 } })
+    expect(settle).toHaveBeenCalledWith(timeout)
+  })
+
+  it.each([
+    { timeout: 0 },
+    { timeout: -1 },
+    { timeout: 1.5 },
+    { timeout: '2000' },
+    { timeout: 600_001 },
+    { wait: 2_000 },
+    [2_000]
+  ])('refuses %j without reaching the service', async (params) => {
+    const { dispatch, settle } = settleDispatcher()
+
+    const { response } = await dispatch(
+      { id: '1', route: 'project.settle', params },
+      { surface: 'cli' }
+    )
+
+    expect(response).toMatchObject({ ok: false, error: { code: 'INVALID_PARAMS' } })
+    expect(settle).not.toHaveBeenCalled()
+  })
+
+  it('carries a timeout out as TIMEOUT, with the unsettled panes in its details', async () => {
+    const panes = [{ pane: 'p', name: 'Mobile', reason: { kind: 'inFlight', requests: 1 } }]
+    const settle = vi
+      .fn()
+      .mockRejectedValue(new RouteError('TIMEOUT', 'the panes did not settle', { panes }))
+    const dispatch = createDispatch(createRouteTable({ settle: { settle } } as unknown as Services))
+
+    const { response } = await dispatch({ id: '1', route: 'project.settle' }, { surface: 'cli' })
+
+    expect(response).toEqual({
+      id: '1',
+      ok: false,
+      error: { code: 'TIMEOUT', message: 'the panes did not settle', details: { panes } }
+    })
   })
 })

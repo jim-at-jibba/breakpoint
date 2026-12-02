@@ -1,6 +1,7 @@
 import type { CertificateTrustReason } from './certificates'
 import type { EmulationCapability, EmulationChanges } from './emulation'
-import type { Size } from './panes'
+import type { FollowRefusal } from './following'
+import type { Size, Step } from './panes'
 import type { Layout, Zoom } from './project'
 import {
   jsonByteLength,
@@ -66,6 +67,19 @@ export type ProjectEntryBody =
    * origins and no pane moved ([ADR-0013]).
    */
   | { readonly type: 'project.navigationRefused'; readonly url: string }
+  /**
+   * Every pane that could took one step through its own history, or reloaded. Untagged
+   * like a navigation; each pane's own load follows as `pane.loaded` or `pane.loadFailed`,
+   * and a pane with nowhere to step writes nothing.
+   */
+  | { readonly type: 'project.stepped'; readonly step: Step }
+  /**
+   * A pane took itself somewhere — a link, a redirect, a script setting `location` — and
+   * every other pane that could was sent after it (following, [ADR-0029]). Untagged like a
+   * navigation, naming the pane that led; each pane's own load follows as `pane.loaded` or
+   * `pane.loadFailed`, and a pane that did not follow says so in `pane.notFollowed`.
+   */
+  | { readonly type: 'project.led'; readonly leader: string; readonly url: string }
   /** The origins automation may navigate to were replaced, as now stored. */
   | { readonly type: 'project.originsChanged'; readonly origins: readonly string[] }
   /**
@@ -143,7 +157,25 @@ export type PaneEntryBody =
    * one outcome worse than a visible failure ([ADR-0019]).
    */
   | { readonly type: 'pane.consoleFailed'; readonly message: string }
+  /**
+   * Scroll sync's script could not be installed, or never reported installing on the page,
+   * so the pane neither leads nor follows a scroll (#96). Degraded rather than silently
+   * unsynced. Written when it starts failing or fails differently.
+   */
+  | { readonly type: 'pane.scrollFailed'; readonly message: string }
+  /** The scroll script reported installing on a pane degraded for want of it. */
+  | { readonly type: 'pane.scrollRecovered' }
   | { readonly type: 'pane.loaded'; readonly url: string }
+  /**
+   * The pane stayed where it was when `leader` led to `url`: it was held on a certificate
+   * decision, or its page had failed to load ([ADR-0029]).
+   */
+  | {
+      readonly type: 'pane.notFollowed'
+      readonly leader: string
+      readonly url: string
+      readonly reason: FollowRefusal
+    }
   | {
       readonly type: 'pane.loadFailed'
       readonly url: string
@@ -262,6 +294,8 @@ const CHANGE_KINDS: Readonly<Record<EntryBody['type'], boolean>> = {
   'project.zoomChanged': false,
   'project.navigated': true,
   'project.navigationRefused': true,
+  'project.stepped': true,
+  'project.led': true,
   'project.originsChanged': false,
   'certificate.trusted': false,
   // A pane held on a certificate did not arrive where it was sent.
@@ -276,10 +310,14 @@ const CHANGE_KINDS: Readonly<Record<EntryBody['type'], boolean>> = {
   'pane.attachFailed': true,
   'pane.detached': true,
   'pane.consoleFailed': true,
+  'pane.scrollFailed': true,
+  'pane.scrollRecovered': true,
   // Where each pane's page went: a navigation, a link followed, a reload, or a new pane's
   // first load, which is the page arriving somewhere the agent has not seen it yet.
   'pane.loaded': true,
   'pane.loadFailed': true,
+  // A pane left behind is a pane not showing what the others are.
+  'pane.notFollowed': true,
   'pane.geometryMismatch': true,
   'pane.geometryMatched': true,
   'pane.emulationChanged': false,
@@ -603,6 +641,10 @@ function copyBody(body: EntryBody): EntryBody {
     case 'project.navigated':
     case 'project.navigationRefused':
       return { type: body.type, url: body.url }
+    case 'project.stepped':
+      return { type: body.type, step: body.step }
+    case 'project.led':
+      return { type: body.type, leader: body.leader, url: body.url }
     case 'project.originsChanged':
       return { type: body.type, origins: Object.freeze([...body.origins]) }
     case 'certificate.trusted':
@@ -645,9 +687,12 @@ function copyBody(body: EntryBody): EntryBody {
     case 'pane.detached':
       return { type: body.type, reason: body.reason }
     case 'pane.consoleFailed':
+    case 'pane.scrollFailed':
       return { type: body.type, message: body.message }
     case 'pane.loadFailed':
       return { type: body.type, url: body.url, code: body.code, message: body.message }
+    case 'pane.notFollowed':
+      return { type: body.type, leader: body.leader, url: body.url, reason: body.reason }
     case 'pane.geometryMismatch':
       return {
         type: body.type,
@@ -662,6 +707,7 @@ function copyBody(body: EntryBody): EntryBody {
     case 'pane.emulationRecovered':
       return { type: body.type, capability: body.capability }
     case 'pane.geometryMatched':
+    case 'pane.scrollRecovered':
     case 'pane.removed':
     case 'pane.destroyed':
       return { type: body.type }

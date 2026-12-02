@@ -2,7 +2,8 @@ import { realpath, stat } from 'node:fs/promises'
 import type { CertificateState } from '../../shared/certificates'
 import type { EventLog } from '../../shared/event-log'
 import { clampZoom } from '../../shared/canvas'
-import { rotateSize } from '../../shared/panes'
+import type { Lead } from '../../shared/following'
+import { rotateSize, type Step } from '../../shared/panes'
 import { paneFromPreset, paneFromSize, presetById, type PaneDraft } from '../../shared/presets'
 import {
   createAdHocProject,
@@ -16,7 +17,7 @@ import {
   type Zoom
 } from '../../shared/project'
 import type { ProjectListing } from '../../shared/project-listing'
-import type { LayoutSetting, LayoutState, Navigation, Surface } from '../../shared/routes'
+import type { LayoutSetting, LayoutState, Navigation, Stepped, Surface } from '../../shared/routes'
 import { isOriginAllowed, normaliseOrigins, sameOrigins } from '../../shared/urls'
 import type { StateSnapshot, SwitcherState } from '../../shared/state'
 import type { ThemeState } from '../../shared/theme'
@@ -28,6 +29,7 @@ import type { StateFeed } from '../state-feed'
 import type { PaneAddition, PaneService, PaneUpdate } from './pane-service'
 import type { PresetService } from './preset-service'
 import type { ProjectStore } from './project-store'
+import type { ScrollSyncState } from '../../shared/scroll-sync'
 
 /**
  * Projects: the repo the developer is working on and everything Breakpoint remembers
@@ -61,6 +63,8 @@ export interface SnapshotApp {
   panel(): PanelState
   /** The Console's display floor, and whether navigating moves it. */
   console(): ConsoleDisplay
+  /** Whether scrolling one pane scrolls the others ([#96]). */
+  scrollSync(): ScrollSyncState
   /**
    * The project navigated, recorded in the log at `position`. Moves the Console's floor
    * there when the log is not preserved, and does nothing else ([ADR-0022]).
@@ -232,6 +236,38 @@ export class ProjectService {
     return this.enqueue(() => this.pointPanes(url, surface))
   }
 
+  /**
+   * Every pane takes one step through its own history, or reloads where it is. There is
+   * no project history, and the project's stored URL does not move: only navigation
+   * moves it. A pane with nowhere to step stays where it is, and the others still go.
+   *
+   * From the CLI it is held to the allowed origins as navigation is: if any pane's step
+   * would land outside them, the whole step is refused and no pane moves, so an agent
+   * never leaves the panes half-stepped. From the window it never is ([ADR-0013]).
+   */
+  step(step: Step, surface: Surface): Promise<Stepped> {
+    return this.enqueue(async () => this.stepPanes(step, surface))
+  }
+
+  /**
+   * A pane of the open project took itself somewhere and the others that could were sent
+   * after it (following, [ADR-0029]). One entry names the leader and where it went, and
+   * one per pane that stayed says why. With the log not preserved, the Console's floor
+   * moves to the lead as it does to a navigation ([ADR-0022]).
+   *
+   * The project's stored URL does not move: only navigation moves it. Not queued: the
+   * panes have already moved, and the entry says so in the order it happened.
+   */
+  lead({ leader, url, stayed }: Lead): void {
+    const project = this.current
+    if (!project?.panes.some((pane) => pane.id === leader)) return
+    const led = this.log.append(null, { type: 'project.led', leader, url })
+    this.appState.navigated(led.cursor)
+    for (const { pane, reason } of stayed) {
+      this.log.append(pane, { type: 'pane.notFollowed', leader, url, reason })
+    }
+  }
+
   /** Replaces the origins automation may navigate to, and keeps them with the project. */
   setAllowedOrigins(origins: readonly string[]): Promise<{ origins: string[] }> {
     return this.enqueue(() => this.replaceAllowedOrigins(origins))
@@ -353,6 +389,34 @@ export class ProjectService {
     return { url, panes: project.panes.map((pane) => pane.id) }
   }
 
+  private stepPanes(step: Step, surface: Surface): Stepped {
+    const project = this.requireOpen()
+    const targets = this.panes.stepTargets(step)
+    if (surface === 'cli') {
+      const refused = targets.find(
+        ({ url }) => url !== null && !isOriginAllowed(url, project.allowedOrigins)
+      )
+      if (refused?.url) {
+        this.log.append(null, { type: 'project.navigationRefused', url: refused.url })
+        throw new RouteError(
+          'ORIGIN_NOT_ALLOWED',
+          `${refused.url} is outside this project's allowed origins`,
+          { url: refused.url, allowedOrigins: [...project.allowedOrigins] }
+        )
+      }
+    }
+
+    const moving = targets.filter(({ url }) => url !== null).map(({ pane }) => pane)
+    const stayed = targets.filter(({ url }) => url === null).map(({ pane }) => pane)
+    // A step nothing took is not one the log or the Console's floor should hear about.
+    if (moving.length > 0) {
+      const stepped = this.log.append(null, { type: 'project.stepped', step })
+      this.appState.navigated(stepped.cursor)
+      for (const pane of moving) this.panes.step(pane, step)
+    }
+    return { step, panes: moving, stayed }
+  }
+
   /**
    * Its allowed origins are the URL's own, so the CLI is never refused the navigation
    * that created the project. The panes are new and so already loading; opening them is
@@ -411,7 +475,8 @@ export class ProjectService {
       theme: this.appState.theme(),
       switcher: this.appState.switcher(),
       panel: this.appState.panel(),
-      console: this.appState.console()
+      console: this.appState.console(),
+      scrollSync: this.appState.scrollSync()
     }
   }
 }

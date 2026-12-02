@@ -100,8 +100,11 @@ export type EmulationState = Record<EmulationCapability, CapabilityState>
  * capability is its own cause, since each is refused on its own.
  */
 export interface PaneDegradation {
-  /** `console`: attached, but capture could not be enabled, so the pane hears nothing. */
-  cause: 'attachment' | 'console' | 'geometry' | EmulationCapability
+  /**
+   * `console`: attached, but capture could not be enabled, so the pane hears nothing.
+   * `scroll`: scroll sync's script never reported in, so the pane neither leads nor follows.
+   */
+  cause: 'attachment' | 'console' | 'geometry' | 'scroll' | EmulationCapability
   message: string
 }
 
@@ -122,7 +125,26 @@ export interface PaneStatus {
    * page: the old guest's errors were heard of a page no longer on screen.
    */
   errors: number
+  /**
+   * Whether the pane's own history has an entry either side of the one it is on, which is
+   * what back and forward step to. Each pane has its own: there is no project history, so
+   * a pane that was held or refused while the others moved has a history of its own shape.
+   */
+  history: PaneHistory
 }
+
+export interface PaneHistory {
+  back: boolean
+  forward: boolean
+}
+
+/**
+ * One step every pane takes through its own history, or a reload of where it is. A hard
+ * reload bypasses the cache. A pane with nowhere to step stays where it is.
+ */
+export const STEPS = ['back', 'forward', 'reload', 'hardReload'] as const
+
+export type Step = (typeof STEPS)[number]
 
 /**
  * Whether a pane has finished loading where it was sent and is drawn at the size it
@@ -169,6 +191,10 @@ export type PaneObservation =
   /** The attachment was made but refused to carry the console ([ADR-0019]). */
   | { type: 'consoleFailed'; message: string }
   | { type: 'geometryChecked'; result: GeometryResult }
+  /** Scroll sync's script could not be installed, or did not report in on this page (#96). */
+  | { type: 'scrollFailed'; message: string }
+  /** Scroll sync's script reported installing on the page in the pane. */
+  | { type: 'scrollInstalled' }
   /**
    * A load started: a navigation, or a frame inside the page. The pane is not ready until
    * it finishes, but this says nothing about whether its document was replaced.
@@ -198,6 +224,8 @@ export type PaneObservation =
   | { type: 'emulationPending'; capabilities: readonly EmulationCapability[] }
   | { type: 'emulated'; results: readonly EmulationResult[] }
   | { type: 'guestDestroyed' }
+  /** The pane's history moved: a navigation committed, or an entry was dropped from it. */
+  | { type: 'history'; history: PaneHistory }
 
 export function initialPaneStatus(): PaneStatus {
   const emulation = Object.fromEntries(
@@ -209,7 +237,8 @@ export function initialPaneStatus(): PaneStatus {
     geometry: 'unchecked',
     emulation,
     degraded: [],
-    errors: 0
+    errors: 0,
+    history: { back: false, forward: false }
   }
 }
 
@@ -250,6 +279,15 @@ export function foldPaneStatus(status: PaneStatus, observation: PaneObservation)
         ...status,
         degraded: withCause(status, { cause: 'console', message: observation.message })
       }
+    case 'scrollFailed':
+      return {
+        ...status,
+        degraded: withCause(status, { cause: 'scroll', message: observation.message })
+      }
+    case 'scrollInstalled':
+      return status.degraded.some((degradation) => degradation.cause === 'scroll')
+        ? { ...status, degraded: without(status, 'scroll') }
+        : status
     case 'geometryChecked': {
       const { result } = observation
       if (result.ok) return { ...status, geometry: 'ok', degraded: without(status, 'geometry') }
@@ -271,6 +309,8 @@ export function foldPaneStatus(status: PaneStatus, observation: PaneObservation)
       }
       return next
     }
+    case 'history':
+      return { ...status, history: { ...observation.history } }
     case 'emulationPending': {
       const emulation = { ...status.emulation }
       for (const capability of observation.capabilities) emulation[capability] = 'pending'

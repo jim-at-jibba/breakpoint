@@ -1,6 +1,7 @@
-import { createServer, type RequestListener, type Server } from 'node:http'
+import { createHash } from 'node:crypto'
+import { createServer, type IncomingMessage, type RequestListener, type Server } from 'node:http'
 import { createServer as createSecureServer } from 'node:https'
-import type { AddressInfo } from 'node:net'
+import type { AddressInfo, Socket } from 'node:net'
 import { bundle, BUNDLE_ENTRIES, BUNDLE_PATH, type BundleEntry } from './bundle'
 
 /**
@@ -31,6 +32,10 @@ import { bundle, BUNDLE_ENTRIES, BUNDLE_PATH, type BundleEntry } from './bundle'
  * `/bundled?entry=responsive` loads the bundle's other entry, which throws only in a pane
  * narrower than 640 CSS px and asks the other origin for something it will not share.
  * `/flood` logs 2,000 entries in one second: see `FLOOD`.
+ * `/busy?for=<ms>` logs and fetches for a while then goes quiet, `/restless` never goes
+ * quiet, and `/socket` holds a websocket open for as long as the page lives: see `BUSY`.
+ * `/lead` is a page that takes itself somewhere three ways — a link, a link to a redirect,
+ * and a script setting `location` — for following: see `LEAD`.
  *
  * Every request either origin answers is recorded with its headers, which is what a
  * server doing device detection would see.
@@ -59,6 +64,8 @@ export interface Fixture {
   /** `http://localhost:<port>`: a different site from `a`. */
   b: string
   requests(): RecordedRequest[]
+  /** Websockets `/socket` pages have open now, across both origins. */
+  openSockets(): number
   close(): Promise<void>
 }
 
@@ -222,6 +229,20 @@ ${Object.keys(RESOLUTION_SCRIPTS)
  * collapses into another and every one is a row. `window.flooded` resolves with how long
  * the page took to say them all, so a test can check the rate it was held to.
  */
+/**
+ * A page much taller than any pane, whose text wraps, so it is a different height at every
+ * width: what proportional scroll sync is for (#96). It sets a main-world global, which the
+ * scroll script's isolated world must not see.
+ */
+export const TALL_PATH = '/tall'
+
+const TALL_PAGE = `<!doctype html>
+<html><head><meta name="viewport" content="width=device-width"><title>tall</title></head>
+<body style="margin:0;font:16px/1.5 sans-serif">
+${Array.from({ length: 160 }, (_, index) => `<p>Paragraph ${index}: the quick brown fox jumps over the lazy dog, again and again, so that this line wraps at narrow widths.</p>`).join('\n')}
+<script>window.pageGlobal = 'main world'</script>
+</body></html>`
+
 export const FLOOD_PATH = '/flood'
 export const FLOOD = { entries: 2_000, milliseconds: 1_000 } as const
 
@@ -249,6 +270,106 @@ const FLOOD_PAGE = `<!doctype html>
 <body><p>flood</p></body>
 </html>
 `
+
+/**
+ * The pages `settle` is proved against. Each logs and fetches every `BUSY.everyMs`: `/busy`
+ * for as long as `?for=` says and then once more to say it is done, `/restless` for as
+ * long as the page lives. Each fetch takes `BUSY.fetchMs` to answer, so a request is in
+ * flight for most of every tick. `/socket` opens a websocket to `/ws` and leaves it open,
+ * as a dev server's HMR client does, and says so in `data-socket`.
+ */
+export const BUSY = { everyMs: 100, fetchMs: 60 } as const
+
+function busyPage(forMs: number | null): string {
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>busy</title>
+<script>
+  const start = performance.now();
+  let tick = 0;
+  const timer = setInterval(() => {
+    const until = ${forMs === null ? 'Infinity' : forMs};
+    if (performance.now() - start >= until) {
+      clearInterval(timer);
+      console.log('busy done');
+      return;
+    }
+    console.log('busy ' + tick++);
+    fetch('/slow?ms=${BUSY.fetchMs}&n=' + tick).catch(() => {});
+  }, ${BUSY.everyMs});
+</script>
+</head>
+<body><p>busy</p></body>
+</html>
+`
+}
+
+/**
+ * Where `/lead`'s three ways out go. `#link` goes to `linked`; `#redirect` goes through
+ * `/redirect` and lands on `redirected`; `#script` sets `location` to `scripted`.
+ */
+export const LEAD = {
+  path: '/lead',
+  linked: '/linked',
+  redirected: '/redirected',
+  scripted: '/scripted'
+} as const
+
+const LEAD_PAGE = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>lead</title>
+</head>
+<body>
+<a id="link" href="${LEAD.linked}">a link</a>
+<a id="redirect" href="/redirect?to=${encodeURIComponent(LEAD.redirected)}">a redirect</a>
+<button id="script" type="button" onclick="location.href = '${LEAD.scripted}'">a script</button>
+</body>
+</html>
+`
+
+const SOCKET_PAGE = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>socket</title>
+<script>
+  const socket = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws');
+  socket.addEventListener('open', () => (document.documentElement.dataset.socket = 'open'));
+  socket.addEventListener('close', () => (document.documentElement.dataset.socket = 'closed'));
+</script>
+</head>
+<body><p>socket</p><a id="again" href="/socket?again">another socket page</a></body>
+</html>
+`
+
+/** The websocket handshake's answer, by RFC 6455. Nothing is ever sent over it. */
+function acceptSocket(request: IncomingMessage, socket: Socket, open: Set<Socket>): void {
+  const key = request.headers['sec-websocket-key']
+  if (new URL(request.url ?? '/', 'http://fixture').pathname !== '/ws' || typeof key !== 'string') {
+    socket.destroy()
+    return
+  }
+  const accept = createHash('sha1')
+    .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+    .digest('base64')
+  socket.write(
+    [
+      'HTTP/1.1 101 Switching Protocols',
+      'Upgrade: websocket',
+      'Connection: Upgrade',
+      `Sec-WebSocket-Accept: ${accept}`,
+      '',
+      ''
+    ].join('\r\n')
+  )
+  open.add(socket)
+  socket.on('error', () => socket.destroy())
+  socket.on('close', () => open.delete(socket))
+}
 
 /**
  * The other origin rides on the document, because a module script has no `currentScript`.
@@ -308,6 +429,39 @@ function respond(
       response.end(FLOOD_PAGE)
       return
     }
+    if (target.pathname === '/busy' || target.pathname === '/restless') {
+      const forMs = target.pathname === '/busy' ? Number(target.searchParams.get('for')) || 0 : null
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store'
+      })
+      response.end(busyPage(forMs))
+      return
+    }
+    if (target.pathname === '/slow') {
+      const milliseconds = Math.max(0, Number(target.searchParams.get('ms')) || 0)
+      setTimeout(() => {
+        response.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' })
+        response.end('slow')
+      }, milliseconds)
+      return
+    }
+    if (target.pathname === LEAD.path) {
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store'
+      })
+      response.end(LEAD_PAGE)
+      return
+    }
+    if (target.pathname === '/socket') {
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store'
+      })
+      response.end(SOCKET_PAGE)
+      return
+    }
     if (target.pathname === '/resolution') {
       response.writeHead(200, {
         'content-type': 'text/html; charset=utf-8',
@@ -345,6 +499,14 @@ function respond(
           response.writeHead(500, { 'content-type': 'text/plain' }).end(String(error))
         }
       )
+      return
+    }
+    if (target.pathname === TALL_PATH) {
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store'
+      })
+      response.end(TALL_PAGE)
       return
     }
     if (target.pathname === '/redirect') {
@@ -385,10 +547,14 @@ function close(server: Server): Promise<void> {
 async function serve(
   host: string,
   other: () => string,
-  recorded: RecordedRequest[]
+  recorded: RecordedRequest[],
+  sockets: Set<Socket>
 ): Promise<{ server: Server; origin: string }> {
   let origin = ''
   const server = createServer(respond(() => origin, other, recorded))
+  server.on('upgrade', (request: IncomingMessage, socket: Socket) =>
+    acceptSocket(request, socket, sockets)
+  )
   const port = await listen(server)
   origin = `http://${host}:${port}`
   return { server, origin }
@@ -421,8 +587,9 @@ export async function startSecureFixture({
 export async function startFixture(): Promise<Fixture> {
   const origins = { a: '', b: '' }
   const recorded: RecordedRequest[] = []
-  const a = await serve('127.0.0.1', () => origins.b, recorded)
-  const b = await serve('localhost', () => origins.a, recorded)
+  const sockets = new Set<Socket>()
+  const a = await serve('127.0.0.1', () => origins.b, recorded, sockets)
+  const b = await serve('localhost', () => origins.a, recorded, sockets)
   origins.a = a.origin
   origins.b = b.origin
 
@@ -430,7 +597,10 @@ export async function startFixture(): Promise<Fixture> {
     a: a.origin,
     b: b.origin,
     requests: () => [...recorded],
+    openSockets: () => sockets.size,
     close: async () => {
+      // An upgraded socket is no longer the server's, so closing it is not either.
+      for (const socket of sockets) socket.destroy()
       for (const { server } of [a, b]) await close(server)
     }
   }

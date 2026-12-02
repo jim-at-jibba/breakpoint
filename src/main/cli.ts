@@ -89,7 +89,7 @@ function createDiagnose(options: CliOptions): (message: string) => void {
 }
 
 /** One route call over the app's socket. Starting the app if none answers is `run`'s. */
-type Call = (route: RouteName, params?: unknown) => Promise<RouteResponse>
+type Call = (route: RouteName, params?: unknown, patience?: number) => Promise<RouteResponse>
 
 async function run(
   command: CliCommandSpec,
@@ -99,11 +99,17 @@ async function run(
 ): Promise<RouteResponse> {
   const socketPath = resolveSocketPath(currentPathEnvironment(homedir()))
   diagnose(`socket ${socketPath}`)
-  const call: Call = (route, callParams) => request(socketPath, route, callParams, diagnose)
+  const call: Call = (route, callParams, patience = REQUEST_TIMEOUT_MS) =>
+    request(socketPath, route, callParams, patience, diagnose)
+  // A route that blocks by design is given as long as it says it may take, and the usual
+  // patience on top, so its own timeout is what reaches the terminal.
+  const patience =
+    REQUEST_TIMEOUT_MS +
+    ((command.blocksFor as ((params: unknown) => number) | undefined)?.(params) ?? 0)
 
   const response = await (async (): Promise<RouteResponse> => {
     try {
-      return await call(command.route, params)
+      return await call(command.route, params, patience)
     } catch (error) {
       if (!(error instanceof CliError) || error.code !== 'APP_NOT_RUNNING') throw error
       if (options.noLaunch) throw error
@@ -111,7 +117,7 @@ async function run(
       diagnose('no socket — starting the app')
       await launchApp(options)
       await waitForSocket(socketPath, diagnose)
-      return await call(command.route, params)
+      return await call(command.route, params, patience)
     }
   })()
 
@@ -201,6 +207,7 @@ function request(
   socketPath: string,
   route: RouteName,
   params: unknown,
+  patience: number,
   diagnose: (message: string) => void
 ): Promise<RouteResponse> {
   return new Promise((resolve, reject) => {
@@ -211,8 +218,8 @@ function request(
     socket.setEncoding('utf8')
 
     const timer = setTimeout(() => {
-      fail(new CliError('TIMEOUT', `no response from the app after ${REQUEST_TIMEOUT_MS}ms`))
-    }, REQUEST_TIMEOUT_MS)
+      fail(new CliError('TIMEOUT', `no response from the app after ${patience}ms`))
+    }, patience)
 
     function finish(): void {
       clearTimeout(timer)

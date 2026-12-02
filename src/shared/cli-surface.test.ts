@@ -396,6 +396,48 @@ describe('reading the event log from a terminal', () => {
   })
 })
 
+describe('settling from a terminal', () => {
+  const read = (argv: string[]): ReturnType<typeof parseArgv> => parseArgv(argv, '/cwd')
+
+  it('reads settle as the settle route, leaving the timeout to the route', () => {
+    const result = read(['settle', '--json'])
+    expect(result.kind === 'command' && result.command.route).toBe('project.settle')
+    expect(result.kind === 'command' && result.params).toEqual({})
+    expect(result.kind === 'command' && result.options).toEqual(options({ json: true }))
+  })
+
+  it.each([
+    [['settle', '--timeout', '2000'], 2_000],
+    [['settle', '--timeout=500'], 500],
+    [['--timeout', '1', 'settle'], 1]
+  ])('reads %j as a timeout of %j milliseconds', (argv, timeout) => {
+    const result = read(argv)
+    expect(result.kind === 'command' && result.params).toEqual({ timeout })
+  })
+
+  it.each(['0', '-5', '1.5', '2s', '600001', ''])('refuses a timeout of %j', (raw) => {
+    const result = read(['settle', `--timeout=${raw}`])
+    expect(result.kind).toBe('error')
+  })
+
+  it('waits on the connection as long as the route may block, the default when none is given', () => {
+    const settle = CLI_COMMANDS.find(
+      (command): command is CliCommandSpec<'project.settle'> => command.name === 'settle'
+    )
+    expect(settle?.blocksFor?.({})).toBe(10_000)
+    expect(settle?.blocksFor?.({ timeout: 2_000 })).toBe(2_000)
+  })
+
+  it('refuses --timeout on a command that does not take it', () => {
+    const result = read(['state', '--timeout', '2000'])
+    expect(result.kind === 'error' && result.message).toBe('--timeout is not a flag of state')
+  })
+
+  it('refuses --wait: settle is already stronger than ready', () => {
+    expect(read(['settle', '--wait']).kind).toBe('error')
+  })
+})
+
 describe('reading changes from a terminal', () => {
   const read = (argv: string[]): ReturnType<typeof parseArgv> => parseArgv(argv, '/cwd')
 
@@ -706,7 +748,8 @@ describe('the state as a terminal reads it', () => {
       theme: DARK,
       switcher: { open: false },
       panel: DEFAULT_PANEL,
-      console: DEFAULT_CONSOLE_DISPLAY
+      console: DEFAULT_CONSOLE_DISPLAY,
+      scrollSync: { enabled: true }
     }
 
     const lines = (state?.render(snapshot) ?? '').split('\n')
@@ -728,7 +771,8 @@ describe('the state as a terminal reads it', () => {
           theme: DARK,
           switcher: { open: false },
           panel: DEFAULT_PANEL,
-          console: DEFAULT_CONSOLE_DISPLAY
+          console: DEFAULT_CONSOLE_DISPLAY,
+          scrollSync: { enabled: true }
         }) ?? ''
       ).split('\n')
 
@@ -750,7 +794,8 @@ describe('the state as a terminal reads it', () => {
       theme: DARK,
       switcher: { open: false },
       panel: DEFAULT_PANEL,
-      console: DEFAULT_CONSOLE_DISPLAY
+      console: DEFAULT_CONSOLE_DISPLAY,
+      scrollSync: { enabled: true }
     }
 
     const lines = (state?.render(snapshot) ?? '').split('\n')
@@ -773,7 +818,8 @@ describe('the state as a terminal reads it', () => {
       theme: DARK,
       switcher: { open: false },
       panel: DEFAULT_PANEL,
-      console: DEFAULT_CONSOLE_DISPLAY
+      console: DEFAULT_CONSOLE_DISPLAY,
+      scrollSync: { enabled: true }
     }
 
     const lines = (state?.render(snapshot) ?? '').split('\n')
@@ -842,6 +888,51 @@ describe('breakpoint open', () => {
   })
 })
 
+describe('back, forward and reload', () => {
+  const cwd = '/Users/dev/code/shop'
+
+  it.each([
+    [['back'], 'project.back', undefined],
+    [['forward', '--wait'], 'project.forward', undefined],
+    [['reload'], 'project.reload', { hard: false }],
+    [['reload', '--hard', '--wait', '--json'], 'project.reload', { hard: true }],
+    [['--hard', 'reload'], 'project.reload', { hard: true }]
+  ])('reads %j as %s', (argv, route, params) => {
+    const result = parseArgv(argv, cwd)
+    expect(result.kind).toBe('command')
+    expect(result.kind === 'command' && result.command.route).toBe(route)
+    expect(result.kind === 'command' && result.params).toEqual(params)
+  })
+
+  it('takes --hard on reload only', () => {
+    const result = parseArgv(['back', '--hard'], cwd)
+    expect(result.kind === 'error' && result.message).toBe('--hard is not a flag of back')
+  })
+
+  it('takes no argument', () => {
+    const result = parseArgv(['back', '2'], cwd)
+    expect(result.kind === 'error' && result.message).toBe('unexpected argument 2')
+  })
+
+  it('says which panes moved and which stayed', () => {
+    const render = (name: string, data: unknown): string =>
+      CLI_COMMANDS.find((command) => command.name === name)!.render(data)
+    expect(render('back', { step: 'back', panes: ['a', 'b'], stayed: [] })).toBe(
+      'Stepped back 2 panes'
+    )
+    expect(render('forward', { step: 'forward', panes: ['a'], stayed: ['b'] })).toBe(
+      'Stepped forward 1 pane; 1 had nowhere to go and stayed where it was'
+    )
+    expect(render('reload', { step: 'hardReload', panes: ['a', 'b', 'c'], stayed: [] })).toBe(
+      'Hard reloaded 3 panes'
+    )
+  })
+
+  it('shows --hard and --wait in the help text', () => {
+    expect(helpText()).toContain('reload [--hard] [--wait]')
+  })
+})
+
 describe('waiting for the panes to be ready', () => {
   const read = (argv: string[]): ReturnType<typeof parseArgv> => parseArgv(argv, '/repos/shop')
 
@@ -882,6 +973,9 @@ describe('waiting for the panes to be ready', () => {
     expect(waiting.map((command) => [command.name, command.waits])).toEqual([
       ['<path>', 'snapshot'],
       ['open', 'payload'],
+      ['back', 'payload'],
+      ['forward', 'payload'],
+      ['reload', 'payload'],
       ['state', 'snapshot']
     ])
   })
@@ -941,7 +1035,8 @@ describe('certificate trust on the terminal', () => {
         theme: DARK,
         switcher: { open: false },
         panel: DEFAULT_PANEL,
-        console: DEFAULT_CONSOLE_DISPLAY
+        console: DEFAULT_CONSOLE_DISPLAY,
+        scrollSync: { enabled: true }
       }
       expect((state?.render(snapshot) ?? '').split('\n')).toContain(
         'Certificates: 1 trusted, 1 waiting'
@@ -959,7 +1054,8 @@ describe('certificate trust on the terminal', () => {
       theme: DARK,
       switcher: { open: false },
       panel: DEFAULT_PANEL,
-      console: DEFAULT_CONSOLE_DISPLAY
+      console: DEFAULT_CONSOLE_DISPLAY,
+      scrollSync: { enabled: true }
     }
     expect(state?.render(snapshot)).toBe(
       'No project is open. Run `breakpoint .` in a repo, or `breakpoint open <url>`.\nCursor 9'

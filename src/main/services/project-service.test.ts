@@ -11,6 +11,7 @@ import {
   type StoredProject
 } from '../../shared/project'
 import { EventLog } from '../../shared/event-log'
+import type { Step } from '../../shared/panes'
 import type { RevisionedPatch } from '../../shared/state'
 import { StateFeed } from '../state-feed'
 import { PaneService } from './pane-service'
@@ -68,6 +69,7 @@ beforeEach(async () => {
       switcher: () => ({ open: false }),
       panel: () => DEFAULT_PANEL,
       console: () => DEFAULT_CONSOLE_DISPLAY,
+      scrollSync: () => ({ enabled: true }),
       navigated: (position) => navigations.push(position)
     }
   )
@@ -162,7 +164,8 @@ describe('async project opens', () => {
       theme: { preference: 'system', system: 'dark', active: 'dark' },
       switcher: { open: false },
       panel: DEFAULT_PANEL,
-      console: DEFAULT_CONSOLE_DISPLAY
+      console: DEFAULT_CONSOLE_DISPLAY,
+      scrollSync: { enabled: true }
     })
     expect(patches).toEqual([])
     expect(store.save).toHaveBeenCalledTimes(1)
@@ -195,7 +198,8 @@ describe('async project opens', () => {
       theme: before.theme,
       switcher: before.switcher,
       panel: before.panel,
-      console: before.console
+      console: before.console,
+      scrollSync: before.scrollSync
     })
     expect(patches.map((patch: RevisionedPatch) => openedRepo(patch))).toEqual([shop, shop])
   })
@@ -438,6 +442,100 @@ describe('navigation', () => {
     expect(await service.navigate('http://localhost:3000/cart?step=1', 'cli')).toMatchObject({
       url: 'http://localhost:3000/cart?step=1'
     })
+  })
+})
+
+describe('stepping every pane', () => {
+  /** A fake stepper per pane: where each step would go, and the steps it was asked to take. */
+  function steppers(targets: Record<string, Partial<Record<Step, string | null>>>): Step[][] {
+    return Object.entries(targets).map(([pane, where]) => {
+      const taken: Step[] = []
+      panes.guestCreated(pane, 'http://localhost:3000/', undefined, {
+        target: (step) => where[step] ?? null,
+        take: (step) => taken.push(step)
+      })
+      return taken
+    })
+  }
+
+  it('moves every pane with somewhere to go, leaves the rest, and logs it once', async () => {
+    const opened = await service.open(shop)
+    const [mobile, tablet, desktop] = opened.project!.panes
+    const [mobileTaken, tabletTaken, desktopTaken] = steppers({
+      [mobile.id]: { back: 'http://localhost:3000/a' },
+      [tablet.id]: {},
+      [desktop.id]: { back: 'http://localhost:3000/a' }
+    })
+    for (const pane of opened.project!.panes) panes.loaded(pane.id, 'http://localhost:3000/b')
+
+    expect(await service.step('back', 'cli')).toEqual({
+      step: 'back',
+      panes: [mobile.id, desktop.id],
+      stayed: [tablet.id]
+    })
+    expect([mobileTaken, tabletTaken, desktopTaken]).toEqual([['back'], [], ['back']])
+    // Loading before the route answers, so `--wait` cannot see the page being left.
+    const statuses = service.snapshot().panes
+    expect([mobile, tablet, desktop].map((pane) => statuses[pane.id].load)).toEqual([
+      'pending',
+      'loaded',
+      'pending'
+    ])
+    const entries = log.read().entries.filter((entry) => entry.pane === null)
+    expect(entries).toEqual([expect.objectContaining({ type: 'project.stepped', step: 'back' })])
+    expect(navigations).toEqual([entries[0].cursor])
+    // Only navigation moves where the project points.
+    expect(service.snapshot().project?.startUrl).toBe(opened.project!.startUrl)
+  })
+
+  it('writes nothing when no pane had anywhere to go', async () => {
+    const opened = await service.open(shop)
+    steppers(Object.fromEntries(opened.project!.panes.map((pane) => [pane.id, {}])))
+
+    expect(await service.step('forward', 'window')).toEqual({
+      step: 'forward',
+      panes: [],
+      stayed: opened.project!.panes.map((pane) => pane.id)
+    })
+    expect(log.read().entries.filter((entry) => entry.pane === null)).toEqual([])
+    expect(navigations).toEqual([])
+  })
+
+  it('refuses a step from the CLI that would take any pane outside the allowed origins, and moves none', async () => {
+    const opened = await service.open(shop)
+    const [mobile, tablet] = opened.project!.panes
+    const taken = steppers({
+      [mobile.id]: { back: 'http://localhost:3000/a' },
+      [tablet.id]: { back: 'https://sso.example.com/login' }
+    })
+
+    await expect(service.step('back', 'cli')).rejects.toMatchObject({
+      code: 'ORIGIN_NOT_ALLOWED',
+      details: { url: 'https://sso.example.com/login' }
+    })
+    expect(taken).toEqual([[], []])
+    expect(log.read().entries.filter((entry) => entry.pane === null)).toEqual([
+      expect.objectContaining({
+        type: 'project.navigationRefused',
+        url: 'https://sso.example.com/login'
+      })
+    ])
+
+    // The developer is never held to them.
+    await service.step('back', 'window')
+    expect(taken).toEqual([['back'], ['back']])
+  })
+
+  it('reloads hard where asked, and refuses with nothing open', async () => {
+    await expect(service.step('reload', 'window')).rejects.toMatchObject({
+      code: 'PROJECT_NOT_OPEN'
+    })
+    const opened = await service.open(shop)
+    const [mobile] = opened.project!.panes
+    const [taken] = steppers({ [mobile.id]: { hardReload: 'http://localhost:3000/' } })
+
+    await service.step('hardReload', 'cli')
+    expect(taken).toEqual(['hardReload'])
   })
 })
 
@@ -710,5 +808,44 @@ describe('the project list the switcher reads', () => {
     await writeFile(`${store.fileFor(shop)}.999.tmp`, '{')
 
     expect((await service.list()).projects).toHaveLength(1)
+  })
+})
+
+describe('a pane leading', () => {
+  it('writes one entry for the lead and one per pane that stayed, and moves the floor once', async () => {
+    const opened = await service.open(shop)
+    const [mobile, tablet, desktop] = opened.project!.panes
+    const url = 'http://localhost:3000/next'
+    const before = log.cursor
+
+    service.lead({ leader: mobile.id, url, stayed: [{ pane: desktop.id, reason: 'held' }] })
+
+    const entries = log.read({ since: before }).entries
+    expect(entries).toEqual([
+      expect.objectContaining({ type: 'project.led', pane: null, leader: mobile.id, url }),
+      expect.objectContaining({
+        type: 'pane.notFollowed',
+        pane: desktop.id,
+        leader: mobile.id,
+        url,
+        reason: 'held'
+      })
+    ])
+    expect(entries.some((entry) => entry.pane === tablet.id)).toBe(false)
+    expect(navigations).toEqual([entries[0].cursor])
+    // Both are changes: where the panes went, and which were left behind.
+    expect(log.read({ since: before, changes: true }).entries).toHaveLength(2)
+    // A follow never moves where the project points.
+    expect(service.snapshot().project?.startUrl).toBe(opened.project!.startUrl)
+  })
+
+  it('records nothing for a pane that is not in the open project', async () => {
+    await service.open(shop)
+    const before = log.cursor
+
+    service.lead({ leader: 'gone', url: 'http://localhost:3000/next', stayed: [] })
+
+    expect(log.read({ since: before }).entries).toEqual([])
+    expect(navigations).toEqual([])
   })
 })

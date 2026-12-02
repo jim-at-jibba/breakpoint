@@ -20,7 +20,8 @@ import {
   navigatedConsole,
   type ConsoleDisplay
 } from '../../shared/console-floor'
-import type { AppSettings } from '../../shared/settings'
+import type { ScrollSyncState } from '../../shared/scroll-sync'
+import { DEFAULT_SETTINGS, type AppSettings } from '../../shared/settings'
 import { RouteError } from '../route-error'
 import type { StateFeed } from '../state-feed'
 import type { ThemeHost } from '../theme-host'
@@ -66,6 +67,11 @@ export class AppService {
    * theme, because it is how the developer reads rather than any repo's.
    */
   private consoleState: ConsoleDisplay = DEFAULT_CONSOLE_DISPLAY
+  /**
+   * Whether scrolling one pane scrolls the others ([#96]). On by default, stored with the
+   * theme, and the app's rather than a project's: the panel arrangement precedent.
+   */
+  private scrollSyncState: ScrollSyncState = { enabled: DEFAULT_SETTINGS.scrollSync }
   private system: AppTheme = 'dark'
   /** What the feed has been told, so an OS event that changes nothing announces nothing. */
   private announced: ThemeState | undefined
@@ -145,6 +151,7 @@ export class AppService {
       this.preference = loaded.settings.theme
       this.panelState = loaded.settings.panel
       this.consoleState = { ...this.consoleState, ...loaded.settings.console }
+      this.scrollSyncState = { enabled: loaded.settings.scrollSync }
     }
     this.system = this.host.systemTheme()
     this.announced = this.theme()
@@ -243,6 +250,28 @@ export class AppService {
     })
   }
 
+  /** Whether scroll sync is on; what the snapshot carries and the pane host follows. */
+  scrollSync(): ScrollSyncState {
+    return this.scrollSyncState
+  }
+
+  /**
+   * Turns scroll sync on or off. Kept with the app's settings, queued behind the others,
+   * and refused like them over a settings file this build will not read. Silent when it
+   * did not change. Off leaves every pane where it is when another scrolls.
+   */
+  setScrollSync(enabled: boolean): Promise<ScrollSyncState> {
+    return this.enqueue(async () => {
+      this.requireReadable()
+      if (enabled !== this.scrollSyncState.enabled) {
+        await this.store.save({ ...this.settings(), scrollSync: enabled })
+        this.scrollSyncState = { enabled }
+        this.feed.publish({ type: 'app.scrollSync', scrollSync: this.scrollSyncState })
+      }
+      return this.scrollSyncState
+    })
+  }
+
   private moveConsole(next: ConsoleDisplay): void {
     if (next === this.consoleState) return
     this.consoleState = next
@@ -254,7 +283,8 @@ export class AppService {
     return {
       theme: this.preference,
       panel: this.panelState,
-      console: { preserveLog: this.consoleState.preserveLog }
+      console: { preserveLog: this.consoleState.preserveLog },
+      scrollSync: this.scrollSyncState.enabled
     }
   }
 

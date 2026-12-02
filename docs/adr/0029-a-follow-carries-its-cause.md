@@ -1,26 +1,33 @@
 # A follow carries its cause
 
-N3 makes every pane go where one pane took itself. ADR-0013 binds the allowed origins to
-automation and never to the developer, so the question is whose move a follow is. A follow
-carries the cause of the move it copies: the page's own move, or the developer's click, is
-the developer's, and its followers are never refused — the leading pane is already there,
-and refusing the rest would only split the panes. A move an agent causes inside a pane
-(Phase 6's act tools) is the agent's, and its followers are held to the allowed origins
-like any other automation.
+Following (#92) moves every other pane when one pane's page takes itself somewhere. Allowed
+origins (ADR-0013) hold automation to the project's origins and never hold the developer.
+A follow is neither a navigation the developer typed nor one an agent asked for, so it needs
+a rule of its own for whether it is held.
+
+A follow carries the cause of the move it copies. A page moving itself, or the developer
+clicking in it, is the developer's, so its followers are never refused. In Phase 3 nothing an
+agent does makes a pane lead, so no follow is ever held. Phase 6, which lets an agent act in
+a page, inherits the rule: the followers of an agent-caused lead are held to the allowed
+origins like any other automation.
+
+How a lead is told from the app's own moves: a move is the page's when a frame started it
+(`did-start-navigation`'s `initiator`). Navigation, back, forward, reload and a follow are
+started by no frame, so none of them leads and following cannot loop. The lead is taken
+when the leader commits, at the URL it landed on, so a redirect is followed once, to where
+it ended. Followers load that URL (`loadURL`); a pane already there, or already on its way,
+does not follow.
 
 ## Consequences
 
-In Phase 3 nothing an agent does makes a pane lead, so every follow is the developer's and
-nothing is refused. Phase 6 inherits the rule rather than deciding it under pressure.
+A lead is its own kind of Change: `project.led` names the leader and the URL, and
+`pane.notFollowed` is written for each pane that stayed (held on a certificate, or failed).
+With the log not preserved, a lead moves the Console's display floor as navigation does
+(ADR-0022). A follow never changes the project's stored URL; only navigation does.
 
-The alternative — a follow is always the developer's — was rejected because it would let
-an agent's click in one pane carry every other pane past the allow-list.
+A dev server's full reload makes every pane lead at once, each to the URL every other pane
+is already on. Nobody follows, and each lead is still recorded.
 
-Followers load the leader's URL rather than replaying the route change inside the page.
-Replaying `pushState` and dispatching `popstate` is quicker and keeps the app's state, but
-only works with routers that accept history state they did not write, which the Next.js App
-Router does not. A pane already at the leader's URL does not follow, which is what keeps a
-dev server's full reload — every pane reloads itself over its own socket — from reloading
-each pane once per pane. A back or forward step the page takes itself is followed as the
-same step where that step lands on the leader's URL, and as a load where it does not, so
-the panes' forward histories stay alike.
+The alternative, in which a follow is always the developer's, was rejected. It would let an agent's click in one pane carry every other pane past the allow-list.
+
+Followers load the leader's URL rather than replaying the route change inside the page. Replaying `pushState` and dispatching `popstate` is quicker and keeps the app's state. It only works with routers that accept history state they did not write, and the Next.js App Router does not. When the page takes a back or forward step itself (#93), it is followed as the same step where that step lands on the leader's URL, and as a load where it does not, so the panes' forward histories stay alike.

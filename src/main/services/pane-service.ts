@@ -13,8 +13,10 @@ import type { ConsoleEntryBody, Entry, EventLog, PaneEntryBody } from '../../sha
 import {
   compareGeometry,
   foldPaneStatus,
+  type PaneHistory,
   type PaneObservation,
-  type PaneStatus
+  type PaneStatus,
+  type Step
 } from '../../shared/panes'
 import type { Pane, PaneChanges, Project } from '../../shared/project'
 import { resolveEntry, type FetchText, type IsFile } from '../../shared/resolution'
@@ -120,6 +122,23 @@ export type Evaluator = (expression: string) => Promise<unknown>
 export type DevToolsOpener = () => void
 
 /**
+ * How a pane's page is stepped through its own history. Bound by the pane host to the
+ * guest it was made for, like the DevTools opener, so a step can only ever move the page
+ * on screen. `target` is where the step would take the page — the entry either side, or
+ * the page itself for a reload — and null when there is nowhere to go.
+ */
+export interface Stepper {
+  target(step: Step): string | null
+  take(step: Step): void
+}
+
+/** One pane, and where a step would take it: null when it would stay where it is. */
+export interface StepTarget {
+  pane: string
+  url: string | null
+}
+
+/**
  * How long one pane's evaluation is waited for. Long enough for an `await` on a fetch;
  * short enough that a promise that never settles answers rather than holding the REPL.
  */
@@ -181,6 +200,8 @@ export class PaneService {
   private evaluators = new Map<string, Evaluator>()
   /** Per pane, the way to open DevTools on its page, while it has a page to open it on. */
   private devTools = new Map<string, DevToolsOpener>()
+  /** Per pane, the way to step its page through its history, while it has a page. */
+  private steppers = new Map<string, Stepper>()
 
   constructor(
     private readonly feed: StateFeed,
@@ -203,6 +224,7 @@ export class PaneService {
     for (const pane of Object.keys(previous)) if (!this.has(pane)) this.forget(pane)
     for (const pane of this.evaluators.keys()) if (!this.has(pane)) this.evaluators.delete(pane)
     for (const pane of this.devTools.keys()) if (!this.has(pane)) this.devTools.delete(pane)
+    for (const pane of this.steppers.keys()) if (!this.has(pane)) this.steppers.delete(pane)
   }
 
   statuses(): Record<string, PaneStatus> {
@@ -249,6 +271,7 @@ export class PaneService {
     this.forget(pane)
     this.evaluators.delete(pane)
     this.devTools.delete(pane)
+    this.steppers.delete(pane)
     this.record(pane, { type: 'pane.removed' })
     return removed
   }
@@ -276,13 +299,16 @@ export class PaneService {
 
   /**
    * A new guest is a new page: nothing the one before it minted can be asked about.
-   * `openDevTools` opens DevTools on this guest, until another replaces it or it goes.
+   * `openDevTools` opens DevTools on this guest, and `stepper` steps it through its
+   * history, until another replaces it or it goes.
    */
-  guestCreated(pane: string, url: string, openDevTools?: DevToolsOpener): void {
+  guestCreated(pane: string, url: string, openDevTools?: DevToolsOpener, stepper?: Stepper): void {
     this.forget(pane)
     this.evaluators.delete(pane)
     if (openDevTools && this.has(pane)) this.devTools.set(pane, openDevTools)
     else this.devTools.delete(pane)
+    if (stepper && this.has(pane)) this.steppers.set(pane, stepper)
+    else this.steppers.delete(pane)
     this.record(pane, { type: 'pane.created', url })
     this.observe(pane, { type: 'guestCreated' })
   }
@@ -312,6 +338,27 @@ export class PaneService {
   consoleFailed(pane: string, message: string): void {
     this.record(pane, { type: 'pane.consoleFailed', message })
     this.observe(pane, { type: 'consoleFailed', message })
+  }
+
+  /**
+   * Scroll sync could not be installed on the pane's page, or its script never reported
+   * in (#96): degraded, with why, rather than silently unsynced. An entry is written when
+   * it starts failing or fails differently.
+   */
+  scrollFailed(pane: string, message: string): void {
+    if (!this.has(pane)) return
+    const known = this.current[pane].degraded.find((each) => each.cause === 'scroll')
+    if (known?.message !== message) this.record(pane, { type: 'pane.scrollFailed', message })
+    this.observe(pane, { type: 'scrollFailed', message })
+  }
+
+  /** Scroll sync's script reported installing. Recovers a pane degraded for want of it. */
+  scrollInstalled(pane: string): void {
+    if (!this.has(pane)) return
+    if (this.current[pane].degraded.some((each) => each.cause === 'scroll')) {
+      this.record(pane, { type: 'pane.scrollRecovered' })
+    }
+    this.observe(pane, { type: 'scrollInstalled' })
   }
 
   /**
@@ -425,6 +472,34 @@ export class PaneService {
     return { opened: true }
   }
 
+  /** The pane's history moved. No entry: where the page went is `pane.loaded`'s to say. */
+  history(pane: string, history: PaneHistory): void {
+    this.observe(pane, { type: 'history', history })
+  }
+
+  /**
+   * Where `step` would take each pane of the open project, in the project's order. A
+   * pane with no page yet has nowhere to step from, and stays.
+   */
+  stepTargets(step: Step): StepTarget[] {
+    return (this.project?.panes ?? []).map(({ id }) => ({
+      pane: id,
+      url: this.steppers.get(id)?.target(step) ?? null
+    }))
+  }
+
+  /**
+   * Takes one step in one pane. The pane is loading from here, before Electron has said
+   * it set off, so `--wait` polling as soon as the route answers cannot see it ready on
+   * the page it is leaving.
+   */
+  step(pane: string, step: Step): void {
+    const stepper = this.steppers.get(pane)
+    if (!stepper) return
+    this.loading(pane)
+    stepper.take(step)
+  }
+
   loaded(pane: string, url: string): void {
     this.record(pane, { type: 'pane.loaded', url })
     this.observe(pane, { type: 'loaded' })
@@ -452,6 +527,7 @@ export class PaneService {
     this.forget(pane)
     this.evaluators.delete(pane)
     this.devTools.delete(pane)
+    this.steppers.delete(pane)
     this.observe(pane, { type: 'guestDestroyed' })
   }
 

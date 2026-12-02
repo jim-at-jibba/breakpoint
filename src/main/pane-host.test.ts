@@ -5,7 +5,13 @@ import { createProject } from '../shared/project'
 import type { FetchText } from '../shared/resolution'
 import { StateFeed } from './state-feed'
 import { PaneHost } from './pane-host'
-import type { Evaluator, LiveHandles, PaneService } from './services/pane-service'
+import {
+  SCROLL_BINDING,
+  SCROLL_INSTALL_COMMANDS,
+  SCROLL_INSTALL_DEADLINE_MS,
+  SCROLL_WORLD
+} from '../shared/scroll-sync'
+import type { Evaluator, LiveHandles, PaneService, Stepper } from './services/pane-service'
 
 describe('pane navigation', () => {
   it('catches up a guest that attaches after the project was navigated', async () => {
@@ -104,6 +110,8 @@ describe("a pane's console", () => {
     attachment: EventEmitter
     calls: string[]
     markDestroyed(): void
+    /** The guest's history: its entries' URLs, and which one it is on. */
+    history: { entries: string[]; active: number }
   }
 
   /** A guest whose attachment records what was asked of it, in order, and can be spoken over. */
@@ -127,15 +135,24 @@ describe("a pane's console", () => {
       if (event === 'message') calls.push('on message')
       return on(event, listener)
     })
+    const history = { entries: ['http://localhost:3000/'], active: 0 }
     const guest = Object.assign(new EventEmitter(), {
       debugger: attachment,
-      getURL: () => 'http://localhost:3000/',
+      getURL: () => history.entries[history.active] ?? 'about:blank',
       isDestroyed: () => destroyed,
       loadURL: vi.fn().mockResolvedValue(undefined),
       openDevTools: vi.fn(),
+      reload: vi.fn(),
+      reloadIgnoringCache: vi.fn(),
+      navigationHistory: {
+        getActiveIndex: () => history.active,
+        length: () => history.entries.length,
+        getEntryAtIndex: (index: number) => ({ url: history.entries[index], title: '' }),
+        goToIndex: vi.fn()
+      },
       session: { fetch: vi.fn(() => Promise.resolve(new Response('bundled()'))) }
     }) as unknown as WebContents
-    return { guest, attachment, calls, markDestroyed: () => (destroyed = true) }
+    return { guest, attachment, calls, history, markDestroyed: () => (destroyed = true) }
   }
 
   function hostFor(guest: WebContents): {
@@ -143,6 +160,7 @@ describe("a pane's console", () => {
     panes: Record<
       | 'attached'
       | 'guestCreated'
+      | 'history'
       | 'emulated'
       | 'console'
       | 'consoleFailed'
@@ -164,6 +182,7 @@ describe("a pane's console", () => {
       list: () => ({ panes: [{ id: pane.id }] }),
       paneFor: (id: string) => project.panes.find((candidate) => candidate.id === id),
       guestCreated: vi.fn(),
+      history: vi.fn(),
       attached: vi.fn(),
       attachFailed: vi.fn(),
       emulated: vi.fn(),
@@ -196,16 +215,23 @@ describe("a pane's console", () => {
     timestamp: 0
   }
 
-  it('listens, then enables Runtime and Log and nothing else, before any override is sent', async () => {
+  it('listens, then enables Runtime, Log and Page and nothing else, before any override is sent', async () => {
     const { guest, calls } = attachedGuest()
     const { panes } = hostFor(guest)
     await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
 
     const firstOverride = calls.findIndex((each) => each.startsWith('Emulation.'))
-    expect(calls.slice(0, firstOverride)).toEqual(['on message', 'Runtime.enable', 'Log.enable'])
+    expect(calls.slice(0, firstOverride)).toEqual([
+      'on message',
+      'Runtime.enable',
+      'Log.enable',
+      // Scroll sync's, and the only reason Page is enabled (ADR-0019, amended).
+      ...SCROLL_INSTALL_COMMANDS
+    ])
     expect(calls.filter((each) => each.endsWith('.enable'))).toEqual([
       'Runtime.enable',
-      'Log.enable'
+      'Log.enable',
+      'Page.enable'
     ])
   })
 
@@ -293,7 +319,12 @@ describe("a pane's console", () => {
     const { pane, panes } = hostFor(guest)
     await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
 
-    expect(panes.guestCreated).toHaveBeenCalledWith(pane, expect.any(String), expect.any(Function))
+    expect(panes.guestCreated).toHaveBeenCalledWith(
+      pane,
+      expect.any(String),
+      expect.any(Function),
+      expect.any(Object)
+    )
     const open = panes.guestCreated.mock.calls[0][2] as () => void
     const before = calls.length
     const attaches = (attachment as unknown as { attach: ReturnType<typeof vi.fn> }).attach.mock
@@ -307,6 +338,76 @@ describe("a pane's console", () => {
       (attachment as unknown as { attach: ReturnType<typeof vi.fn> }).attach.mock.calls.length
     ).toBe(attaches)
     expect(panes.detached).not.toHaveBeenCalled()
+  })
+
+  it("reports the pane's own history on every committed navigation, never offering the bootstrap page", async () => {
+    const { guest, history } = attachedGuest()
+    const { pane, panes } = hostFor(guest)
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
+
+    history.entries = ['about:blank', 'http://localhost:3000/']
+    history.active = 1
+    guest.emit('did-frame-navigate')
+    expect(panes.history).toHaveBeenLastCalledWith(pane, { back: false, forward: false })
+
+    history.entries = ['http://localhost:3000/', 'http://localhost:3000/b']
+    guest.emit('did-frame-navigate')
+    expect(panes.history).toHaveBeenLastCalledWith(pane, { back: true, forward: false })
+
+    history.active = 0
+    guest.emit('did-navigate-in-page', {}, 'http://localhost:3000/', true)
+    expect(panes.history).toHaveBeenLastCalledWith(pane, { back: false, forward: true })
+  })
+
+  it('steps the guest it bound: back and forward to the entry either side, reload where it is', async () => {
+    const { guest, history } = attachedGuest()
+    const { panes } = hostFor(guest)
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
+    const stepper = panes.guestCreated.mock.calls[0][3] as Stepper
+    history.entries = [
+      'http://localhost:3000/a',
+      'http://localhost:3000/b',
+      'http://localhost:3000/c'
+    ]
+    history.active = 1
+
+    expect(stepper.target('back')).toBe('http://localhost:3000/a')
+    expect(stepper.target('forward')).toBe('http://localhost:3000/c')
+    expect(stepper.target('reload')).toBe('http://localhost:3000/b')
+    expect(stepper.target('hardReload')).toBe('http://localhost:3000/b')
+
+    stepper.take('back')
+    stepper.take('forward')
+    stepper.take('reload')
+    stepper.take('hardReload')
+    // By index, so an entry a page pushed without a gesture is still the step.
+    expect(vi.mocked(guest.navigationHistory.goToIndex).mock.calls).toEqual([[0], [2]])
+    expect(guest.reload).toHaveBeenCalledTimes(1)
+    expect(guest.reloadIgnoringCache).toHaveBeenCalledTimes(1)
+
+    history.active = 2
+    expect(stepper.target('forward')).toBeNull()
+    history.entries = ['about:blank', 'http://localhost:3000/a']
+    history.active = 1
+    expect(stepper.target('back')).toBeNull()
+  })
+
+  it('says a step onto an entry in the same document arrived, since no load will', async () => {
+    const { guest, history } = attachedGuest()
+    const { pane, panes } = hostFor(guest)
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
+    const stepper = panes.guestCreated.mock.calls[0][3] as Stepper
+
+    // A route change the page made itself is not a step, and says nothing.
+    guest.emit('did-navigate-in-page', {}, 'http://localhost:3000/pushed', true)
+    expect(panes.loaded).not.toHaveBeenCalled()
+
+    history.entries.push('http://localhost:3000/pushed')
+    history.active = 1
+    stepper.take('back')
+    history.active = 0
+    guest.emit('did-navigate-in-page', {}, 'http://localhost:3000/', true)
+    expect(panes.loaded).toHaveBeenCalledWith(pane, 'http://localhost:3000/')
   })
 
   it('opens nothing on a guest that has gone', async () => {
@@ -544,5 +645,480 @@ describe("a pane's console", () => {
     attachment.emit('message', {}, 'Runtime.executionContextsCleared', {})
 
     expect(panes.pageReplaced).not.toHaveBeenCalled()
+  })
+})
+
+describe('scroll sync', () => {
+  beforeAll(() => {
+    Reflect.set(process.versions, 'chrome', '140.0.7339.0')
+  })
+  afterAll(() => {
+    Reflect.deleteProperty(process.versions, 'chrome')
+  })
+
+  interface SentCommand {
+    method: string
+    params: Record<string, unknown> | undefined
+  }
+
+  interface FakeGuest {
+    guest: WebContents
+    attachment: EventEmitter
+    sent: SentCommand[]
+  }
+
+  function fakeGuest(refuse: (method: string) => boolean = () => false): FakeGuest {
+    const sent: SentCommand[] = []
+    const attachment = Object.assign(new EventEmitter(), {
+      attach: vi.fn(),
+      sendCommand: vi.fn(async (method: string, params?: Record<string, unknown>) => {
+        sent.push({ method, params })
+        if (refuse(method)) throw new Error(`${method} refused`)
+        if (method === 'Runtime.evaluate') return { result: { type: 'boolean', value: true } }
+        return {}
+      })
+    })
+    const guest = Object.assign(new EventEmitter(), {
+      debugger: attachment,
+      getURL: () => 'http://localhost:3000/',
+      isDestroyed: () => false,
+      loadURL: vi.fn().mockResolvedValue(undefined),
+      openDevTools: vi.fn(),
+      session: { fetch: vi.fn() }
+    }) as unknown as WebContents
+    return { guest, attachment, sent }
+  }
+
+  function syncedPanes(
+    guests: FakeGuest[],
+    enabled = true
+  ): {
+    ids: string[]
+    feed: StateFeed
+    panes: Record<'emulated' | 'scrollFailed' | 'scrollInstalled', ReturnType<typeof vi.fn>>
+    bindGuest(pane: string, guest: WebContents): void
+  } {
+    const project = createProject('/repos/shop')
+    const ids = project.panes.slice(0, guests.length).map((pane) => pane.id)
+    const feed = new StateFeed()
+    const panes = {
+      has: (id: string) => ids.includes(id),
+      list: () => ({ panes: ids.map((id) => ({ id })) }),
+      paneFor: (id: string) => project.panes.find((candidate) => candidate.id === id),
+      guestCreated: vi.fn(),
+      attached: vi.fn(),
+      attachFailed: vi.fn(),
+      emulated: vi.fn(),
+      guestDestroyed: vi.fn(),
+      console: vi.fn(),
+      consoleFailed: vi.fn(),
+      contextDestroyed: vi.fn(),
+      loading: vi.fn(),
+      loaded: vi.fn(),
+      pageReplaced: vi.fn(),
+      scrollFailed: vi.fn(),
+      scrollInstalled: vi.fn()
+    }
+    const host = new PaneHost(panes as unknown as PaneService, feed, undefined, () => ({ enabled }))
+    feed.publish({ type: 'project.opened', project: { ...project, panes: project.panes } })
+    const bind = Reflect.get(host, 'bind') as (binding: {
+      pane: string
+      guest: WebContents
+      src: string
+    }) => void
+    const bindGuest = (pane: string, guest: WebContents): void =>
+      bind.call(host, { pane, guest, src: project.startUrl })
+    guests.forEach(({ guest }, index) => bindGuest(ids[index], guest))
+    return { ids, feed, panes, bindGuest }
+  }
+
+  function say(attachment: EventEmitter, message: unknown, executionContextId = 7): void {
+    attachment.emit('message', {}, 'Runtime.bindingCalled', {
+      name: SCROLL_BINDING,
+      payload: JSON.stringify(message),
+      executionContextId
+    })
+  }
+
+  const evaluations = (fake: FakeGuest): SentCommand[] =>
+    fake.sent.filter(({ method }) => method === 'Runtime.evaluate')
+
+  it('installs the script in an isolated world, with the binding exposed to that world only', async () => {
+    const mobile = fakeGuest()
+    const { panes } = syncedPanes([mobile])
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
+
+    expect(mobile.sent.find(({ method }) => method === 'Runtime.addBinding')?.params).toEqual({
+      name: SCROLL_BINDING,
+      executionContextName: SCROLL_WORLD
+    })
+    expect(
+      mobile.sent.find(({ method }) => method === 'Page.addScriptToEvaluateOnNewDocument')?.params
+    ).toMatchObject({ worldName: SCROLL_WORLD, runImmediately: true })
+  })
+
+  it('moves every other pane, in its isolated world, and is not led by sync’s own scroll', async () => {
+    const guests = [fakeGuest(), fakeGuest(), fakeGuest()]
+    const [mobile, tablet, desktop] = guests
+    const { panes } = syncedPanes(guests)
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalledTimes(3))
+    guests.forEach(({ attachment }, index) => say(attachment, { type: 'installed' }, 10 + index))
+    expect(panes.scrollInstalled).toHaveBeenCalledTimes(3)
+
+    say(mobile.attachment, { type: 'scroll', top: 1000, max: 1000, seen: 0, synced: false }, 10)
+
+    expect(evaluations(mobile)).toEqual([])
+    expect(evaluations(tablet)).toEqual([
+      {
+        method: 'Runtime.evaluate',
+        params: expect.objectContaining({
+          contextId: 11,
+          expression: expect.stringContaining('(1, 1)')
+        })
+      }
+    ])
+    expect(evaluations(desktop)).toHaveLength(1)
+
+    // The tablet lands at its own bottom and its script marks it as sync's: nobody moves.
+    say(tablet.attachment, { type: 'scroll', top: 3000, max: 3000, seen: 1, synced: true }, 11)
+    expect(evaluations(mobile)).toEqual([])
+    expect(evaluations(desktop)).toHaveLength(1)
+
+    // The user scrolls the tablet straight away: it leads, with no window to wait out.
+    say(tablet.attachment, { type: 'scroll', top: 600, max: 3000, seen: 1, synced: false }, 11)
+    expect(evaluations(mobile)).toEqual([
+      {
+        method: 'Runtime.evaluate',
+        params: expect.objectContaining({
+          contextId: 10,
+          expression: expect.stringContaining('(0.2, 2)')
+        })
+      }
+    ])
+    expect(evaluations(desktop)).toHaveLength(2)
+  })
+
+  it('lets a replacement guest lead before it receives any sync moves', async () => {
+    const mobile = fakeGuest()
+    const tablet = fakeGuest()
+    const { panes, ids, bindGuest } = syncedPanes([mobile, tablet])
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalledTimes(2))
+    say(mobile.attachment, { type: 'installed' })
+    say(tablet.attachment, { type: 'installed' })
+    const scroll = { type: 'scroll', top: 500, max: 1000, seen: 0, synced: false }
+    say(mobile.attachment, scroll)
+    expect(evaluations(tablet)).toHaveLength(1)
+
+    const replacement = fakeGuest()
+    bindGuest(ids[1], replacement.guest)
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalledTimes(3))
+    say(replacement.attachment, { type: 'installed' })
+    say(replacement.attachment, { ...scroll, top: 800 })
+    expect(evaluations(mobile)).toHaveLength(1)
+  })
+
+  it('leaves the other panes where they are with scroll sync off, and moves them once it is on', async () => {
+    const guests = [fakeGuest(), fakeGuest()]
+    const [mobile, tablet] = guests
+    const { panes, feed } = syncedPanes(guests, false)
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalledTimes(2))
+    guests.forEach(({ attachment }, index) => say(attachment, { type: 'installed' }, 10 + index))
+
+    say(mobile.attachment, { type: 'scroll', top: 500, max: 1000, seen: 0, synced: false }, 10)
+    expect(evaluations(tablet)).toEqual([])
+
+    feed.publish({ type: 'app.scrollSync', scrollSync: { enabled: true } })
+    say(mobile.attachment, { type: 'scroll', top: 600, max: 1000, seen: 0, synced: false }, 10)
+    expect(evaluations(tablet)).toHaveLength(1)
+  })
+
+  it('ignores a report from a document the pane has since left', async () => {
+    const guests = [fakeGuest(), fakeGuest()]
+    const [mobile, tablet] = guests
+    const { panes } = syncedPanes(guests)
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalledTimes(2))
+    guests.forEach(({ attachment }, index) => say(attachment, { type: 'installed' }, 10 + index))
+
+    mobile.attachment.emit('message', {}, 'Runtime.executionContextsCleared', {})
+    say(mobile.attachment, { type: 'scroll', top: 500, max: 1000, seen: 0, synced: false }, 10)
+
+    expect(evaluations(tablet)).toEqual([])
+  })
+
+  it('ignores a removed pane before its guest is destroyed', async () => {
+    const [mobile, tablet] = [fakeGuest(), fakeGuest()]
+    const { ids, panes } = syncedPanes([mobile, tablet])
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalledTimes(2))
+    say(mobile.attachment, { type: 'installed' })
+    say(tablet.attachment, { type: 'installed' })
+    ids.shift()
+    say(mobile.attachment, { type: 'scroll', top: 500, max: 1000, seen: 0, synced: false })
+    expect(evaluations(tablet)).toEqual([])
+  })
+
+  it('degrades a follower when its scroll command is refused', async () => {
+    const mobile = fakeGuest()
+    const tablet = fakeGuest((method) => method === 'Runtime.evaluate')
+    const { ids, panes } = syncedPanes([mobile, tablet])
+    await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalledTimes(2))
+    say(mobile.attachment, { type: 'installed' })
+    say(tablet.attachment, { type: 'installed' })
+    say(mobile.attachment, { type: 'scroll', top: 500, max: 1000, seen: 0, synced: false })
+    await vi.waitFor(() =>
+      expect(panes.scrollFailed).toHaveBeenCalledWith(ids[1], expect.stringContaining('refused'))
+    )
+  })
+
+  it('degrades a pane whose page loaded without the script reporting in', async () => {
+    vi.useFakeTimers()
+    try {
+      const mobile = fakeGuest()
+      const { ids, panes } = syncedPanes([mobile])
+      await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
+
+      mobile.guest.emit('did-finish-load')
+      await vi.advanceTimersByTimeAsync(SCROLL_INSTALL_DEADLINE_MS)
+
+      expect(panes.scrollFailed).toHaveBeenCalledExactlyOnceWith(
+        ids[0],
+        expect.stringContaining('did not report installing')
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not degrade a pane whose script reported in', async () => {
+    vi.useFakeTimers()
+    try {
+      const mobile = fakeGuest()
+      const { panes } = syncedPanes([mobile])
+      await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalled())
+
+      say(mobile.attachment, { type: 'installed' })
+      mobile.guest.emit('did-finish-load')
+      await vi.advanceTimersByTimeAsync(SCROLL_INSTALL_DEADLINE_MS)
+
+      expect(panes.scrollFailed).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('degrades a pane whose attachment refused to install the script, naming the command', async () => {
+    const mobile = fakeGuest((method) => method === 'Page.enable')
+    const { ids, panes } = syncedPanes([mobile])
+
+    await vi.waitFor(() => expect(panes.scrollFailed).toHaveBeenCalled())
+    expect(panes.scrollFailed).toHaveBeenCalledExactlyOnceWith(
+      ids[0],
+      'Page.enable: Page.enable refused'
+    )
+  })
+})
+
+describe('following', () => {
+  interface FollowGuest {
+    guest: WebContents
+    loadURL: ReturnType<typeof vi.fn>
+    /** Where the page is, as `getURL` answers. */
+    at: { url: string }
+    /** The page moving itself, or the app moving it: started, then committed at `landed`. */
+    move(started: string, landed: string, byFrame: boolean): void
+  }
+
+  function followGuest(url = 'http://localhost:3000/'): FollowGuest {
+    const at = { url }
+    const loadURL = vi.fn<(url: string) => Promise<void>>().mockResolvedValue(undefined)
+    const guest = Object.assign(new EventEmitter(), {
+      debugger: {
+        attach: vi.fn(() => {
+          throw new Error('attachment unavailable in this test')
+        })
+      },
+      getURL: () => at.url,
+      navigationHistory: { getActiveIndex: () => 0, length: () => 0 },
+      isDestroyed: () => false,
+      loadURL
+    }) as unknown as WebContents
+    const move = (started: string, landed: string, byFrame: boolean): void => {
+      guest.emit('did-start-navigation', {
+        url: started,
+        isMainFrame: true,
+        isSameDocument: false,
+        initiator: byFrame ? {} : null
+      })
+      at.url = landed
+      guest.emit('did-navigate', {}, landed, 200, 'OK')
+    }
+    return { guest, loadURL, at, move }
+  }
+
+  function followingPanes(
+    guests: FollowGuest[],
+    { load = {}, held = new Set<WebContents>() } = {} as {
+      load?: Record<number, 'pending' | 'loaded' | 'failed'>
+      held?: Set<WebContents>
+    }
+  ): {
+    ids: string[]
+    led: ReturnType<typeof vi.fn>
+    loading: ReturnType<typeof vi.fn>
+    loaded: ReturnType<typeof vi.fn>
+  } {
+    const project = createProject('/repos/shop')
+    const ids = project.panes.slice(0, guests.length).map((pane) => pane.id)
+    const feed = new StateFeed()
+    const loading = vi.fn()
+    const panes = {
+      has: (id: string) => ids.includes(id),
+      list: () => ({
+        panes: ids.map((id, index) => ({ id, status: { load: load[index] ?? 'loaded' } }))
+      }),
+      paneFor: (id: string) => project.panes.find((candidate) => candidate.id === id),
+      guestCreated: vi.fn(),
+      attachFailed: vi.fn(),
+      history: vi.fn(),
+      loading,
+      loaded: vi.fn(),
+      loadFailed: vi.fn(),
+      pageReplaced: vi.fn()
+    }
+    const led = vi.fn()
+    const host = new PaneHost(panes as unknown as PaneService, feed, undefined, undefined, {
+      led,
+      isHeld: (guest) => held.has(guest)
+    })
+    feed.publish({ type: 'project.opened', project })
+    const bind = Reflect.get(host, 'bind') as (binding: {
+      pane: string
+      guest: WebContents
+      src: string
+    }) => void
+    guests.forEach(({ guest }, index) => {
+      bind.call(host, { pane: ids[index], guest, src: project.startUrl })
+    })
+    return { ids, led, loading, loaded: panes.loaded }
+  }
+
+  const next = 'http://localhost:3000/next'
+
+  it("sends every other pane to where a page's own move landed, and records the lead once", () => {
+    const [mobile, tablet, desktop] = [followGuest(), followGuest(), followGuest()]
+    const { ids, led, loading } = followingPanes([mobile, tablet, desktop])
+
+    mobile.move(next, next, true)
+
+    expect(mobile.loadURL).not.toHaveBeenCalled()
+    expect(tablet.loadURL).toHaveBeenCalledTimes(1)
+    expect(tablet.loadURL).toHaveBeenCalledWith(next)
+    expect(desktop.loadURL).toHaveBeenCalledWith(next)
+    // Loading as soon as they are sent, beside the leader's own load.
+    expect(loading.mock.calls).toEqual([[ids[0]], [ids[1]], [ids[2]]])
+    expect(led.mock.calls).toEqual([[{ leader: ids[0], url: next, stayed: [] }]])
+  })
+
+  it('follows a redirect to where it landed, not where it started', () => {
+    const [mobile, tablet] = [followGuest(), followGuest()]
+    followingPanes([mobile, tablet])
+
+    mobile.move('http://localhost:3000/redirect?to=/next', next, true)
+
+    expect(tablet.loadURL.mock.calls).toEqual([[next]])
+  })
+
+  it("never leads from the app's own moves, a follow's arrival included", () => {
+    const [mobile, tablet] = [followGuest(), followGuest()]
+    const { led } = followingPanes([mobile, tablet])
+
+    mobile.move(next, next, true)
+    // The follow arriving: started by no frame, so it is not a lead of its own.
+    tablet.move(next, next, false)
+    // Navigation, a reload, a step: the app's, so nobody follows.
+    mobile.move('http://localhost:3000/other', 'http://localhost:3000/other', false)
+
+    expect(led).toHaveBeenCalledTimes(1)
+    expect(mobile.loadURL).not.toHaveBeenCalled()
+    expect(tablet.loadURL).toHaveBeenCalledTimes(1)
+  })
+
+  it('reloads nobody twice when every page reloads itself at once', () => {
+    const guests = [followGuest(next), followGuest(next), followGuest(next)]
+    const { led } = followingPanes(guests)
+
+    for (const guest of guests) guest.move(next, next, true)
+
+    for (const { loadURL } of guests) expect(loadURL).not.toHaveBeenCalled()
+    expect(led).toHaveBeenCalledTimes(3)
+  })
+
+  it('sends a pane once while its follow is on its way, however many lead there', () => {
+    const [mobile, tablet, desktop] = [followGuest(), followGuest(), followGuest()]
+    followingPanes([mobile, tablet, desktop])
+
+    mobile.move(next, next, true)
+    // Tablet has arrived; desktop is still on its way when tablet's own page moves there.
+    tablet.at.url = next
+    tablet.move(next, next, true)
+
+    expect(desktop.loadURL).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves a held pane and a failed one where they are, and says so in the lead', () => {
+    const [mobile, tablet, desktop] = [followGuest(), followGuest(), followGuest()]
+    const { ids, led } = followingPanes([mobile, tablet, desktop], {
+      held: new Set([tablet.guest]),
+      load: { 2: 'failed' }
+    })
+
+    mobile.move(next, next, true)
+
+    expect(tablet.loadURL).not.toHaveBeenCalled()
+    expect(desktop.loadURL).not.toHaveBeenCalled()
+    expect(led).toHaveBeenCalledWith({
+      leader: ids[0],
+      url: next,
+      stayed: [
+        { pane: ids[1], reason: 'held' },
+        { pane: ids[2], reason: 'failed' }
+      ]
+    })
+  })
+
+  it('retries a follow whose load was aborted before committing', async () => {
+    const [mobile, tablet] = [followGuest(), followGuest()]
+    followingPanes([mobile, tablet])
+    tablet.loadURL.mockRejectedValueOnce(new Error('ERR_ABORTED'))
+    mobile.move(next, next, true)
+    await Promise.resolve()
+    mobile.move(next, next, true)
+    expect(tablet.loadURL.mock.calls).toEqual([[next], [next]])
+  })
+
+  it('reports a follower arriving at a fragment in its current document', () => {
+    const [mobile, tablet] = [followGuest(), followGuest(next)]
+    const { ids, loaded } = followingPanes([mobile, tablet])
+    const fragment = `${next}#section`
+    mobile.move(fragment, fragment, true)
+    tablet.at.url = fragment
+    tablet.guest.emit('did-navigate-in-page', {}, fragment, true)
+    expect(loaded.mock.calls).toEqual([[ids[1], fragment]])
+  })
+
+  it('does not lead from a load that failed', () => {
+    const [mobile, tablet] = [followGuest(), followGuest()]
+    const { led } = followingPanes([mobile, tablet])
+
+    mobile.guest.emit('did-start-navigation', {
+      url: next,
+      isMainFrame: true,
+      isSameDocument: false,
+      initiator: {}
+    })
+    mobile.guest.emit('did-fail-load', {}, -105, 'NAME_NOT_RESOLVED', next, true)
+    mobile.guest.emit('did-navigate', {}, next, 0, '')
+
+    expect(led).not.toHaveBeenCalled()
+    expect(tablet.loadURL).not.toHaveBeenCalled()
   })
 })

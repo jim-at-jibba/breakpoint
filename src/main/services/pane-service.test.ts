@@ -83,6 +83,7 @@ beforeEach(async () => {
       switcher: () => ({ open: false }),
       panel: () => DEFAULT_PANEL,
       console: () => DEFAULT_CONSOLE_DISPLAY,
+      scrollSync: () => ({ enabled: true }),
       navigated: () => {}
     }
   )
@@ -979,6 +980,27 @@ describe("hearing a pane's console", () => {
     ])
   })
 
+  it('degrades a pane whose scroll script never reported in, once, and recovers it', async () => {
+    const [mobile] = await openShop()
+    const { cursor } = projects.snapshot()
+
+    panes.scrollFailed(mobile.id, 'no install report')
+    panes.scrollFailed(mobile.id, 'no install report')
+
+    expect(panes.statuses()[mobile.id].degraded).toEqual([
+      { cause: 'scroll', message: 'no install report' }
+    ])
+    panes.scrollInstalled(mobile.id)
+    // Installing on a pane that was never degraded says nothing.
+    panes.scrollInstalled(mobile.id)
+
+    expect(panes.statuses()[mobile.id].degraded).toEqual([])
+    expect(log.read({ since: cursor }).entries.map((entry) => entry.type)).toEqual([
+      'pane.scrollFailed',
+      'pane.scrollRecovered'
+    ])
+  })
+
   it('records and degrades a pane whose live attachment ended', async () => {
     const [mobile] = await openShop()
     const { cursor } = projects.snapshot()
@@ -1084,6 +1106,7 @@ describe("hearing a pane's console", () => {
     rejection: true,
     text: 'Uncaught (in promise) Error: later',
     error: 'Error: later',
+    objects: [],
     location: null,
     stack: []
   }

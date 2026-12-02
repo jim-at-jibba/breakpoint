@@ -15,9 +15,26 @@ import {
   RELEASE_GROUP_COMMAND
 } from '../shared/console'
 import { applyEmulation, currentHostIdentity, emulationFor } from '../shared/emulation'
-import { PANE_PREFERENCE, paneIdFromPreferences } from '../shared/panes'
+import { planFollow, type FollowCandidate, type Lead } from '../shared/following'
+import { PANE_PREFERENCE, paneIdFromPreferences, type Step } from '../shared/panes'
+import {
+  applyExpression,
+  readScrollMessage,
+  SCROLL_BINDING,
+  SCROLL_INSTALL_DEADLINE_MS,
+  SCROLL_SCRIPT,
+  SCROLL_WORLD,
+  ScrollLeads,
+  type ScrollSyncState
+} from '../shared/scroll-sync'
 import { isWebUrl } from '../shared/urls'
-import { fetchTextWith, type LiveHandles, type PaneService } from './services/pane-service'
+import type { PageRequests, RequestTracker } from './request-tracker'
+import {
+  fetchTextWith,
+  type LiveHandles,
+  type PaneService,
+  type Stepper
+} from './services/pane-service'
 import type { StateFeed } from './state-feed'
 
 /**
@@ -31,7 +48,21 @@ import type { StateFeed } from './state-feed'
  * to the pane service by pane id.
  *
  * Console capture is the attachment's other job: `Runtime` and `Log` are enabled on it, and
- * nothing else ([ADR-0019]), and every message it hears goes to the pane service.
+ * every message it hears goes to the pane service. `Page` is enabled too, for scroll sync
+ * alone ([ADR-0019], amended): without it the new-document script silently never runs.
+ *
+ * Scroll sync (#96) installs a script in an isolated world on every new document. It
+ * reports the page's scroll position through a binding only that world can see, and the
+ * pane that scrolled leads: every other pane is moved to the same share of its scrollable
+ * height, and the report of a scroll the script made for sync leads nothing ([ScrollLeads]).
+ * The install report is awaited, not assumed from the commands succeeding: a page that
+ * never reports degrades its pane.
+ *
+ * Following ([ADR-0029]): a pane whose page takes itself somewhere — a link, a redirect, a
+ * script setting `location` — leads when it commits, and every other pane loads the URL it
+ * landed on. A move is the page's own when a frame started it: the app's own moves —
+ * navigation, a step, a follow — are started by no frame, so none of them leads and
+ * following cannot loop.
  *
  * Emulation travels over the attachment too, and is applied on attach, on every
  * main-frame navigation, and when a pane's declared values change — never on a renderer
@@ -46,8 +77,20 @@ export const HOST_WINDOW_PREFERENCES = { webviewTag: true } as const satisfies W
 /** The protocol version `webContents.debugger` speaks. */
 const CDP_VERSION = '1.3'
 
+/** What CDP calls a page calling a binding added with `Runtime.addBinding`. */
+const BINDING_CALLED = 'Runtime.bindingCalled'
+
 /** Chromium's code for a load that was superseded rather than failed. */
 const ERR_ABORTED = -3
+
+/**
+ * What following needs from outside the host: where a lead is recorded, and whether a
+ * guest's load is waiting on a certificate decision, which a follow would cancel.
+ */
+export interface Following {
+  led(lead: Lead): void
+  isHeld(guest: WebContents): boolean
+}
 
 interface PendingGuest {
   pane: string
@@ -87,18 +130,47 @@ export class PaneHost {
   /** The latest navigation missed by each pane because it had no live guest at the time. */
   private readonly pendingNavigations = new Map<string, string>()
   private pending: PendingGuest | null = null
+  /** Per pane, the host-issued navigation that has not yet committed. */
+  private readonly heading = new Map<string, { url: string }>()
+  /** Who leads a scroll, and which reports are sync's own or overtaken by a move. */
+  private readonly leads = new ScrollLeads()
+  /** Guests whose scroll script was installed over our attachment without a refusal. */
+  private readonly scrollArmed = new WeakSet<WebContents>()
+  /**
+   * The isolated world the scroll script reported from, per guest, for the document it is
+   * on now. Absent until its install report arrives, and cleared when a new one starts.
+   */
+  private readonly scrollContexts = new WeakMap<WebContents, number>()
+  /** The deadline for each guest's install report, once its page has loaded. */
+  private readonly scrollDeadlines = new WeakMap<WebContents, ReturnType<typeof setTimeout>>()
+  private scrollSync: ScrollSyncState
 
+  /**
+   * `requests` counts what each pane's page has in flight, for `settle` ([ADR-0030]).
+   * Every pane session is handed to it as it is secured, and it is the only thing that
+   * listens to that session's request events.
+   */
   constructor(
     private readonly panes: PaneService,
-    feed: StateFeed
+    feed: StateFeed,
+    private readonly requests?: RequestTracker,
+    scrollSync: () => ScrollSyncState = () => ({ enabled: true }),
+    private readonly following?: Following
   ) {
+    this.scrollSync = scrollSync()
     feed.subscribe(({ patch }) => {
+      if (patch.type === 'app.scrollSync') {
+        this.scrollSync = patch.scrollSync
+        return
+      }
       if (patch.type === 'project.opened') {
         this.pendingNavigations.clear()
+        this.heading.clear()
         return
       }
       if (patch.type === 'pane.removed') {
         this.pendingNavigations.delete(patch.pane)
+        this.heading.delete(patch.pane)
         return
       }
       if (patch.type === 'pane.changed') {
@@ -173,6 +245,7 @@ export class PaneHost {
     if (this.sessions.has(session)) return
     session.setPermissionCheckHandler(() => false)
     session.setPermissionRequestHandler((_contents, _permission, respond) => respond(false))
+    this.requests?.watch(session)
     this.sessions.add(session)
   }
 
@@ -184,6 +257,17 @@ export class PaneHost {
   /** The pane's guest, for whatever needs to act on the page over its attachment. */
   webContentsFor(pane: string): WebContents | undefined {
     return this.guests.get(pane)
+  }
+
+  /**
+   * What the pane's page has in flight and when it last started or finished a request,
+   * or nothing when it has no page. Asked of its current guest only: a guest it has since
+   * replaced is a page no longer on screen.
+   */
+  requestsOf(pane: string): PageRequests | undefined {
+    const guest = this.guests.get(pane)
+    if (!guest || guest.isDestroyed()) return undefined
+    return this.requests?.requestsOf(guest.id)
   }
 
   /**
@@ -202,14 +286,53 @@ export class PaneHost {
         this.pendingNavigations.set(pane, url)
         continue
       }
-      this.pendingNavigations.delete(pane)
       this.navigateGuest(pane, guest, url)
     }
   }
 
   private navigateGuest(pane: string, guest: WebContents, url: string): void {
     if (!this.panes.has(pane) || guest.isDestroyed()) return
-    void guest.loadURL(url).catch(() => undefined)
+    this.pendingNavigations.delete(pane)
+    const target = { url }
+    this.heading.set(pane, target)
+    void guest.loadURL(url).catch(() => {
+      // An aborted load need not commit or report a failure. A newer load owns its own target.
+      if (this.heading.get(pane) === target) this.heading.delete(pane)
+    })
+  }
+
+  /**
+   * `leader` took itself to `url`. Every other pane loads it, unless it is already there or
+   * on its way, or is held or failed ([planFollow]), and the lead is recorded. A follow
+   * carries the cause of the move it copies ([ADR-0029]): in Phase 3 that is always the
+   * developer's or the page's own, so it is never held to the allowed origins.
+   */
+  private lead(leader: string, url: string): void {
+    if (!this.panes.has(leader)) return
+    const candidates: FollowCandidate[] = this.panes.list().panes.map(({ id, status }) => {
+      const guest = this.guests.get(id)
+      const live = guest && !guest.isDestroyed() ? guest : undefined
+      const at = live?.getURL()
+      return {
+        pane: id,
+        url: at !== undefined && isWebUrl(at) ? at : null,
+        heading: this.pendingNavigations.get(id) ?? this.heading.get(id)?.url ?? null,
+        load: status?.load ?? 'pending',
+        held: live !== undefined && (this.following?.isHeld(live) ?? false)
+      }
+    })
+    const { follow, stayed } = planFollow(leader, url, candidates)
+    this.following?.led({ leader, url, stayed })
+    for (const pane of follow) {
+      const guest = this.guests.get(pane)
+      if (!guest || guest.isDestroyed()) {
+        this.pendingNavigations.set(pane, url)
+        continue
+      }
+      // Loading from here, before Electron says it set off, as a navigation is.
+      this.panes.loading(pane)
+      this.navigateGuest(pane, guest, url)
+    }
   }
 
   /**
@@ -256,6 +379,7 @@ export class PaneHost {
   }
 
   private bind({ pane, guest, src }: GuestBinding): void {
+    this.leads.forget(pane)
     this.guests.set(pane, guest)
     const current = (): boolean => this.isCurrent(pane, guest)
 
@@ -264,6 +388,9 @@ export class PaneHost {
     // A failed load is followed by `did-finish-load` for Chromium's own error page, which
     // is not the pane's page loading. Each load starts clean.
     let failed = false
+    let pendingHistoryIndex: number | null = null
+    /** Whether the main-frame load under way was started by a frame: the page's own move. */
+    let leading = false
     guest.on(
       'did-start-navigation',
       (event: Electron.WebContentsDidStartNavigationEventParams): void => {
@@ -273,47 +400,133 @@ export class PaneHost {
         // loading, though: what it finished before is not what it is on now, and this is
         // what stops `--wait` resolving on a page the pane has already left.
         if (!event.isMainFrame || event.isSameDocument) return
+        pendingHistoryIndex = null
         failed = false
+        // A link, a form, a script setting `location`, the page's own reload. Navigation,
+        // a step and a follow are the app's, and no frame starts those.
+        leading = event.initiator != null
         if (current()) this.panes.loading(pane)
       }
     )
     guest.on('did-finish-load', () => {
-      if (!failed && current() && isWebUrl(guest.getURL())) this.panes.loaded(pane, guest.getURL())
+      if (!failed && current() && isWebUrl(guest.getURL())) {
+        this.panes.loaded(pane, guest.getURL())
+        this.expectScrollInstall(pane, guest)
+      }
     })
     guest.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
       if (!isMainFrame || code === ERR_ABORTED || !isWebUrl(url)) return
       failed = true
+      leading = false
       if (current()) {
+        this.heading.delete(pane)
         // Without Runtime there is no executionContextsCleared event, so the committed
         // error page has to be observed here before its one failure is counted.
         if (!this.runtimeAttachments.has(guest)) this.panes.pageReplaced(pane)
         this.panes.loadFailed({ pane, url, code, message: description })
       }
     })
-    guest.on('did-navigate', () => {
-      if (current() && isWebUrl(guest.getURL())) {
+    guest.on('did-navigate', (_event: Electron.Event, url: string) => {
+      const led = leading
+      leading = false
+      if (!current()) return
+      this.heading.delete(pane)
+      if (isWebUrl(guest.getURL())) {
         // Runtime is the ordered source while it is available. A committed main-frame
         // navigation is the fallback after Runtime was refused or the attachment ended.
         if (!failed && !this.runtimeAttachments.has(guest)) this.panes.pageReplaced(pane)
         void this.emulate(pane, guest)
       }
+      // Where it landed, after any redirect: the others go straight there.
+      if (led && !failed && isWebUrl(url)) this.lead(pane, url)
     })
+    // Read now: a destroyed guest's id can no longer be asked for.
+    const guestId = guest.id
+    // The pane's own history, as back and forward see it. The host's bootstrap
+    // `about:blank` is never an entry to step to, whether or not it has been dropped yet.
+    const entryUrl = (offset: number): string | null => {
+      if (guest.isDestroyed()) return null
+      const history = guest.navigationHistory
+      const index = history.getActiveIndex() + offset
+      if (index < 0 || index >= history.length()) return null
+      const url = history.getEntryAtIndex(index)?.url
+      return url !== undefined && isWebUrl(url) ? url : null
+    }
+    const reportHistory = (): void => {
+      if (current() && !guest.isDestroyed()) {
+        this.panes.history(pane, { back: entryUrl(-1) !== null, forward: entryUrl(1) !== null })
+      }
+    }
+    // A traversal within the document or within a child frame has no main-frame
+    // finish-load. Only acknowledge it when the requested history entry is active.
+    const finishHistoryStep = (): void => {
+      if (pendingHistoryIndex === null || !current() || guest.isDestroyed()) return
+      if (guest.navigationHistory.getActiveIndex() !== pendingHistoryIndex) return
+      pendingHistoryIndex = null
+      const url = guest.getURL()
+      if (isWebUrl(url)) this.panes.loaded(pane, url)
+    }
+    guest.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+      reportHistory()
+      if (isMainFrame && current() && this.heading.get(pane)?.url === url) {
+        this.heading.delete(pane)
+        this.panes.loaded(pane, url)
+      } else finishHistoryStep()
+    })
+    guest.on('did-frame-navigate', reportHistory)
+    guest.on('did-frame-finish-load', (_event, isMainFrame) => {
+      if (!isMainFrame) finishHistoryStep()
+    })
+    const stepper: Stepper = {
+      target: (step: Step) => {
+        if (step === 'back') return entryUrl(-1)
+        if (step === 'forward') return entryUrl(1)
+        if (guest.isDestroyed()) return null
+        const url = guest.getURL()
+        return isWebUrl(url) ? url : null
+      },
+      take: (step: Step) => {
+        if (!current() || guest.isDestroyed()) return
+        this.heading.delete(pane)
+        // By index rather than `goBack`, which skips entries a page pushed without a
+        // user gesture: a step is to the entry either side, the one `target` named.
+        if (step === 'back' || step === 'forward') {
+          const history = guest.navigationHistory
+          pendingHistoryIndex = history.getActiveIndex() + (step === 'back' ? -1 : 1)
+          history.goToIndex(pendingHistoryIndex)
+        } else {
+          pendingHistoryIndex = null
+          if (step === 'reload') guest.reload()
+          else guest.reloadIgnoringCache()
+        }
+      }
+    }
+
     guest.once('destroyed', () => {
+      this.forgetScroll(pane, guest)
+      this.requests?.forget(guestId)
       const wasCurrent = current()
-      if (wasCurrent) this.guests.delete(pane)
+      if (wasCurrent) {
+        this.guests.delete(pane)
+        this.heading.delete(pane)
+      }
       this.panes.guestDestroyed({ pane, current: wasCurrent })
     })
 
     // Detached: a guest has no window of its own to dock into. DevTools is a second CDP
     // client beside our attachment, never in place of it ([ADR-0003]).
-    this.panes.guestCreated(pane, src, () => {
-      if (current() && !guest.isDestroyed()) guest.openDevTools({ mode: 'detach' })
-    })
+    this.panes.guestCreated(
+      pane,
+      src,
+      () => {
+        if (current() && !guest.isDestroyed()) guest.openDevTools({ mode: 'detach' })
+      },
+      stepper
+    )
     void this.attach({ pane, guest, attempt: 1 }).then(() => {
       this.allowLoads.get(guest)?.()
       const url = this.pendingNavigations.get(pane)
       if (url !== undefined && current() && !guest.isDestroyed()) {
-        this.pendingNavigations.delete(pane)
         this.navigateGuest(pane, guest, url)
       }
     })
@@ -361,7 +574,12 @@ export class PaneHost {
       // Heard in the same stream as the console, so no error of either page can be
       // counted against the other. Not a browser-side navigation event: those arrive
       // on their own channel, and fire for navigations that never replace the page.
-      if (method === PAGE_REPLACED && this.isCurrent(pane, guest)) this.panes.pageReplaced(pane)
+      if (method === PAGE_REPLACED && this.isCurrent(pane, guest)) {
+        // A new document needs its own install report, and what sync expected of the old
+        // one will not arrive. Heard on the same stream as the report, so never after it.
+        this.forgetScroll(pane, guest)
+        this.panes.pageReplaced(pane)
+      }
       if (method === CONTEXT_DESTROYED && this.isCurrent(pane, guest)) {
         const { executionContextId } = params as { executionContextId?: unknown }
         if (typeof executionContextId === 'number') {
@@ -371,6 +589,10 @@ export class PaneHost {
       if (method === EXCEPTION_REVOKED && this.isCurrent(pane, guest)) {
         const exceptionId = exceptionIdIn(method, params)
         if (exceptionId !== null) this.panes.exceptionRevoked(pane, exceptionId)
+      }
+      if (method === BINDING_CALLED && this.isCurrent(pane, guest)) {
+        this.heardScroll(pane, guest, params)
+        return
       }
       const body = capture.hear(method, params)
       if (body && this.isCurrent(pane, guest)) {
@@ -383,6 +605,8 @@ export class PaneHost {
     guest.debugger.on('message', onMessage)
     guest.debugger.once('detach', (_event, reason) => {
       this.attachments.delete(guest)
+      this.scrollArmed.delete(guest)
+      this.forgetScroll(pane, guest)
       this.runtimeAttachments.delete(guest)
       guest.debugger.removeListener('message', onMessage)
       if (this.isCurrent(pane, guest) && !guest.isDestroyed()) {
@@ -421,7 +645,120 @@ export class PaneHost {
         }
       )
     }
-    await this.emulate(pane, guest)
+    // Awaited before the attachment counts as made, so the pane's first page is loaded with
+    // the script already registered.
+    await Promise.all([this.installScroll(pane, guest, attempt), this.emulate(pane, guest)])
+  }
+
+  /**
+   * Enables `Page` and registers the scroll script and its binding, in an isolated world
+   * the page cannot see into. Every command succeeding proves nothing — without
+   * `Page.enable` they all succeed and the script never runs — so success only arms the
+   * deadline for the script's own install report.
+   */
+  private async installScroll(pane: string, guest: WebContents, attempt: 1 | 2): Promise<void> {
+    const commands: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
+      ['Page.enable', {}],
+      ['Runtime.addBinding', { name: SCROLL_BINDING, executionContextName: SCROLL_WORLD }],
+      [
+        'Page.addScriptToEvaluateOnNewDocument',
+        // `runImmediately` covers the retry, which attaches to a page that already loaded.
+        { source: SCROLL_SCRIPT, worldName: SCROLL_WORLD, runImmediately: true }
+      ]
+    ]
+    const results = await Promise.allSettled(
+      commands.map(([method, params]) => guest.debugger.sendCommand(method, params))
+    )
+    if (!this.isCurrent(pane, guest) || !this.attachments.has(guest)) return
+    const refused = results.findIndex((result) => result.status === 'rejected')
+    if (refused >= 0) {
+      const { reason } = results[refused] as PromiseRejectedResult
+      const message = reason instanceof Error ? reason.message : String(reason)
+      this.panes.scrollFailed(pane, `${commands[refused][0]}: ${message}`)
+      return
+    }
+    this.scrollArmed.add(guest)
+    // The retry comes after the page loaded, so no load is left to start the deadline.
+    if (attempt === 2) this.expectScrollInstall(pane, guest)
+  }
+
+  /**
+   * The page in `guest` has loaded, so its scroll script has run if it is going to. Its
+   * report gets a margin to arrive on its own channel, then the pane is degraded.
+   */
+  private expectScrollInstall(pane: string, guest: WebContents): void {
+    if (!this.scrollArmed.has(guest) || this.scrollContexts.has(guest)) return
+    clearTimeout(this.scrollDeadlines.get(guest))
+    const deadline = setTimeout(() => {
+      this.scrollDeadlines.delete(guest)
+      if (
+        this.isCurrent(pane, guest) &&
+        !guest.isDestroyed() &&
+        this.scrollArmed.has(guest) &&
+        !this.scrollContexts.has(guest)
+      ) {
+        this.panes.scrollFailed(pane, 'its scroll script did not report installing on this page')
+      }
+    }, SCROLL_INSTALL_DEADLINE_MS)
+    this.scrollDeadlines.set(guest, deadline)
+  }
+
+  private forgetScroll(pane: string, guest: WebContents): void {
+    clearTimeout(this.scrollDeadlines.get(guest))
+    this.scrollDeadlines.delete(guest)
+    this.scrollContexts.delete(guest)
+    if (this.isCurrent(pane, guest)) this.leads.forget(pane)
+  }
+
+  /** A call of the scroll binding, from the isolated world of the pane's current page. */
+  private heardScroll(pane: string, guest: WebContents, params: unknown): void {
+    const { name, payload, executionContextId } = (params ?? {}) as Record<string, unknown>
+    if (name !== SCROLL_BINDING || typeof executionContextId !== 'number') return
+    const message = readScrollMessage(payload)
+    if (!message) return
+    if (message.type === 'installed') {
+      clearTimeout(this.scrollDeadlines.get(guest))
+      this.scrollDeadlines.delete(guest)
+      this.scrollContexts.set(guest, executionContextId)
+      this.panes.scrollInstalled(pane)
+      return
+    }
+    // A report from a document the pane has left is not where the pane is now.
+    if (this.scrollContexts.get(guest) !== executionContextId) return
+    if (!this.scrollSync.enabled || !this.panes.has(pane)) return
+    const targets = this.panes
+      .list()
+      .panes.map(({ id }) => id)
+      .filter((id) => {
+        const target = this.guests.get(id)
+        return target !== undefined && this.scrollContexts.has(target)
+      })
+    for (const move of this.leads.report(pane, message, targets)) {
+      const target = this.guests.get(move.pane)
+      const contextId = target && this.scrollContexts.get(target)
+      if (!target || contextId === undefined || target.isDestroyed()) continue
+      const failed = (message: string): void => {
+        if (!this.isCurrent(move.pane, target) || this.scrollContexts.get(target) !== contextId) {
+          return
+        }
+        this.forgetScroll(move.pane, target)
+        this.panes.scrollFailed(move.pane, `Runtime.evaluate: ${message}`)
+      }
+      void target.debugger
+        .sendCommand(EVALUATE_COMMAND, {
+          expression: applyExpression(move.ratio, move.move),
+          contextId,
+          returnByValue: true
+        })
+        .then(
+          (answer: { result?: { value?: unknown }; exceptionDetails?: { text: string } }) => {
+            if (typeof answer?.result?.value !== 'boolean') {
+              failed(answer?.exceptionDetails?.text ?? 'scroll script did not return a boolean')
+            }
+          },
+          (error: unknown) => failed(error instanceof Error ? error.message : String(error))
+        )
+    }
   }
 
   /**

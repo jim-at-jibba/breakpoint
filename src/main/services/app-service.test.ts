@@ -137,7 +137,12 @@ describe('the app theme', () => {
   it('restores the override from the last run rather than the OS', async () => {
     const { app, host } = harness({
       status: 'loaded',
-      settings: { theme: 'dark', panel: DEFAULT_PANEL, console: DEFAULT_CONSOLE_SETTINGS }
+      settings: {
+        theme: 'dark',
+        panel: DEFAULT_PANEL,
+        console: DEFAULT_CONSOLE_SETTINGS,
+        scrollSync: true
+      }
     })
     host.system = 'light'
 
@@ -149,7 +154,12 @@ describe('the app theme', () => {
   it('announces nothing at load: the snapshot every surface fetches already carries it', async () => {
     const { app, patches } = harness({
       status: 'loaded',
-      settings: { theme: 'light', panel: DEFAULT_PANEL, console: DEFAULT_CONSOLE_SETTINGS }
+      settings: {
+        theme: 'light',
+        panel: DEFAULT_PANEL,
+        console: DEFAULT_CONSOLE_SETTINGS,
+        scrollSync: true
+      }
     })
 
     await app.load()
@@ -168,7 +178,7 @@ describe('the app theme', () => {
     })
 
     expect(store.saved).toEqual([
-      { theme: 'light', panel: DEFAULT_PANEL, console: DEFAULT_CONSOLE_SETTINGS }
+      { theme: 'light', panel: DEFAULT_PANEL, console: DEFAULT_CONSOLE_SETTINGS, scrollSync: true }
     ])
     expect(patches).toEqual([
       {
@@ -230,7 +240,12 @@ describe('the app theme', () => {
   it('keeps the override while announcing the OS change for system panes', async () => {
     const { app, host, patches } = harness({
       status: 'loaded',
-      settings: { theme: 'dark', panel: DEFAULT_PANEL, console: DEFAULT_CONSOLE_SETTINGS }
+      settings: {
+        theme: 'dark',
+        panel: DEFAULT_PANEL,
+        console: DEFAULT_CONSOLE_SETTINGS,
+        scrollSync: true
+      }
     })
     await app.load()
 
@@ -313,7 +328,7 @@ describe('the panel', () => {
     const panel = { side: 'right', visible: false, sizes: { bottom: 200, right: 512 } } as const
     const { app } = harness({
       status: 'loaded',
-      settings: { theme: 'dark', panel, console: DEFAULT_CONSOLE_SETTINGS }
+      settings: { theme: 'dark', panel, console: DEFAULT_CONSOLE_SETTINGS, scrollSync: true }
     })
 
     await app.load()
@@ -324,7 +339,12 @@ describe('the panel', () => {
   it('keeps a change with the theme, announces it, and answers with what it now is', async () => {
     const { app, store, patches } = harness({
       status: 'loaded',
-      settings: { theme: 'dark', panel: DEFAULT_PANEL, console: DEFAULT_CONSOLE_SETTINGS }
+      settings: {
+        theme: 'dark',
+        panel: DEFAULT_PANEL,
+        console: DEFAULT_CONSOLE_SETTINGS,
+        scrollSync: true
+      }
     })
     await app.load()
 
@@ -333,7 +353,7 @@ describe('the panel', () => {
     const expected = { side: 'right', visible: true, sizes: { bottom: 278, right: 500 } }
     expect(answered).toEqual(expected)
     expect(store.saved).toEqual([
-      { theme: 'dark', panel: expected, console: DEFAULT_CONSOLE_SETTINGS }
+      { theme: 'dark', panel: expected, console: DEFAULT_CONSOLE_SETTINGS, scrollSync: true }
     ])
     expect(patches.map(({ patch }) => patch)).toEqual([{ type: 'app.panel', panel: expected }])
   })
@@ -348,7 +368,8 @@ describe('the panel', () => {
     expect(store.saved.at(-1)).toEqual({
       theme: 'light',
       panel: { ...DEFAULT_PANEL, visible: false },
-      console: DEFAULT_CONSOLE_SETTINGS
+      console: DEFAULT_CONSOLE_SETTINGS,
+      scrollSync: true
     })
   })
 
@@ -471,7 +492,12 @@ describe('the console', () => {
   it('restores preserve-log from the last run, but never a floor', async () => {
     const { app } = harness({
       status: 'loaded',
-      settings: { theme: 'dark', panel: DEFAULT_PANEL, console: { preserveLog: false } }
+      settings: {
+        theme: 'dark',
+        panel: DEFAULT_PANEL,
+        console: { preserveLog: false },
+        scrollSync: true
+      }
     })
     await app.load()
 
@@ -539,7 +565,12 @@ describe('the console', () => {
   it('keeps preserve-log with the theme and panel, and announces it', async () => {
     const { app, store, patches } = harness({
       status: 'loaded',
-      settings: { theme: 'light', panel: DEFAULT_PANEL, console: { preserveLog: true } }
+      settings: {
+        theme: 'light',
+        panel: DEFAULT_PANEL,
+        console: { preserveLog: true },
+        scrollSync: true
+      }
     })
     await app.load()
     app.clearConsole(5)
@@ -548,7 +579,7 @@ describe('the console', () => {
     expect(await app.setPreserveLog(false)).toEqual({ floor: 5, preserveLog: false })
 
     expect(store.saved).toEqual([
-      { theme: 'light', panel: DEFAULT_PANEL, console: { preserveLog: false } }
+      { theme: 'light', panel: DEFAULT_PANEL, console: { preserveLog: false }, scrollSync: true }
     ])
     expect(patches.map(({ patch }) => patch)).toEqual([
       { type: 'app.console', console: { floor: 5, preserveLog: false } }
@@ -565,7 +596,8 @@ describe('the console', () => {
     expect(store.saved.at(-1)).toEqual({
       theme: 'light',
       panel: DEFAULT_PANEL,
-      console: { preserveLog: false }
+      console: { preserveLog: false },
+      scrollSync: true
     })
   })
 
@@ -603,5 +635,89 @@ describe('the console', () => {
 
     expect(patches).toEqual([])
     expect(app.console()).toEqual({ floor: 0, preserveLog: true })
+  })
+})
+
+describe('scroll sync', () => {
+  it('is on until told otherwise', async () => {
+    const { app } = harness()
+    await app.load()
+
+    expect(app.scrollSync()).toEqual({ enabled: true })
+  })
+
+  it('restores scroll sync from the last run', async () => {
+    const { app } = harness({
+      status: 'loaded',
+      settings: {
+        theme: 'dark',
+        panel: DEFAULT_PANEL,
+        console: DEFAULT_CONSOLE_SETTINGS,
+        scrollSync: false
+      }
+    })
+    await app.load()
+
+    expect(app.scrollSync()).toEqual({ enabled: false })
+  })
+
+  it('keeps it with the other settings, and announces it', async () => {
+    const { app, store, patches } = harness()
+    await app.load()
+
+    expect(await app.setScrollSync(false)).toEqual({ enabled: false })
+
+    expect(store.saved).toEqual([
+      {
+        theme: 'system',
+        panel: DEFAULT_PANEL,
+        console: DEFAULT_CONSOLE_SETTINGS,
+        scrollSync: false
+      }
+    ])
+    expect(patches.map(({ patch }) => patch)).toEqual([
+      { type: 'app.scrollSync', scrollSync: { enabled: false } }
+    ])
+  })
+
+  it('keeps scroll sync off when another setting is saved after it', async () => {
+    const { app, store } = harness()
+    await app.load()
+    await app.setScrollSync(false)
+
+    await app.setPreserveLog(false)
+
+    expect(store.saved.at(-1)).toMatchObject({ scrollSync: false })
+  })
+
+  it('says nothing and saves nothing when scroll sync did not change', async () => {
+    const { app, store, patches } = harness()
+    await app.load()
+
+    expect(await app.setScrollSync(true)).toEqual({ enabled: true })
+
+    expect(store.saved).toEqual([])
+    expect(patches).toEqual([])
+  })
+
+  it('refuses scroll sync over a settings file it could not read', async () => {
+    const { app, store } = harness({ status: 'refused', reason: 'corrupt', message: 'not JSON' })
+    await app.load()
+
+    await expect(app.setScrollSync(false)).rejects.toMatchObject({
+      code: 'SETTINGS_UNREADABLE'
+    })
+    expect(store.saved).toEqual([])
+  })
+
+  it('does not announce a scroll sync it could not keep', async () => {
+    const { app, store, patches } = harness()
+    await app.load()
+    store.save = (): Promise<void> => Promise.reject(new Error('disk full'))
+
+    await expect(app.setScrollSync(false)).rejects.toThrow('disk full')
+
+    expect(patches).toEqual([])
+    expect(app.scrollSync()).toEqual({ enabled: true })
   })
 })

@@ -84,11 +84,13 @@ Panes:
   Tablet    820×1180 @2x  degraded: attachment: Debugger is already attached to the target
 ```
 
-There are two causes today. `attachment`: the app could not make its debugging
+The causes are these. `attachment`: the app could not make its debugging
 connection to the pane, so the pane renders but cannot be observed; the app tries once
 more after the page loads, then stops. `geometry`: the pane's element is not drawn at
 its declared size times the canvas zoom, measured in the window rather than asked of the
-page. A pane with the wrong geometry is never resized to hide it.
+page. A pane with the wrong geometry is never resized to hide it. `scroll`: the script
+did not report installing on the page, or could not apply a synchronized scroll.
+The pane neither leads nor follows until its script reports installing again.
 
 ### `breakpoint open <url>`
 
@@ -126,6 +128,22 @@ the project already holds still moves the panes, because a pane may have followe
 inside itself since.
 
 Where the project points is kept with the project, so it reopens where you left it.
+
+#### Following
+
+A pane whose page takes itself somewhere — a link, a redirect, a script setting
+`location` — leads, and every other pane follows it by loading the URL it landed on, after
+any redirect. It is always on. Moves the app makes itself — `open`, `back`, `forward` and
+`reload`, and the same controls in the window — are not leads, and neither is a pane
+arriving where it followed to, so following never loops. A pane already at the leader's
+URL does not follow, which is why a dev server's full reload, with every page reloading
+itself, reloads each pane once.
+
+A lead is logged once, as `project.led` naming the leader and the URL, and each pane's
+arrival follows as `pane.loaded`. A pane waiting on a certificate decision, or whose page
+had failed to load, stays as it is while the others go, and says so in `pane.notFollowed`.
+Following never moves where the project points, and with the Console's log not preserved
+a lead clears it as navigating does.
 
 #### Allowed origins
 
@@ -236,6 +254,45 @@ Certificates: 1 trusted, 1 waiting
 Answering one is the `certificates.decide` route over the socket; there is no command for
 it yet, because the question is one a human is being asked.
 
+### `breakpoint back`, `breakpoint forward` and `breakpoint reload`
+
+Step every pane of the open project through its own history, or reload each where it is
+— what the back, forward and reload buttons beside the address bar do.
+
+```sh
+breakpoint back                    # every pane one entry back
+breakpoint forward --wait          # one entry forward, and return once they are there
+breakpoint reload                  # every pane reloads the page it is on
+breakpoint reload --hard --json    # bypassing the cache
+```
+
+There is no project history. Each pane takes one step through its own, so a pane with
+no entry to step to stays exactly where it is while the others move. Following a link
+or changing a route in just one pane can give it a different history from the others.
+A reload reloads the page each pane is on, which is not
+necessarily where the project points: a pane that followed a link reloads that page.
+`--hard` bypasses the cache, as Shift-clicking reload in the window does.
+
+The payload names which panes took the step and which had nowhere to go:
+
+```json
+{ "step": "back", "panes": ["9f1c…", "b207…"], "stayed": ["ad34…"] }
+```
+
+`step` is `back`, `forward`, `reload` or `hardReload`. Stepping never moves where the
+project points — only `open` does — so a project reopens where it was last navigated
+to. A step any pane took is logged once, as `project.stepped`, and each pane's own
+arrival follows as `pane.loaded`; a step no pane could take writes nothing.
+
+Each command returns as soon as the panes have set off. [`--wait`](#waiting-for-the-panes)
+blocks until every pane is ready, exactly as `open --wait` does, and times out with
+`TIMEOUT` the same way. With nothing open, each fails with `PROJECT_NOT_OPEN`.
+
+They are held to the project's [allowed origins](#allowed-origins) as `open` is: if the
+step would take any pane outside them, it fails with `ORIGIN_NOT_ALLOWED`, `details.url`
+names where that pane would have gone, and no pane moves. The buttons in the window are
+never held to them.
+
 ### `breakpoint logs`
 
 Prints what the event log holds after a cursor position, or within a window of time. The
@@ -340,7 +397,9 @@ The app's own entries carry `"pane": null`:
 | --- | --- | --- |
 | `project.openFailed` | `path`, `code`, `message` | A project could not be opened |
 | `project.navigated` | `url` | Every pane was pointed at `url`, as expanded |
-| `project.navigationRefused` | `url` | `breakpoint open` named an origin the project does not allow, and no pane moved |
+| `project.navigationRefused` | `url` | `breakpoint open`, `back`, `forward` or `reload` would have taken a pane to an origin the project does not allow, and no pane moved |
+| `project.stepped` | `step` | Every pane that could took one step through its own history — `back` or `forward` — or reloaded — `reload` or `hardReload` |
+| `project.led` | `leader`, `url` | The pane `leader` took itself to `url` — a link, a redirect, a script setting `location` — and every other pane that could followed it there |
 | `project.originsChanged` | `origins` | The allowed origins were replaced, as now stored |
 | `project.layoutChanged` | `layout`, `focusedPane` | The panes were rearranged |
 | `project.zoomChanged` | `zoom` | The canvas zoom changed; may be `"fit"` |
@@ -358,8 +417,11 @@ Pane entries are tagged with the pane's `id`:
 | `pane.attachFailed` | `attempt`, `retrying`, `message` | It could not. `retrying` says whether one more attempt follows the next load; the second failure is final |
 | `pane.detached` | `reason` | A connection that had attached ended while its pane remained. The pane is degraded with cause `attachment` |
 | `pane.consoleFailed` | `message` | The pane is attached, but its console could not be captured, so it hears nothing. The pane is degraded with cause `console` |
+| `pane.scrollFailed` | `message` | Scroll sync could not be installed, its script never reported in, or applying a scroll failed. The pane is degraded with cause `scroll` |
+| `pane.scrollRecovered` | none | Scroll sync's script reported in again on a pane that had been degraded with cause `scroll` |
 | `pane.loaded` | `url` | The pane finished loading `url` |
 | `pane.loadFailed` | `url`, `code`, `message` | The pane could not load `url`. `code` is Chromium's net error, such as `-102` |
+| `pane.notFollowed` | `leader`, `url`, `reason` | The pane stayed where it was when `leader` led to `url`. `reason` is `held` (waiting on a certificate decision) or `failed` (its page had failed to load) |
 | `pane.geometryMismatch` | `expected`, `measured`, `message` | The pane's element is not drawn at its declared size times the zoom. Both sizes are `{ "width", "height" }` in screen pixels |
 | `pane.geometryMatched` | none | A mismatched pane is drawn at its declared size again |
 | `pane.destroyed` | none | The pane's page went away: the pane was removed, or another project opened |
@@ -454,10 +516,15 @@ These are changes:
   (`pane.attachFailed`, `pane.detached`, `pane.consoleFailed`)
 - a geometry mismatch, and the pane being drawn at its size again
   (`pane.geometryMismatch`, `pane.geometryMatched`)
+- scroll sync failing on a pane, and working again (`pane.scrollFailed`,
+  `pane.scrollRecovered`)
 - an emulation override refused, and working again (`pane.emulationFailed`,
   `pane.emulationRecovered`)
-- a navigation, a navigation refused, and every page a pane arrived at, reloads included
-  (`project.navigated`, `project.navigationRefused`, `pane.loaded`)
+- a navigation, a navigation refused, a step back, forward or reload, a pane leading the
+  others somewhere, and every page a pane arrived at, reloads included
+  (`project.navigated`, `project.navigationRefused`, `project.stepped`, `project.led`,
+  `pane.loaded`)
+- a pane left behind when another led (`pane.notFollowed`)
 - a pane held on a certificate (`certificate.prompted`)
 
 A recovery is a change because a read that reported the failure and never its end would
@@ -472,6 +539,42 @@ terminal's: every surface reads one definition of a change, and it is applied be
 read's limits, so a change behind a thousand resizes is still the first thing read. The
 payload, `cursor` and `droppedBefore` are exactly those of `logs`, and an empty read with
 no `droppedBefore` means nothing changed.
+
+### `breakpoint settle`
+
+Blocks until the project is **settled**, then prints the state snapshot and its cursor.
+Settled is stronger than ready: every pane is ready, has no request in flight, and 500ms
+have passed with no entry from it and no request of its starting or finishing — every pane
+at the same moment.
+
+```sh
+breakpoint settle --json                 # wait up to 10s, then print the settled snapshot
+breakpoint settle --timeout 30000        # give a slow page longer
+```
+
+Run it after anything that moves the page — `open --wait`, an edit your dev server reloads
+— and read the log from the cursor it prints. There is no `--settle` flag on other commands
+and `--wait` is a usage error here: settle already includes ready.
+
+Activity is what the pane itself does. The app's own entries, such as a navigation or a
+layout change, never disturb it, and neither does an open websocket: a dev server's HMR
+socket held open for the life of the page is not a request in flight. Requests are counted
+from Electron's own request events, so the attachment's `Network` domain stays off.
+Requests a service worker makes are not yet counted against the pane it controls, so a
+page behind a service worker can settle while its worker is still fetching.
+
+It waits 10 seconds unless `--timeout <ms>` says otherwise. If the panes do not settle in
+that time it exits `1` with `TIMEOUT`, naming each unsettled pane and why: not ready, how
+many requests it has in flight, or activity within the last 500ms. With `--json`,
+`details.panes` carries the same, one `{ "pane", "name", "reason" }` per unsettled pane:
+
+```sh
+breakpoint settle --timeout 2000 --json
+# stderr: {"error":{"code":"TIMEOUT","message":"the panes did not settle within 2s: Mobile has 2 requests in flight; Desktop was active within 500ms","details":{"panes":[ … ]}}}
+# exit 1
+```
+
+With nothing open it exits `1` with `PROJECT_NOT_OPEN` at once.
 
 ### `breakpoint quit`
 
@@ -498,6 +601,7 @@ check, and only then prints the payload — so the next command is not racing th
 ```sh
 breakpoint . --wait --json              # open, wait, then print the ready snapshot
 breakpoint open 3000 --wait             # navigate, and return once the panes are there
+breakpoint reload --wait                # reload, and return once the panes are back
 breakpoint state --wait --json | jq .   # wait for panes something else set loading
 ```
 
@@ -525,13 +629,13 @@ against a dev server that is not running waits out the full timeout and then rep
 Where the route's payload is the state snapshot — `breakpoint .` and `breakpoint state`
 — the printed payload is the snapshot the wait ended on, not the one taken before the
 panes had loaded. `breakpoint open --wait` prints what the navigation answered, which is
-where the panes were sent.
+where the panes were sent, and `back`, `forward` and `reload` print which panes moved.
 
 `--wait` is only a flag of the commands that leave panes loading. On `quit` or `logs` it
 is a usage error, and exits `2`.
 
-This is **ready**, and deliberately weaker than the `settle` of a later phase, which
-adds network idle and log quiet on top of it. They are different words on purpose.
+This is **ready**, and deliberately weaker than `breakpoint settle`, which adds network
+idle and log quiet on top of it. They are different words on purpose.
 
 ## Taking focus
 
@@ -564,8 +668,10 @@ asking for it, and `--background` has nothing to say about it.
 | `--since <cursor>`, `--since <duration>` | `logs` and `changes` only. Reads what followed that cursor position, or with a unit — `30s`, `5m`, `2h`, `250ms` — what arrived within that long of now. `--since=12` is the same flag |
 | `--pane <pane>` | `logs` and `changes` only. Reads one pane's entries, by its id |
 | `--level <level>` | `logs` only. Reads entries at that level or more severe: `debug`, `log`, `info`, `warn` or `error` |
+| `--timeout <ms>` | `settle` only. How long to wait for the panes to settle, in milliseconds: from `1` to `600000`, `10000` if left out |
 | `--errors` | `logs` only. Reads only errors: the same as `--level error`, and a usage error beside it |
-| `--wait` | `breakpoint .`, `open` and `state` only. Blocks until every pane has loaded and is drawn at its declared size, for up to 30s. A usage error on any other command |
+| `--hard` | `reload` only. Bypasses the cache |
+| `--wait` | `breakpoint .`, `open`, `back`, `forward`, `reload` and `state` only. Blocks until every pane has loaded and is drawn at its declared size, for up to 30s. A usage error on any other command |
 | `--background` | Starts or hands off without bringing the window forward |
 | `--no-launch` | Exits 3 rather than starting the app if it is not running |
 | `--verbose` | Prints diagnostics on stderr, where they cannot pollute stdout |
@@ -610,7 +716,9 @@ breakpoint quit --json --verbose | jq .quitting
 ## Error codes
 
 Stable strings, so a script can branch on the failure rather than on its wording. The
-first thirteen come back from the app; the rest are raised by the command itself.
+first fourteen come back from the app; the rest are raised by the command itself.
+`TIMEOUT` is both: the app raises it when `settle` gives up, and the command when the
+app does not answer or `--wait` gives up.
 
 | Code | Exit | Meaning |
 | --- | --- | --- |
@@ -623,14 +731,14 @@ first thirteen come back from the app; the rest are raised by the command itself
 | `PRESETS_UNREADABLE` | `1` | The global presets file is on disk but this build will not read it. `details.reason` is `newer` or `corrupt`, and `details.file` is the path. The file is left exactly as it was |
 | `PRESET_NOT_FOUND` | `1` | `panes.add` named a preset the presets file does not have |
 | `PROJECT_NOT_OPEN` | `1` | The route changes the open project and nothing is open |
-| `ORIGIN_NOT_ALLOWED` | `1` | `breakpoint open` named an origin the project does not allow. `details.url` is the expanded URL and `details.allowedOrigins` is the list it was checked against. Nothing moved |
+| `ORIGIN_NOT_ALLOWED` | `1` | `breakpoint open` named an origin the project does not allow, or `back`, `forward` or `reload` would have taken a pane to one. `details.url` is the expanded URL and `details.allowedOrigins` is the list it was checked against. Nothing moved |
 | `CERTIFICATES_UNREADABLE` | `1` | The stored certificate decisions are on disk but this build will not read them. `details.file` is the path. The file is left exactly as it was, so nothing is trusted and nothing new can be stored until it is fixed or deleted |
 | `CERTIFICATE_NOT_FOUND` | `1` | No certificate is waiting on that host and fingerprint, and none is stored for it. `details.host` and `details.fingerprint` are what was named |
-| `SETTINGS_UNREADABLE` | `1` | The app's settings file is on disk but this build will not read it. `details.file` is the path. `app.setTheme`, `app.setPanel` and `app.setPreserveLog` refuse rather than overwrite it |
+| `SETTINGS_UNREADABLE` | `1` | The app's settings file is on disk but this build will not read it. `details.file` is the path. `app.setTheme`, `app.setPanel`, `app.setPreserveLog` and `app.setScrollSync` refuse rather than overwrite it |
+| `TIMEOUT` | `1` | What was waited for did not happen in time: `settle` gave up before every pane was settled, and `details.panes` names each unsettled pane and why; the app accepted the connection but did not answer in time; or `--wait` gave up before the panes were ready. The message names what it was still waiting on |
 | `INVALID_USAGE` | `2` | The arguments could not be parsed |
 | `APP_NOT_RUNNING` | `3` | Nothing is listening, and `--no-launch` was passed |
 | `LAUNCH_FAILED` | `1` | The app could not be started, or never opened its socket |
-| `TIMEOUT` | `1` | The app accepted the connection but did not answer in time, or `--wait` gave up before the panes were ready. The message names what it was still waiting on |
 | `TRANSPORT_ERROR` | `1` | The connection failed, or the reply could not be read |
 
 ## Routes
@@ -645,6 +753,7 @@ Every route is reachable from every surface; there is no window-only behaviour.
 | `app.quit` | none | `{ "quitting": true }` | `breakpoint quit` |
 | `app.setPanel` | `{ "side": "right", "visible": true, "size": 460 }`, any of them and at least one: `side` is `bottom` or `right`, `size` is CSS pixels on the side it ends up docked to, and is never smaller than the tab bar | `{ "side", "visible", "sizes": { "bottom", "right" } }`: the arrangement as it now stands | the window, the socket |
 | `app.setPreserveLog` | `{ "preserveLog": false }` | `{ "floor": n, "preserveLog": false }`, as it now stands. Off moves the Console's floor to each navigation of the project and changes nothing else; on, the default, keeps entries across navigation | the window, the socket |
+| `app.setScrollSync` | `{ "enabled": false }` | `{ "enabled": false }`, as it now stands. On, the default, scrolling one pane scrolls every other to the same share of its scrollable height; off, the others stay put. An app setting, never a project's | the window, the socket |
 | `app.setSwitcher` | `{ "open": true }` | `{ "open": true }`, as it now stands | the window, the socket |
 | `app.setTheme` | `{ "preference": "dark" }`: `system`, `light` or `dark` | `{ "preference", "system", "active" }`: the preference and the theme it resolves to | the window, the socket |
 | `certificates.decide` | `{ "host": "staging.example.com", "fingerprint": "sha256/…", "trusted": true }` | `{ "trusted": [ … ], "waiting": [ … ] }` | the window, the socket |
@@ -662,12 +771,16 @@ Every route is reachable from every surface; there is no window-only behaviour.
 | `panes.rotate` | `{ "pane": id }` | the same | the window, the socket |
 | `panes.setEmulation` | `{ "pane": id, "dpr": 2, "mobile": true, "touch": true, "colorScheme": "dark" }`, any of them | the same | the window, the socket |
 | `presets.list` | none | `{ "presets": [ … ] }`, read from the presets file per call | the window, the socket |
+| `project.back` | none | `{ "step": "back", "panes": [ … ], "stayed": [ … ] }`: the panes that stepped back one entry through their own history, and the ones with nothing behind them, which stayed where they were | `breakpoint back`, the back button |
+| `project.forward` | none | the same, one entry forward | `breakpoint forward`, the forward button |
 | `project.list` | none | `{ "projects": [ … ] }`: every stored project, the unopenable ones with the reason | the window, the socket |
 | `project.navigate` | `{ "url": "3000" }`, as typed | `{ "url": "http://localhost:3000/", "panes": [ … ] }` | `breakpoint open`, the address bar |
 | `project.open` | `{ "path": "/abs/repo" }` | the state snapshot | `breakpoint .`, `breakpoint <path>` |
+| `project.reload` | `{ "hard": true }`, optional; none is a soft reload | the same, with `step` `reload` or `hardReload`. A hard reload bypasses the cache | `breakpoint reload`, the reload button |
 | `project.setAllowedOrigins` | `{ "origins": ["http://localhost:3000"] }` | `{ "origins": [ … ] }`, as stored | the window, the socket |
 | `project.setLayout` | `{ "layout": "focus", "focusedPane": id }`; `focusedPane` is optional | `{ "layout", "focusedPane" }` | the window, the socket |
 | `project.setZoom` | `{ "zoom": 50 }`, or `"fit"` | `{ "zoom": 50 }` | the window, the socket |
+| `project.settle` | `{ "timeout": 10000 }`, optional: milliseconds, from `1` to `600000` | the state snapshot, once every pane is settled. Blocks until then; giving up is `TIMEOUT` with `details.panes`, and nothing open is `PROJECT_NOT_OPEN` | `breakpoint settle` |
 | `project.state` | none | the state snapshot | `breakpoint state` |
 | `sources.open` | `{ "cursor": 12 }`: the entry whose location to open | `{ "opened": true, "path": "src/App.tsx" }`. Opens the file the entry's resolved `location` names, in the open project's repo, at its line: in your editor if one can be found, otherwise with the system's default app for the file. It finds your editor from `LAUNCH_EDITOR`, then from the editors already running, then from `VISUAL` and `EDITOR`. `opened` is `false` when there is nothing to open: the entry is gone, its location did not resolve, the project has no repo, or the file is no longer there, in which case `path` still names it. No command reaches it | the window, the socket |
 
@@ -682,8 +795,9 @@ window; a script can ignore it. `cursor` is the event log position the snapshot 
 taken at.
 `theme` is what `app.setTheme` answers, `switcher` is what `app.setSwitcher` answers,
 `panel` is what `app.setPanel` answers and `console` is what `app.clearConsole` and
-`app.setPreserveLog` answer; all four are the window's, and a script can ignore them. The
-panel's arrangement and preserve-log are kept with the app's settings rather than with
+`app.setPreserveLog` answer, and `scrollSync` is what `app.setScrollSync` answers; all five
+are the window's, and a script can ignore them. The panel's arrangement, preserve-log and
+scroll sync are kept with the app's settings rather than with
 any project, so opening another repo never moves them. The Console's floor is held while
 the app runs and never stored. No read consults it: a script's equivalent is the
 `--since` it passes.
@@ -703,7 +817,8 @@ The top-level `panes` is what is observed of each pane while the app runs, keyed
     "colorScheme": "applied"
   },
   "degraded": [],
-  "errors": 0
+  "errors": 0,
+  "history": { "back": true, "forward": false }
 }
 ```
 
@@ -715,13 +830,15 @@ else is not where it is now. `geometry` is the last check of the pane's drawn si
 page, capability by capability — `viewport`, `userAgent`, `touch` and `colorScheme`, each
 `pending`, `applied` or `failed` — as opposed to what the pane declares. `degraded` holds
 one `{ "cause", "message" }` per reason the pane is degraded, with `cause` `attachment`,
-`geometry`, or the name of an emulation capability, and is empty for a healthy pane.
+`console`, `geometry`, `scroll`, or the name of an emulation capability, and is empty for a healthy pane.
 `errors` counts what has gone wrong with the page in this pane: uncaught exceptions,
 unhandled rejections, and anything the page or the browser logged at `error` level. A
 warning does not count. A page that could not be loaded counts as one error. The count
 starts again when the pane's page is replaced by another — the pane was sent somewhere,
 followed a link or reloaded — and on nothing else. A route change inside a single-page
-app, a link that answered with no content, resizing and zooming all leave it alone. `panes.list` returns the same statuses joined to the
+app, a link that answered with no content, resizing and zooming all leave it alone.
+`history` says whether the pane's own history has an entry behind it and ahead of it,
+which is what `back` and `forward` step to. `panes.list` returns the same statuses joined to the
 stored panes, as `{ "panes": [ { "id": …, "name": …, …, "status": { … } } ] }`.
 
 `--wait` resolves on `load` and `geometry` alone: a pane can be `loaded`, `ok` and
@@ -745,7 +862,9 @@ lists as they now stand.
 `project.navigate` expands `url` itself, so every surface means the same thing by `3000`,
 and answers `INVALID_PARAMS` for anything that does not expand to an `http` or `https`
 URL. `ORIGIN_NOT_ALLOWED` is raised only for a call arriving over the socket; the same
-call from the window is never checked against the allow-list.
+call from the window is never checked against the allow-list. `project.back`,
+`project.forward` and `project.reload` are held to it the same way, checked against
+where each pane would land, and answer `PROJECT_NOT_OPEN` with nothing open.
 `project.setAllowedOrigins` replaces the whole list, and answers `INVALID_PARAMS` if any
 entry is not an `http` or `https` URL.
 
@@ -778,7 +897,8 @@ is on by default — there is no configuration step and no first command that fa
 
 The shape a harness wants is already here: `breakpoint . --wait --json` to know the app
 is ready and see what the developer is looking at, take `cursor` from that payload, do
-the work, then `breakpoint changes --since <cursor> --json` to learn whether it fixed
+the work, `breakpoint settle --json` to let the page stop moving, then
+`breakpoint changes --since <cursor> --json` to learn whether it fixed
 anything and where the page went, or `breakpoint logs --since <cursor> --json` for
 everything. What the log carries grows with
 each phase — the console, network and layout producers arrive with the features that
