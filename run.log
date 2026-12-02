@@ -1,0 +1,224 @@
+### open project
+Opened shop (/tmp/bp-repos-zdXGYV/shop)
+  http://127.0.0.1:40931/lead
+  Horizontal, zoom 100%
+Panes:
+  Mobile    390×844 @3x
+  Tablet    820×1180 @2x
+  Desktop   1440×900 @1x
+Cursor 9
+
+### panes/guest ids
+{
+ "panes": [
+  "839f9fcb-b3c3-4b27-af55-f6878a24460c",
+  "706a3925-ece0-4301-9e50-1ea71fd173ee",
+  "595a388d-249c-4f1b-a1a3-78f0665ec812"
+ ],
+ "ids": [
+  2,
+  3,
+  4
+ ]
+}
+### A link: urls after
+[
+ "http://127.0.0.1:40931/linked",
+ "http://127.0.0.1:40931/linked",
+ "http://127.0.0.1:40931/linked"
+]
+### A link: did-navigate counts per pane
+[
+ 1,
+ 1,
+ 1
+]
+### A link: /linked document requests
+3
+### A link: log entries (type,pane,leader,url)
+[
+ {
+  "cursor": 10,
+  "type": "project.led",
+  "pane": null,
+  "leader": "839f9fcb-b3c3-4b27-af55-f6878a24460c",
+  "url": "http://127.0.0.1:40931/linked"
+ },
+ {
+  "cursor": 11,
+  "type": "pane.loaded",
+  "pane": "839f9fcb-b3c3-4b27-af55-f6878a24460c",
+  "url": "http://127.0.0.1:40931/linked"
+ },
+ {
+  "cursor": 12,
+  "type": "pane.loaded",
+  "pane": "595a388d-249c-4f1b-a1a3-78f0665ec812",
+  "url": "http://127.0.0.1:40931/linked"
+ },
+ {
+  "cursor": 13,
+  "type": "pane.loaded",
+  "pane": "706a3925-ece0-4301-9e50-1ea71fd173ee",
+  "url": "http://127.0.0.1:40931/linked"
+ }
+]
+### A link: changes --since
+[
+ "10 project.led",
+ "11 pane.loaded",
+ "12 pane.loaded",
+ "13 pane.loaded"
+]
+### A link: console (floor, preserveLog) and project.startUrl
+{
+ "console": {
+  "floor": 10,
+  "preserveLog": false
+ },
+ "startUrl": "http://127.0.0.1:40931/lead",
+ "originalStartUrl": "http://127.0.0.1:40931/lead",
+ "ledCursor": 10
+}
+### B redirect: urls
+[
+ "http://127.0.0.1:40931/redirected",
+ "http://127.0.0.1:40931/redirected",
+ "http://127.0.0.1:40931/redirected"
+]
+### B redirect: did-navigate counts
+[
+ 1,
+ 1,
+ 1
+]
+### B redirect: /redirect? requests (leader only)
+1
+### B redirect: leads
+[
+ {
+  "leader": "706a3925-ece0-4301-9e50-1ea71fd173ee",
+  "url": "http://127.0.0.1:40931/redirected"
+ }
+]
+### B2 script location: urls
+[
+ "http://127.0.0.1:40931/scripted",
+ "http://127.0.0.1:40931/scripted",
+ "http://127.0.0.1:40931/scripted"
+]
+### B2 counts
+[
+ 1,
+ 1,
+ 1
+]
+### B2 leads
+[
+ {
+  "leader": "595a388d-249c-4f1b-a1a3-78f0665ec812",
+  "url": "http://127.0.0.1:40931/scripted"
+ }
+]
+### C reload-all: /lead document requests since
+3
+### C reload-all: did-navigate counts
+[
+ 1,
+ 1,
+ 1
+]
+### C reload-all: leads
+3
+$ breakpoint open http://127.0.0.1:40931/a --wait -> exit 0
+$ breakpoint back --wait -> exit 0
+$ breakpoint forward --wait -> exit 0
+$ breakpoint reload --wait -> exit 0
+$ breakpoint reload --hard --wait -> exit 0
+### D app moves: entry types
+[
+ "project.navigated",
+ "pane.loaded",
+ "pane.loaded",
+ "pane.loaded",
+ "project.stepped",
+ "pane.loaded",
+ "pane.loaded",
+ "pane.loaded",
+ "project.stepped",
+ "pane.loaded",
+ "pane.loaded",
+ "pane.loaded",
+ "project.stepped",
+ "pane.loaded",
+ "pane.loaded",
+ "pane.loaded",
+ "project.stepped",
+ "pane.loaded",
+ "pane.loaded",
+ "pane.loaded"
+]
+### D app moves: project.led count
+0
+### E failed: pane 3 load state
+failed
+### E failed: urls (pane 3 should stay)
+[
+ "http://127.0.0.1:40931/linked",
+ "http://127.0.0.1:40931/linked",
+ "chrome-error://chromewebdata/"
+]
+### E failed: entries
+[
+ {
+  "type": "project.led",
+  "pane": null,
+  "leader": "839f9fcb-b3c3-4b27-af55-f6878a24460c",
+  "url": "http://127.0.0.1:40931/linked"
+ },
+ {
+  "type": "pane.notFollowed",
+  "pane": "595a388d-249c-4f1b-a1a3-78f0665ec812",
+  "leader": "839f9fcb-b3c3-4b27-af55-f6878a24460c",
+  "url": "http://127.0.0.1:40931/linked",
+  "reason": "failed"
+ },
+ {
+  "type": "pane.loaded",
+  "pane": "839f9fcb-b3c3-4b27-af55-f6878a24460c",
+  "url": "http://127.0.0.1:40931/linked"
+ },
+ {
+  "type": "pane.loaded",
+  "pane": "706a3925-ece0-4301-9e50-1ea71fd173ee",
+  "url": "http://127.0.0.1:40931/linked"
+ }
+]
+### F sockets before
+[
+ "open",
+ "open",
+ "open"
+]
+### F server open sockets before
+3
+### F urls after
+[
+ "http://127.0.0.1:40931/socket?again",
+ "http://127.0.0.1:40931/socket?again",
+ "http://127.0.0.1:40931/socket?again"
+]
+### F counts
+[
+ 1,
+ 1,
+ 1
+]
+### F sockets after
+[
+ "open",
+ "open",
+ "open"
+]
+### F server open sockets after
+6

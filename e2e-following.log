@@ -1,0 +1,10 @@
+
+Running 6 tests using 1 worker
+
+[1/6] e2e/following.spec.ts:149:5 › a link clicked in one pane moves every pane there, once each, and is one lead
+[2/6] e2e/following.spec.ts:195:5 › a redirect is followed to where it landed, and a script setting location is followed
+[3/6] e2e/following.spec.ts:225:5 › every page reloading itself at once reloads each pane exactly once
+[4/6] e2e/following.spec.ts:243:5 › open, reload, back and forward are the app's own moves, and nothing leads
+[5/6] e2e/following.spec.ts:259:5 › a failed pane stays where it is, the others follow, and it says why
+[6/6] e2e/following.spec.ts:295:5 › an open websocket in every pane survives following
+  6 passed (10.8s)

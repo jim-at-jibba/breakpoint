@@ -1,0 +1,119 @@
+
+==> npm run lint
+
+> breakpoint@0.1.1 lint
+> eslint --cache .
+
+
+/home/jamesgbest/Projects/breakpoint/feature-92-following-a-pane-that-loads-somewhere-it/e2e/history.spec.ts
+  213:17  warning  Replace `id,` with `⏎····id,⏎···`  prettier/prettier
+  218:6   warning  Insert `⏎··`                       prettier/prettier
+  225:17  warning  Replace `id,` with `⏎····id,⏎···`  prettier/prettier
+  229:6   warning  Insert `⏎··`                       prettier/prettier
+
+/home/jamesgbest/Projects/breakpoint/feature-92-following-a-pane-that-loads-somewhere-it/sites/web/astro.config.mjs
+   2:44  warning  Delete `;`                                                                                                                                                                                                                                                  prettier/prettier
+   3:43  warning  Delete `;`                                                                                                                                                                                                                                                  prettier/prettier
+  33:27  warning  Delete `,`                                                                                                                                                                                                                                                  prettier/prettier
+  34:6   warning  Delete `,`                                                                                                                                                                                                                                                  prettier/prettier
+  48:96  warning  Delete `,`                                                                                                                                                                                                                                                  prettier/prettier
+  54:37  warning  Delete `,`                                                                                                                                                                                                                                                  prettier/prettier
+  60:58  warning  Delete `,`                                                                                                                                                                                                                                                  prettier/prettier
+  64:10  warning  Replace `·label:·'Start·here',·items:·[{·slug:·'docs'·},·{·slug:·'docs/install'·},·{·slug:·'docs/quickstart'·}]` with `⏎··········label:·'Start·here',⏎··········items:·[{·slug:·'docs'·},·{·slug:·'docs/install'·},·{·slug:·'docs/quickstart'·}]⏎·······`  prettier/prettier
+  65:62  warning  Delete `,`                                                                                                                                                                                                                                                  prettier/prettier
+  66:8   warning  Delete `,`                                                                                                                                                                                                                                                  prettier/prettier
+  67:7   warning  Delete `,`                                                                                                                                                                                                                                                  prettier/prettier
+  68:4   warning  Delete `,`                                                                                                                                                                                                                                                  prettier/prettier
+  69:3   warning  Delete `;`                                                                                                                                                                                                                                                  prettier/prettier
+
+/home/jamesgbest/Projects/breakpoint/feature-92-following-a-pane-that-loads-somewhere-it/sites/web/src/content.config.ts
+  1:49  warning  Delete `;`  prettier/prettier
+  2:68  warning  Delete `;`  prettier/prettier
+  3:67  warning  Delete `;`  prettier/prettier
+  7:73  warning  Delete `,`  prettier/prettier
+  8:2   warning  Delete `;`  prettier/prettier
+
+✖ 22 problems (0 errors, 22 warnings)
+  0 errors and 22 warnings potentially fixable with the `--fix` option.
+
+
+==> npm run typecheck
+
+> breakpoint@0.1.1 typecheck
+> npm run typecheck:node && npm run typecheck:web
+
+
+> breakpoint@0.1.1 typecheck:node
+> tsc --noEmit -p tsconfig.node.json --composite false
+
+
+> breakpoint@0.1.1 typecheck:web
+> tsc --noEmit -p tsconfig.web.json --composite false
+
+
+==> npm run test:unit
+
+> breakpoint@0.1.1 test:unit
+> vitest run
+
+
+[1m[46m RUN [49m[22m [36mv3.2.7 [39m[90m/home/jamesgbest/Projects/breakpoint/feature-92-following-a-pane-that-loads-somewhere-it[39m
+
+ [32m✓[39m src/shared/pane-header.test.ts [2m([22m[2m22 tests[22m[2m)[22m[32m 26[2mms[22m[39m
+ [32m✓[39m src/main/adapters/editor.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 57[2mms[22m[39m
+ [32m✓[39m src/shared/cli-surface.test.ts [2m([22m[2m135 tests[22m[2m)[22m[32m 29[2mms[22m[39m
+ [32m✓[39m src/main/routes.test.ts [2m([22m[2m154 tests[22m[2m)[22m[32m 42[2mms[22m[39m
+ [32m✓[39m src/shared/event-log.test.ts [2m([22m[2m61 tests[22m[2m)[22m[32m 211[2mms[22m[39m
+ [32m✓[39m src/main/services/project-service.test.ts [2m([22m[2m49 tests[22m[2m)[22m[32m 135[2mms[22m[39m
+ [32m✓[39m src/shared/cli-reference.test.ts [2m([22m[2m27 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m src/shared/project-listing.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m src/shared/console.test.ts [2m([22m[2m78 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+ [32m✓[39m src/shared/resolution.test.ts [2m([22m[2m26 tests[22m[2m)[22m[32m 36[2mms[22m[39m
+ [32m✓[39m src/renderer/src/lib/console-reader.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 379[2mms[22m[39m
+ [32m✓[39m src/main/services/source-service.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+ [32m✓[39m src/shared/project.test.ts [2m([22m[2m34 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m src/shared/certificates.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m src/shared/protocol.test.ts [2m([22m[2m54 tests[22m[2m)[22m[32m 20[2mms[22m[39m
+ [32m✓[39m src/main/services/settle-service.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m src/shared/urls.test.ts [2m([22m[2m88 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m src/shared/console-rows.test.ts [2m([22m[2m70 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+ [32m✓[39m src/main/services/app-service.test.ts [2m([22m[2m45 tests[22m[2m)[22m[32m 23[2mms[22m[39m
+ [32m✓[39m src/renderer/src/lib/snapshot-reader.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m src/main/services/preset-service.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 22[2mms[22m[39m
+ [32m✓[39m src/shared/state.test.ts [2m([22m[2m40 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+ [32m✓[39m src/shared/pane-palette.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m src/shared/panes.test.ts [2m([22m[2m41 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m src/shared/scroll-sync.test.ts [2m([22m[2m20 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m src/shared/repl.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m src/main/index.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 993[2mms[22m[39m
+ [32m✓[39m src/main/app-menu.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m src/shared/emulation.test.ts [2m([22m[2m19 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m src/shared/settle.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/shared/presets.test.ts [2m([22m[2m22 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m src/shared/routes.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/main/adapters/console.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m src/shared/panel.test.ts [2m([22m[2m20 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m src/main/launch-arguments.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/shared/console-floor.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m src/shared/settings.test.ts [2m([22m[2m20 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/main/request-tracker.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m src/shared/projection.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/shared/console-feed.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/shared/canvas.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/shared/theme.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/shared/paths.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/shared/following.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/main/adapters/patches.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/shared/ipc.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m src/main/services/certificate-service.test.ts [2m([22m[2m30 tests[22m[2m)[22m[33m 1684[2mms[22m[39m
+ [32m✓[39m src/main/pane-host.test.ts [2m([22m[2m42 tests[22m[2m)[22m[33m 1860[2mms[22m[39m
+ [32m✓[39m src/main/services/pane-service.test.ts [2m([22m[2m97 tests[22m[2m)[22m[33m 2894[2mms[22m[39m
+   [33m[2m✓[22m[39m expanding a logged object[2m > [22mholds at most 1000 entries’ handles per pane, dropping the oldest [33m 2528[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m49 passed[39m[22m[90m (49)[39m
+[2m      Tests [22m [1m[32m1444 passed[39m[22m[90m (1444)[39m
+[2m   Start at [22m 08:58:18
+[2m   Duration [22m 3.43s[2m (transform 1.73s, setup 0ms, collect 3.76s, tests 8.72s, environment 8ms, prepare 3.04s)[22m
+
+
+check: ok
