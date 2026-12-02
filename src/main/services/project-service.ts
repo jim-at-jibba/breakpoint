@@ -252,17 +252,18 @@ export class ProjectService {
   /**
    * A pane of the open project took itself somewhere and the others that could were sent
    * after it (following, [ADR-0029]). One entry names the leader and where it went, and
-   * one per pane that stayed says why. With the log not preserved, the Console's floor
-   * moves to the lead as it does to a navigation ([ADR-0022]).
+   * one per pane that stayed says why. With the log not preserved, a lead that loaded a
+   * document moves the Console's floor as a navigation does ([ADR-0022]); an in-page route
+   * change never does, since the page it logged from is still the page on screen.
    *
    * The project's stored URL does not move: only navigation moves it. Not queued: the
    * panes have already moved, and the entry says so in the order it happened.
    */
-  lead({ leader, url, stayed }: Lead): void {
+  lead({ leader, url, stayed, inPage, offset }: Lead): void {
     const project = this.current
     if (!project?.panes.some((pane) => pane.id === leader)) return
-    const led = this.log.append(null, { type: 'project.led', leader, url })
-    this.appState.navigated(led.cursor)
+    const led = this.log.append(null, { type: 'project.led', leader, url, inPage, offset })
+    if (!inPage) this.appState.navigated(led.cursor)
     for (const { pane, reason } of stayed) {
       this.log.append(pane, { type: 'pane.notFollowed', leader, url, reason })
     }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { planFollow, type FollowCandidate } from './following'
+import { historyStep, openInPlace, planFollow, type FollowCandidate } from './following'
+import { isWebUrl } from './urls'
 
 const at = (
   pane: string,
@@ -17,7 +18,7 @@ describe('planFollow', () => {
         at('tablet', 'http://localhost:3000/'),
         at('desktop', 'http://localhost:3000/')
       ])
-    ).toEqual({ follow: ['tablet', 'desktop'], stayed: [] })
+    ).toEqual({ follow: ['tablet', 'desktop'], step: [], stayed: [] })
   })
 
   it('leaves a pane already there, or already on its way, out of it altogether', () => {
@@ -28,7 +29,7 @@ describe('planFollow', () => {
         at('tablet', url),
         at('desktop', 'http://localhost:3000/', { heading: url, load: 'pending' })
       ])
-    ).toEqual({ follow: [], stayed: [] })
+    ).toEqual({ follow: [], step: [], stayed: [] })
   })
 
   it('keeps a held pane and a failed one where they are, saying why', () => {
@@ -41,6 +42,7 @@ describe('planFollow', () => {
       ])
     ).toEqual({
       follow: ['watch'],
+      step: [],
       stayed: [
         { pane: 'tablet', reason: 'held' },
         { pane: 'desktop', reason: 'failed' }
@@ -51,6 +53,7 @@ describe('planFollow', () => {
   it('follows from a pane with no page yet', () => {
     expect(planFollow('mobile', url, [at('tablet', null, { load: 'pending' })])).toEqual({
       follow: ['tablet'],
+      step: [],
       stayed: []
     })
   })
@@ -58,6 +61,7 @@ describe('planFollow', () => {
   it('supersedes a pending departure even when the new lead returns to the current page', () => {
     expect(planFollow('mobile', url, [at('tablet', url, { heading: '/away' })])).toEqual({
       follow: ['tablet'],
+      step: [],
       stayed: []
     })
   })
@@ -70,10 +74,81 @@ describe('planFollow', () => {
       ])
     ).toEqual({
       follow: [],
+      step: [],
       stayed: [
         { pane: 'tablet', reason: 'held' },
         { pane: 'desktop', reason: 'failed' }
       ]
+    })
+  })
+})
+
+describe('planFollow, when the leader stepped through its own history', () => {
+  const url = 'http://localhost:3000/one'
+
+  it('steps a pane whose same step lands on the URL, and loads it in one whose does not', () => {
+    expect(
+      planFollow('mobile', url, [
+        at('mobile', url),
+        at('tablet', 'http://localhost:3000/two', { landing: url }),
+        at('desktop', 'http://localhost:3000/two', { landing: 'http://localhost:3000/zero' }),
+        at('watch', 'http://localhost:3000/two', { landing: null })
+      ])
+    ).toEqual({ follow: ['desktop', 'watch'], step: ['tablet'], stayed: [] })
+  })
+
+  it('moves nobody already there, and never steps a held or failed pane', () => {
+    expect(
+      planFollow('mobile', url, [
+        at('tablet', url, { landing: url }),
+        at('desktop', '/two', { landing: url, held: true }),
+        at('watch', '/two', { landing: url, load: 'failed' })
+      ])
+    ).toEqual({
+      follow: [],
+      step: [],
+      stayed: [
+        { pane: 'desktop', reason: 'held' },
+        { pane: 'watch', reason: 'failed' }
+      ]
+    })
+  })
+})
+
+describe('historyStep', () => {
+  it('is the offset when the active entry moved and no entry was added or dropped', () => {
+    expect(historyStep({ index: 3, length: 4 }, { index: 2, length: 4 })).toBe(-1)
+    expect(historyStep({ index: 3, length: 4 }, { index: 1, length: 4 })).toBe(-2)
+    expect(historyStep({ index: 1, length: 4 }, { index: 3, length: 4 })).toBe(2)
+  })
+
+  it('is null for a new entry, a replaced one, and a reload', () => {
+    // pushState, a link or a hash change at the end of history.
+    expect(historyStep({ index: 2, length: 3 }, { index: 3, length: 4 })).toBeNull()
+    // The same from the middle, dropping two entries that were ahead.
+    expect(historyStep({ index: 0, length: 3 }, { index: 1, length: 2 })).toBeNull()
+    // replaceState, location.replace, a reload.
+    expect(historyStep({ index: 2, length: 3 }, { index: 2, length: 3 })).toBeNull()
+  })
+})
+
+describe('openInPlace', () => {
+  it('opens a web page asked for with a user gesture in the same pane', () => {
+    expect(openInPlace('http://localhost:3000/new', true, isWebUrl)).toEqual({ open: true })
+  })
+
+  it('refuses one asked for without a gesture, whatever it is for', () => {
+    expect(openInPlace('http://localhost:3000/new', false, isWebUrl)).toEqual({
+      open: false,
+      reason: 'gesture'
+    })
+  })
+
+  it('refuses anything but an http: or https: page, gesture or not', () => {
+    expect(openInPlace('about:blank', true, isWebUrl)).toEqual({ open: false, reason: 'scheme' })
+    expect(openInPlace('file:///etc/passwd', true, isWebUrl)).toEqual({
+      open: false,
+      reason: 'scheme'
     })
   })
 })

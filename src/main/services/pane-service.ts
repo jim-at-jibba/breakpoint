@@ -10,6 +10,7 @@ import {
 } from '../../shared/console'
 import { affectedCapabilities, type EmulationResult } from '../../shared/emulation'
 import type { ConsoleEntryBody, Entry, EventLog, PaneEntryBody } from '../../shared/event-log'
+import type { WindowRefusal } from '../../shared/following'
 import {
   compareGeometry,
   foldPaneStatus,
@@ -498,6 +499,15 @@ export class PaneService {
     if (!stepper) return
     this.loading(pane)
     stepper.take(step)
+  }
+
+  /**
+   * The pane's page asked for a new window and got none, nor moved (N6). An entry and
+   * nothing else: the pane is as it was.
+   */
+  windowDenied(pane: string, url: string, reason: WindowRefusal): void {
+    if (!this.has(pane)) return
+    this.record(pane, { type: 'pane.windowDenied', url, reason })
   }
 
   loaded(pane: string, url: string): void {

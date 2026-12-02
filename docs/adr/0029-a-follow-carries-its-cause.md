@@ -18,6 +18,15 @@ when the leader commits, at the URL it landed on, so a redirect is followed once
 it ended. Followers load that URL (`loadURL`); a pane already there, or already on its way,
 does not follow.
 
+An in-page route change (`pushState`, `replaceState`, a hash change) is started by no frame,
+as Chromium reports it, so for those the rule runs the other way (#93): a same-document commit
+is the page's unless the app sent the pane there, as a follow or a step, or the URL did not
+change. A page's own history step is told by its effect on the pane's history: the active
+entry moved and no entry was added or dropped. A new window asked for with a user gesture
+opens in the same pane, loaded by the app but counted as the page's move, so it leads.
+Whether there was a gesture comes from CDP's `Page.windowOpen`, because Electron's window
+open handler does not say.
+
 ## Consequences
 
 A lead is its own kind of Change: `project.led` names the leader and the URL, and

@@ -818,11 +818,24 @@ describe('a pane leading', () => {
     const url = 'http://localhost:3000/next'
     const before = log.cursor
 
-    service.lead({ leader: mobile.id, url, stayed: [{ pane: desktop.id, reason: 'held' }] })
+    service.lead({
+      leader: mobile.id,
+      url,
+      stayed: [{ pane: desktop.id, reason: 'held' }],
+      inPage: false,
+      offset: null
+    })
 
     const entries = log.read({ since: before }).entries
     expect(entries).toEqual([
-      expect.objectContaining({ type: 'project.led', pane: null, leader: mobile.id, url }),
+      expect.objectContaining({
+        type: 'project.led',
+        pane: null,
+        leader: mobile.id,
+        url,
+        inPage: false,
+        offset: null
+      }),
       expect.objectContaining({
         type: 'pane.notFollowed',
         pane: desktop.id,
@@ -843,9 +856,35 @@ describe('a pane leading', () => {
     await service.open(shop)
     const before = log.cursor
 
-    service.lead({ leader: 'gone', url: 'http://localhost:3000/next', stayed: [] })
+    service.lead({
+      leader: 'gone',
+      url: 'http://localhost:3000/next',
+      stayed: [],
+      inPage: false,
+      offset: null
+    })
 
     expect(log.read({ since: before }).entries).toEqual([])
+    expect(navigations).toEqual([])
+  })
+
+  it('never moves the floor for an in-page route change, which is still recorded', async () => {
+    const opened = await service.open(shop)
+    const [mobile] = opened.project!.panes
+    const url = 'http://localhost:3000/next#section'
+    const before = log.cursor
+
+    service.lead({ leader: mobile.id, url, stayed: [], inPage: true, offset: -1 })
+
+    expect(log.read({ since: before }).entries).toEqual([
+      expect.objectContaining({
+        type: 'project.led',
+        leader: mobile.id,
+        url,
+        inPage: true,
+        offset: -1
+      })
+    ])
     expect(navigations).toEqual([])
   })
 })

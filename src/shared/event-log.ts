@@ -1,6 +1,6 @@
 import type { CertificateTrustReason } from './certificates'
 import type { EmulationCapability, EmulationChanges } from './emulation'
-import type { FollowRefusal } from './following'
+import type { FollowRefusal, WindowRefusal } from './following'
 import type { Size, Step } from './panes'
 import type { Layout, Zoom } from './project'
 import {
@@ -74,12 +74,21 @@ export type ProjectEntryBody =
    */
   | { readonly type: 'project.stepped'; readonly step: Step }
   /**
-   * A pane took itself somewhere — a link, a redirect, a script setting `location` — and
+   * A pane took itself somewhere — a link, a redirect, a script setting `location`, a new
+   * window opened in place, an in-page route change, a step through its own history — and
    * every other pane that could was sent after it (following, [ADR-0029]). Untagged like a
    * navigation, naming the pane that led; each pane's own load follows as `pane.loaded` or
    * `pane.loadFailed`, and a pane that did not follow says so in `pane.notFollowed`.
+   * `inPage` is true when the leader changed its URL without loading a document, and
+   * `offset` is how far it stepped through its own history, or null when it did not.
    */
-  | { readonly type: 'project.led'; readonly leader: string; readonly url: string }
+  | {
+      readonly type: 'project.led'
+      readonly leader: string
+      readonly url: string
+      readonly inPage: boolean
+      readonly offset: number | null
+    }
   /** The origins automation may navigate to were replaced, as now stored. */
   | { readonly type: 'project.originsChanged'; readonly origins: readonly string[] }
   /**
@@ -176,6 +185,12 @@ export type PaneEntryBody =
       readonly url: string
       readonly reason: FollowRefusal
     }
+  /**
+   * The pane's page asked for a new window, `target=_blank` or `window.open`, and none
+   * opened (N6) and the pane did not move: it had no user gesture, it was not for a web
+   * page, or the pane had no attachment to tell.
+   */
+  | { readonly type: 'pane.windowDenied'; readonly url: string; readonly reason: WindowRefusal }
   | {
       readonly type: 'pane.loadFailed'
       readonly url: string
@@ -318,6 +333,8 @@ const CHANGE_KINDS: Readonly<Record<EntryBody['type'], boolean>> = {
   'pane.loadFailed': true,
   // A pane left behind is a pane not showing what the others are.
   'pane.notFollowed': true,
+  // A page that asked for a window and got nothing: its link or button did not do what it says.
+  'pane.windowDenied': true,
   'pane.geometryMismatch': true,
   'pane.geometryMatched': true,
   'pane.emulationChanged': false,
@@ -644,7 +661,13 @@ function copyBody(body: EntryBody): EntryBody {
     case 'project.stepped':
       return { type: body.type, step: body.step }
     case 'project.led':
-      return { type: body.type, leader: body.leader, url: body.url }
+      return {
+        type: body.type,
+        leader: body.leader,
+        url: body.url,
+        inPage: body.inPage,
+        offset: body.offset
+      }
     case 'project.originsChanged':
       return { type: body.type, origins: Object.freeze([...body.origins]) }
     case 'certificate.trusted':
@@ -693,6 +716,8 @@ function copyBody(body: EntryBody): EntryBody {
       return { type: body.type, url: body.url, code: body.code, message: body.message }
     case 'pane.notFollowed':
       return { type: body.type, leader: body.leader, url: body.url, reason: body.reason }
+    case 'pane.windowDenied':
+      return { type: body.type, url: body.url, reason: body.reason }
     case 'pane.geometryMismatch':
       return {
         type: body.type,

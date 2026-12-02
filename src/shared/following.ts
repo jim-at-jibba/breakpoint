@@ -11,6 +11,13 @@ import type { LoadState } from './panes'
  * a pane lead, so a lead is always the developer's or the page's own, and its followers
  * are never held to the allowed origins ([ADR-0013]).
  *
+ * A lead is a full load — a link, a redirect, a script setting `location`, a new window opened
+ * in place — or an in-page route change: `pushState`, `replaceState`, a hash change. Either
+ * way the followers load the leader's URL, never replay the route change in place, which the
+ * Next.js App Router ignores (#93). When the page steps through its own history instead,
+ * each follower takes the same step where it lands on the leader's URL, and loads the URL
+ * where it does not, so the panes' forward histories stay alike.
+ *
  * Pure, so the decision of who follows is tested apart from Electron.
  */
 
@@ -32,6 +39,11 @@ export interface FollowCandidate {
   heading: string | null
   load: LoadState
   held: boolean
+  /**
+   * Where the leader's history step would take this pane through its own history, or null
+   * when it has no entry there, or the lead was not a step.
+   */
+  landing?: string | null
 }
 
 /** A pane that stayed where it was, and why. */
@@ -40,17 +52,48 @@ export interface StayedPane {
   reason: FollowRefusal
 }
 
-/** Who loads the leader's URL, and who stays. A pane already there is in neither. */
+/**
+ * Who loads the leader's URL, who takes the leader's history step because it lands there,
+ * and who stays. A pane already there is in none of them.
+ */
 export interface FollowPlan {
   follow: string[]
+  step: string[]
   stayed: StayedPane[]
 }
 
-/** A lead as the log records it: the pane that moved itself, where, and who stayed. */
-export interface Lead {
+/** How the leader moved: the history offset it stepped by, if it stepped, and in-page or not. */
+export interface LeadMove {
+  /** The page changed its URL without loading a document: `pushState`, a hash change. */
+  inPage: boolean
+  /** The page stepped through its own history by this many entries, or null. */
+  offset: number | null
+}
+
+/** A lead as the log records it: the pane that moved itself, where, how, and who stayed. */
+export interface Lead extends LeadMove {
   leader: string
   url: string
   stayed: StayedPane[]
+}
+
+/** Where a pane's history stands: the active entry and how many there are. */
+export interface HistoryPosition {
+  index: number
+  length: number
+}
+
+/**
+ * The offset a move stepped through history by, from where history stood when it started to
+ * where it stands once it committed, or null when it added or replaced an entry instead.
+ * A step moves the active entry and leaves the number of entries alone. A new entry from
+ * the middle of history drops what was ahead, so it changes the length — except when exactly
+ * one entry was ahead, and then pushing and stepping forward onto it leave every history the
+ * same shape, so calling it a step is harmless.
+ */
+export function historyStep(before: HistoryPosition, after: HistoryPosition): number | null {
+  if (after.length !== before.length || after.index === before.index) return null
+  return after.index - before.index
 }
 
 /**
@@ -64,12 +107,39 @@ export function planFollow(
   candidates: readonly FollowCandidate[]
 ): FollowPlan {
   const follow: string[] = []
+  const step: string[] = []
   const stayed: StayedPane[] = []
   for (const candidate of candidates) {
     if (candidate.pane === leader) continue
     if (candidate.held) stayed.push({ pane: candidate.pane, reason: 'held' })
     else if (candidate.load === 'failed') stayed.push({ pane: candidate.pane, reason: 'failed' })
-    else if ((candidate.heading ?? candidate.url) !== url) follow.push(candidate.pane)
+    else if ((candidate.heading ?? candidate.url) === url) continue
+    else if (candidate.landing === url) step.push(candidate.pane)
+    else follow.push(candidate.pane)
   }
-  return { follow, stayed }
+  return { follow, step, stayed }
+}
+
+/**
+ * Why a page's request for a new window opened nothing. `gesture`: it came without a user
+ * gesture (N6). `scheme`: it was for something other than an http: or https: page.
+ * `unattached`: the pane has no attachment to say whether there was a gesture.
+ */
+export const WINDOW_REFUSALS = ['gesture', 'scheme', 'unattached'] as const
+
+export type WindowRefusal = (typeof WINDOW_REFUSALS)[number]
+
+/**
+ * What becomes of a page asking for a new window, `target=_blank` or `window.open`. None is
+ * ever created (N6): with a user gesture the URL opens in the same pane, which leads, and
+ * without one it is refused.
+ */
+export function openInPlace(
+  url: string,
+  userGesture: boolean,
+  isWeb: (url: string) => boolean
+): { open: true } | { open: false; reason: WindowRefusal } {
+  if (!userGesture) return { open: false, reason: 'gesture' }
+  if (!isWeb(url)) return { open: false, reason: 'scheme' }
+  return { open: true }
 }

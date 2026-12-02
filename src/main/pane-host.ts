@@ -15,7 +15,15 @@ import {
   RELEASE_GROUP_COMMAND
 } from '../shared/console'
 import { applyEmulation, currentHostIdentity, emulationFor } from '../shared/emulation'
-import { planFollow, type FollowCandidate, type Lead } from '../shared/following'
+import {
+  historyStep,
+  openInPlace,
+  planFollow,
+  type FollowCandidate,
+  type HistoryPosition,
+  type Lead,
+  type LeadMove
+} from '../shared/following'
 import { PANE_PREFERENCE, paneIdFromPreferences, type Step } from '../shared/panes'
 import {
   applyExpression,
@@ -64,6 +72,16 @@ import type { StateFeed } from './state-feed'
  * navigation, a step, a follow — are started by no frame, so none of them leads and
  * following cannot loop.
  *
+ * An in-page route change — `pushState`, `replaceState`, a hash change — is started by no
+ * frame, so it is told apart the other way round: a same-document commit is the page's own
+ * unless the app sent the pane there, as a follow or a step. The followers load the URL, and
+ * the floor does not move (#93). When the page steps through its own history, each follower
+ * takes the same step where it lands on the leader's URL, and loads it where it does not.
+ *
+ * No page ever gets a new window (N6). One asked for with a user gesture — CDP's
+ * `Page.windowOpen` says whether there was one, and Electron's handler does not — opens in
+ * the same pane instead, and leads. One asked for without is refused, with an entry.
+ *
  * Emulation travels over the attachment too, and is applied on attach, on every
  * main-frame navigation, and when a pane's declared values change — never on a renderer
  * process swap, which overrides were measured surviving untouched ([ADR-0002]). Reapplying
@@ -82,6 +100,17 @@ const BINDING_CALLED = 'Runtime.bindingCalled'
 
 /** Chromium's code for a load that was superseded rather than failed. */
 const ERR_ABORTED = -3
+
+/** What CDP calls a page asking for a new window, with whether a user gesture asked. */
+const WINDOW_OPEN = 'Page.windowOpen'
+
+/** A pane's own history, for following a leader that stepped through its history. */
+interface HistoryFollower {
+  /** The URL `offset` entries from the pane's active one, or null with no entry there. */
+  landing(offset: number): string | null
+  /** Steps `offset` entries to `url`, as the app's own move, so it leads nothing. */
+  step(offset: number, url: string): void
+}
 
 /**
  * What following needs from outside the host: where a lead is recorded, and whether a
@@ -132,6 +161,15 @@ export class PaneHost {
   private pending: PendingGuest | null = null
   /** Per pane, the host-issued navigation that has not yet committed. */
   private readonly heading = new Map<string, { url: string }>()
+  /** Per pane, its current guest's history, for following a leader's history step. */
+  private readonly histories = new Map<string, HistoryFollower>()
+  /**
+   * A new window opened in place, per guest, until its load starts: the app loads it, but
+   * it is the page's move, so it leads.
+   */
+  private readonly openings = new WeakMap<WebContents, string>()
+  /** Guests whose `Page` domain is enabled over our attachment, so `Page.windowOpen` arrives. */
+  private readonly pageEnabled = new WeakSet<WebContents>()
   /** Who leads a scroll, and which reports are sync's own or overtaken by a move. */
   private readonly leads = new ScrollLeads()
   /** Guests whose scroll script was installed over our attachment without a refusal. */
@@ -194,8 +232,12 @@ export class PaneHost {
         const initialized = new Promise<void>((resolve) => this.allowLoads.set(contents, resolve))
         contents.once('destroyed', () => this.allowLoads.get(contents)?.())
         // Before anything else can run in it: `window.open` and `target=_blank` never
-        // spawn a window, whatever the page or the element asked for.
-        contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+        // spawn a window, whatever the page or the element asked for. What happens instead
+        // is decided on `Page.windowOpen`, which knows whether a user gesture asked.
+        contents.setWindowOpenHandler(({ url }) => {
+          this.windowRequested(contents, url)
+          return { action: 'deny' }
+        })
         this.secureSession(contents.session)
         contents.on('will-navigate', (event) => {
           if (!isWebUrl(event.url)) event.preventDefault()
@@ -303,12 +345,15 @@ export class PaneHost {
 
   /**
    * `leader` took itself to `url`. Every other pane loads it, unless it is already there or
-   * on its way, or is held or failed ([planFollow]), and the lead is recorded. A follow
-   * carries the cause of the move it copies ([ADR-0029]): in Phase 3 that is always the
-   * developer's or the page's own, so it is never held to the allowed origins.
+   * on its way, or is held or failed ([planFollow]), and the lead is recorded. A leader that
+   * stepped through its own history is followed by the same step in each pane where that
+   * lands on `url`. A follow carries the cause of the move it copies ([ADR-0029]): in Phase
+   * 3 that is always the developer's or the page's own, so it is never held to the allowed
+   * origins.
    */
-  private lead(leader: string, url: string): void {
+  private lead(leader: string, url: string, move: LeadMove): void {
     if (!this.panes.has(leader)) return
+    const { offset } = move
     const candidates: FollowCandidate[] = this.panes.list().panes.map(({ id, status }) => {
       const guest = this.guests.get(id)
       const live = guest && !guest.isDestroyed() ? guest : undefined
@@ -318,11 +363,17 @@ export class PaneHost {
         url: at !== undefined && isWebUrl(at) ? at : null,
         heading: this.pendingNavigations.get(id) ?? this.heading.get(id)?.url ?? null,
         load: status?.load ?? 'pending',
-        held: live !== undefined && (this.following?.isHeld(live) ?? false)
+        held: live !== undefined && (this.following?.isHeld(live) ?? false),
+        landing: offset === null ? null : (this.histories.get(id)?.landing(offset) ?? null)
       }
     })
-    const { follow, stayed } = planFollow(leader, url, candidates)
-    this.following?.led({ leader, url, stayed })
+    const { follow, step, stayed } = planFollow(leader, url, candidates)
+    this.following?.led({ leader, url, stayed, ...move })
+    for (const pane of step) {
+      if (offset === null) break
+      this.panes.loading(pane)
+      this.histories.get(pane)?.step(offset, url)
+    }
     for (const pane of follow) {
       const guest = this.guests.get(pane)
       if (!guest || guest.isDestroyed()) {
@@ -333,6 +384,36 @@ export class PaneHost {
       this.panes.loading(pane)
       this.navigateGuest(pane, guest, url)
     }
+  }
+
+  /**
+   * A page asked for a new window, and Electron's handler has denied it. With our `Page`
+   * domain enabled, `Page.windowOpen` says what happens instead ([windowOpened]). Without it
+   * nothing can tell whether a gesture asked, so it is refused, and the pane says so.
+   */
+  private windowRequested(guest: WebContents, url: string): void {
+    if (this.attachments.has(guest) && this.pageEnabled.has(guest)) return
+    for (const [pane, bound] of this.guests) {
+      if (bound === guest) this.panes.windowDenied(pane, url, 'unattached')
+    }
+  }
+
+  /**
+   * `Page.windowOpen`: the page asked for a new window, which the handler has denied. With
+   * a user gesture its URL opens in the same pane instead and leads; without one the pane
+   * stays where it is, and the entry says why (N6).
+   */
+  private windowOpened(pane: string, guest: WebContents, params: unknown): void {
+    const { url, userGesture } = (params ?? {}) as { url?: unknown; userGesture?: unknown }
+    if (typeof url !== 'string') return
+    const decision = openInPlace(url, userGesture === true, isWebUrl)
+    if (!decision.open) {
+      this.panes.windowDenied(pane, url, decision.reason)
+      return
+    }
+    this.openings.set(guest, url)
+    this.panes.loading(pane)
+    this.navigateGuest(pane, guest, url)
   }
 
   /**
@@ -391,20 +472,45 @@ export class PaneHost {
     let pendingHistoryIndex: number | null = null
     /** Whether the main-frame load under way was started by a frame: the page's own move. */
     let leading = false
+    /** The URL the main frame last committed, so a commit that changed nothing leads nothing. */
+    let committed: string | null = null
+    const position = (): HistoryPosition | null => {
+      if (guest.isDestroyed()) return null
+      const history = guest.navigationHistory
+      return { index: history.getActiveIndex(), length: history.length() }
+    }
+    /**
+     * Where history stood after the last commit, to tell a step by the next. Not read when a
+     * move starts: a traversal's pending entry is already the active one by then.
+     */
+    let committedAt: HistoryPosition | null = null
+    /** A commit landed: how far it stepped from the last, and where history stands now. */
+    const stepped = (): number | null => {
+      const now = position()
+      const offset = committedAt && now ? historyStep(committedAt, now) : null
+      committedAt = now
+      // Read again once every listener has run: the bootstrap entry is dropped in one.
+      queueMicrotask(() => (committedAt = position()))
+      return offset
+    }
     guest.on(
       'did-start-navigation',
       (event: Electron.WebContentsDidStartNavigationEventParams): void => {
+        if (!event.isMainFrame) return
         // The main document only. `did-start-loading` fires for every frame in the tree,
         // and `did-finish-load` only for the main one, so a frame loading after the page
         // left the pane loading for good (#63). A pane following a link inside itself is
         // loading, though: what it finished before is not what it is on now, and this is
         // what stops `--wait` resolving on a page the pane has already left.
-        if (!event.isMainFrame || event.isSameDocument) return
+        if (event.isSameDocument) return
         pendingHistoryIndex = null
         failed = false
-        // A link, a form, a script setting `location`, the page's own reload. Navigation,
-        // a step and a follow are the app's, and no frame starts those.
-        leading = event.initiator != null
+        // A link, a form, a script setting `location`, the page's own reload or history
+        // step, a new window it opened in place. Navigation, a step and a follow are the
+        // app's, and no frame starts those.
+        const opening = this.openings.get(guest)
+        this.openings.delete(guest)
+        leading = event.initiator != null || opening === event.url
         if (current()) this.panes.loading(pane)
       }
     )
@@ -429,6 +535,8 @@ export class PaneHost {
     guest.on('did-navigate', (_event: Electron.Event, url: string) => {
       const led = leading
       leading = false
+      committed = url
+      const offset = stepped()
       if (!current()) return
       this.heading.delete(pane)
       if (isWebUrl(guest.getURL())) {
@@ -438,7 +546,7 @@ export class PaneHost {
         void this.emulate(pane, guest)
       }
       // Where it landed, after any redirect: the others go straight there.
-      if (led && !failed && isWebUrl(url)) this.lead(pane, url)
+      if (led && !failed && isWebUrl(url)) this.lead(pane, url, { inPage: false, offset })
     })
     // Read now: a destroyed guest's id can no longer be asked for.
     const guestId = guest.id
@@ -468,12 +576,36 @@ export class PaneHost {
     }
     guest.on('did-navigate-in-page', (_event, url, isMainFrame) => {
       reportHistory()
-      if (isMainFrame && current() && this.heading.get(pane)?.url === url) {
+      if (!isMainFrame) {
+        finishHistoryStep()
+        return
+      }
+      const from = committed
+      committed = url
+      const offset = stepped()
+      if (!current()) return
+      // A follow arriving at a fragment of the document it is on.
+      if (this.heading.get(pane)?.url === url) {
         this.heading.delete(pane)
+        pendingHistoryIndex = null
         this.panes.loaded(pane, url)
-      } else finishHistoryStep()
+        return
+      }
+      // The app's own step onto an entry of this document.
+      if (pendingHistoryIndex !== null && position()?.index === pendingHistoryIndex) {
+        finishHistoryStep()
+        return
+      }
+      // The page's own: `pushState`, `replaceState`, a hash change, or a step through its
+      // own history. One that left the URL as it was — a router writing its state over the
+      // entry it is on, say — took the page nowhere, and leads nowhere.
+      if (url !== from && isWebUrl(url)) this.lead(pane, url, { inPage: true, offset })
     })
-    guest.on('did-frame-navigate', reportHistory)
+    guest.on('did-frame-navigate', (_event, _url, _code, _status, isMainFrame) => {
+      // A frame's navigation adds to the pane's history without a main-frame commit.
+      if (!isMainFrame) committedAt = position()
+      reportHistory()
+    })
     guest.on('did-frame-finish-load', (_event, isMainFrame) => {
       if (!isMainFrame) finishHistoryStep()
     })
@@ -502,6 +634,19 @@ export class PaneHost {
       }
     }
 
+    this.histories.set(pane, {
+      landing: (offset) => entryUrl(offset),
+      // A step to the entry `landing` named, taken as the app takes one: by index, and
+      // with the pane on its way there, so a lead meanwhile does not send it twice.
+      step: (offset, url) => {
+        if (!current() || guest.isDestroyed()) return
+        this.heading.set(pane, { url })
+        const history = guest.navigationHistory
+        pendingHistoryIndex = history.getActiveIndex() + offset
+        history.goToIndex(pendingHistoryIndex)
+      }
+    })
+
     guest.once('destroyed', () => {
       this.forgetScroll(pane, guest)
       this.requests?.forget(guestId)
@@ -509,6 +654,7 @@ export class PaneHost {
       if (wasCurrent) {
         this.guests.delete(pane)
         this.heading.delete(pane)
+        this.histories.delete(pane)
       }
       this.panes.guestDestroyed({ pane, current: wasCurrent })
     })
@@ -594,6 +740,12 @@ export class PaneHost {
         this.heardScroll(pane, guest, params)
         return
       }
+      if (method === WINDOW_OPEN) {
+        if (this.isCurrent(pane, guest) && !guest.isDestroyed()) {
+          this.windowOpened(pane, guest, params)
+        }
+        return
+      }
       const body = capture.hear(method, params)
       if (body && this.isCurrent(pane, guest)) {
         const heard = handlesIn(method, params)
@@ -605,6 +757,7 @@ export class PaneHost {
     guest.debugger.on('message', onMessage)
     guest.debugger.once('detach', (_event, reason) => {
       this.attachments.delete(guest)
+      this.pageEnabled.delete(guest)
       this.scrollArmed.delete(guest)
       this.forgetScroll(pane, guest)
       this.runtimeAttachments.delete(guest)
@@ -670,6 +823,7 @@ export class PaneHost {
       commands.map(([method, params]) => guest.debugger.sendCommand(method, params))
     )
     if (!this.isCurrent(pane, guest) || !this.attachments.has(guest)) return
+    if (results[0].status === 'fulfilled') this.pageEnabled.add(guest)
     const refused = results.findIndex((result) => result.status === 'rejected')
     if (refused >= 0) {
       const { reason } = results[refused] as PromiseRejectedResult

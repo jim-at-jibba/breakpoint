@@ -186,9 +186,21 @@ test('a pane with no entry to step to stays where it is, and the others still mo
   const [mobile, tablet, desktop] = shop.panes
   await openReady(shop)
 
-  // A route change in one pane only: the others have nothing behind them. Stepping onto
-  // an entry in the same document loads nothing, and `--wait` must still resolve.
+  // A route change in one pane, which the others follow (#93). Their histories are then
+  // cleared, so they have nothing behind them. Stepping onto an entry in the same document
+  // loads nothing, and `--wait` must still resolve.
+  const pushed = `${fixture.a}/pushed`
   await inGuest(await guestId(page, mobile.id), `history.pushState({}, '', '/pushed')`)
+  await expectPanesAt(
+    page,
+    shop,
+    shop.panes.map(() => pushed)
+  )
+  await ok(['settle'])
+  const followers = await Promise.all([tablet, desktop].map((pane) => guestId(page, pane.id)))
+  await launched.app.evaluate(({ webContents }, ids) => {
+    for (const id of ids) webContents.fromId(id)!.navigationHistory.clear()
+  }, followers)
   await expect.poll(async () => (await state()).panes[mobile.id].history.back).toBe(true)
 
   const back = await ok(['back', '--wait', '--json'])
@@ -197,11 +209,7 @@ test('a pane with no entry to step to stays where it is, and the others still mo
     panes: [mobile.id],
     stayed: [tablet.id, desktop.id]
   })
-  await expectPanesAt(
-    page,
-    shop,
-    shop.panes.map(() => `${fixture.a}/`)
-  )
+  await expectPanesAt(page, shop, [`${fixture.a}/`, pushed, pushed])
 })
 
 test('a history entry made inside an iframe can be stepped and waited on', async () => {
@@ -210,23 +218,29 @@ test('a history entry made inside an iframe can be stepped and waited on', async
   const shop = makeRepo('shop')
   await openReady(shop)
   const id = await guestId(page, shop.panes[0].id)
-  await inGuest(id, `new Promise(resolve => {
+  await inGuest(
+    id,
+    `new Promise(resolve => {
     const frame = document.createElement('iframe')
     frame.onload = () => resolve(true)
     frame.src = '/frame'
     document.body.append(frame)
-  })`)
+  })`
+  )
   await inGuest(id, `frames[0].history.pushState({}, '', '/next')`)
   await expect(page.getByTestId('history-back')).toBeEnabled()
   await ok(['back', '--wait'])
   expect(await inGuest(id, 'frames[0].location.pathname')).toBe('/frame')
   await expect(page.getByTestId('history-forward')).toBeEnabled()
 
-  await inGuest(id, `new Promise(resolve => {
+  await inGuest(
+    id,
+    `new Promise(resolve => {
     const frame = document.querySelector('iframe')
     frame.onload = () => resolve(true)
     frame.src = '/other-document'
-  })`)
+  })`
+  )
   await ok(['back', '--wait'])
   expect(await inGuest(id, 'frames[0].location.pathname')).toBe('/frame')
 })

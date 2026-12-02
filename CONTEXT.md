@@ -100,8 +100,10 @@ Always every pane: a page that moves itself is that pane following a link, not n
 _Avoid_: go, load, visit, redirect
 
 **Following**:
-A pane whose page takes itself somewhere — a link, a redirect, a script setting `location` —
-**leads**, and every other pane **follows** by loading the URL it landed on. Always on. Moves
+A pane whose page takes itself somewhere — a link, a redirect, a script setting `location`,
+an in-page route change, a new window it opened in place — **leads**, and every other pane
+**follows** by loading the URL it landed on. A page stepping through its own history is
+followed by the same step where that lands on the leader's URL. Always on. Moves
 the app makes itself (navigation, back, forward, reload, a follow) never lead, and a pane
 already at the leader's URL does not follow. A held or failed pane stays where it is. A
 follow carries the cause of the move it copies, and never moves the project's stored URL

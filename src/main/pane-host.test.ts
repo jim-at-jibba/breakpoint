@@ -925,11 +925,22 @@ describe('following', () => {
     at: { url: string }
     /** The page moving itself, or the app moving it: started, then committed at `landed`. */
     move(started: string, landed: string, byFrame: boolean): void
+    /** The page changing its URL without a load, as `pushState` or a hash change does. */
+    route(url: string, how?: 'push' | 'replace'): void
+    /** The page stepping through its own history, in its document or not. */
+    pageStep(offset: number, inPage: boolean): void
+    /** The pane's history, oldest first, and the active entry. */
+    history: { entries: string[]; index: number }
+    goToIndex: ReturnType<typeof vi.fn>
   }
 
   function followGuest(url = 'http://localhost:3000/'): FollowGuest {
     const at = { url }
+    const history = { entries: [url], index: 0 }
     const loadURL = vi.fn<(url: string) => Promise<void>>().mockResolvedValue(undefined)
+    const goToIndex = vi.fn((index: number) => {
+      history.index = index
+    })
     const guest = Object.assign(new EventEmitter(), {
       debugger: {
         attach: vi.fn(() => {
@@ -937,10 +948,23 @@ describe('following', () => {
         })
       },
       getURL: () => at.url,
-      navigationHistory: { getActiveIndex: () => 0, length: () => 0 },
+      navigationHistory: {
+        getActiveIndex: () => history.index,
+        length: () => history.entries.length,
+        getEntryAtIndex: (index: number) => {
+          const entry = history.entries[index]
+          return entry === undefined ? undefined : { url: entry }
+        },
+        goToIndex
+      },
       isDestroyed: () => false,
       loadURL
     }) as unknown as WebContents
+    const push = (landed: string): void => {
+      history.entries = [...history.entries.slice(0, history.index + 1), landed]
+      history.index += 1
+      at.url = landed
+    }
     const move = (started: string, landed: string, byFrame: boolean): void => {
       guest.emit('did-start-navigation', {
         url: started,
@@ -948,10 +972,38 @@ describe('following', () => {
         isSameDocument: false,
         initiator: byFrame ? {} : null
       })
-      at.url = landed
+      push(landed)
       guest.emit('did-navigate', {}, landed, 200, 'OK')
     }
-    return { guest, loadURL, at, move }
+    const route = (url: string, how: 'push' | 'replace' = 'push'): void => {
+      // Started by no frame, as Chromium reports `pushState`, `replaceState` and a hash change.
+      guest.emit('did-start-navigation', {
+        url,
+        isMainFrame: true,
+        isSameDocument: true,
+        initiator: null
+      })
+      if (how === 'push') push(url)
+      else {
+        history.entries[history.index] = url
+        at.url = url
+      }
+      guest.emit('did-navigate-in-page', {}, url, true)
+    }
+    const pageStep = (offset: number, inPage: boolean): void => {
+      const landed = history.entries[history.index + offset]
+      guest.emit('did-start-navigation', {
+        url: landed,
+        isMainFrame: true,
+        isSameDocument: inPage,
+        initiator: {}
+      })
+      history.index += offset
+      at.url = landed
+      if (inPage) guest.emit('did-navigate-in-page', {}, landed, true)
+      else guest.emit('did-navigate', {}, landed, 200, 'OK')
+    }
+    return { guest, loadURL, at, move, route, pageStep, history, goToIndex }
   }
 
   function followingPanes(
@@ -965,6 +1017,8 @@ describe('following', () => {
     led: ReturnType<typeof vi.fn>
     loading: ReturnType<typeof vi.fn>
     loaded: ReturnType<typeof vi.fn>
+    windowDenied: ReturnType<typeof vi.fn>
+    host: PaneHost
   } {
     const project = createProject('/repos/shop')
     const ids = project.panes.slice(0, guests.length).map((pane) => pane.id)
@@ -982,7 +1036,8 @@ describe('following', () => {
       loading,
       loaded: vi.fn(),
       loadFailed: vi.fn(),
-      pageReplaced: vi.fn()
+      pageReplaced: vi.fn(),
+      windowDenied: vi.fn()
     }
     const led = vi.fn()
     const host = new PaneHost(panes as unknown as PaneService, feed, undefined, undefined, {
@@ -998,7 +1053,14 @@ describe('following', () => {
     guests.forEach(({ guest }, index) => {
       bind.call(host, { pane: ids[index], guest, src: project.startUrl })
     })
-    return { ids, led, loading, loaded: panes.loaded }
+    return {
+      ids,
+      led,
+      loading,
+      loaded: panes.loaded,
+      windowDenied: panes.windowDenied,
+      host
+    }
   }
 
   const next = 'http://localhost:3000/next'
@@ -1015,7 +1077,9 @@ describe('following', () => {
     expect(desktop.loadURL).toHaveBeenCalledWith(next)
     // Loading as soon as they are sent, beside the leader's own load.
     expect(loading.mock.calls).toEqual([[ids[0]], [ids[1]], [ids[2]]])
-    expect(led.mock.calls).toEqual([[{ leader: ids[0], url: next, stayed: [] }]])
+    expect(led.mock.calls).toEqual([
+      [{ leader: ids[0], url: next, stayed: [], inPage: false, offset: null }]
+    ])
   })
 
   it('follows a redirect to where it landed, not where it started', () => {
@@ -1078,6 +1142,8 @@ describe('following', () => {
     expect(led).toHaveBeenCalledWith({
       leader: ids[0],
       url: next,
+      inPage: false,
+      offset: null,
       stayed: [
         { pane: ids[1], reason: 'held' },
         { pane: ids[2], reason: 'failed' }
@@ -1120,5 +1186,196 @@ describe('following', () => {
 
     expect(led).not.toHaveBeenCalled()
     expect(tablet.loadURL).not.toHaveBeenCalled()
+  })
+
+  describe('in-page route changes', () => {
+    const pushed = 'http://localhost:3000/pushed'
+
+    it('sends every other pane to a pushState, replaceState or hash change by loading it', () => {
+      const [mobile, tablet, desktop] = [followGuest(), followGuest(), followGuest()]
+      const { ids, led } = followingPanes([mobile, tablet, desktop])
+
+      mobile.route(pushed)
+      mobile.route('http://localhost:3000/replaced', 'replace')
+      mobile.route('http://localhost:3000/replaced#hash')
+
+      for (const { loadURL } of [tablet, desktop]) {
+        expect(loadURL.mock.calls).toEqual([
+          [pushed],
+          ['http://localhost:3000/replaced'],
+          ['http://localhost:3000/replaced#hash']
+        ])
+      }
+      expect(mobile.loadURL).not.toHaveBeenCalled()
+      expect(led.mock.calls.map(([lead]) => lead)).toEqual([
+        { leader: ids[0], url: pushed, stayed: [], inPage: true, offset: null },
+        {
+          leader: ids[0],
+          url: 'http://localhost:3000/replaced',
+          stayed: [],
+          inPage: true,
+          offset: null
+        },
+        {
+          leader: ids[0],
+          url: 'http://localhost:3000/replaced#hash',
+          stayed: [],
+          inPage: true,
+          offset: null
+        }
+      ])
+    })
+
+    it('leads nothing from a route change that left the URL as it was', () => {
+      const [mobile, tablet] = [followGuest(), followGuest()]
+      const { led } = followingPanes([mobile, tablet])
+      mobile.move(pushed, pushed, false)
+
+      // A router writing its own state over the entry it is on, as Next.js does on boot.
+      mobile.route(pushed, 'replace')
+
+      expect(led).not.toHaveBeenCalled()
+    })
+
+    it("never leads from a follower's arrival at a fragment, or the app's step in a document", () => {
+      const [mobile, tablet] = [followGuest(), followGuest(pushed)]
+      const { led } = followingPanes([mobile, tablet])
+      mobile.move(pushed, pushed, false)
+
+      mobile.route(`${pushed}#a`)
+      // The follow arriving, in the document tablet is already on.
+      tablet.route(`${pushed}#a`)
+      expect(led).toHaveBeenCalledTimes(1)
+      expect(tablet.loadURL.mock.calls).toEqual([[`${pushed}#a`]])
+    })
+  })
+
+  describe("the page's own history steps", () => {
+    const one = 'http://localhost:3000/one'
+    const two = 'http://localhost:3000/two'
+
+    it('steps the followers the same way where it lands on the URL, keeping their forward history', () => {
+      const [mobile, tablet, desktop] = [followGuest(), followGuest(), followGuest()]
+      const { ids, led } = followingPanes([mobile, tablet, desktop])
+      // Two leads, each followed by a load.
+      mobile.route(one)
+      for (const follower of [tablet, desktop]) follower.move(one, one, false)
+      mobile.route(two)
+      for (const follower of [tablet, desktop]) follower.move(two, two, false)
+      led.mockClear()
+
+      // The page calls history.back().
+      mobile.pageStep(-1, true)
+
+      for (const follower of [tablet, desktop]) {
+        expect(follower.goToIndex.mock.calls).toEqual([[1]])
+        expect(follower.loadURL.mock.calls).toEqual([[one], [two]])
+        // Two is still ahead, so forward from the toolbar takes every pane to the same place.
+        expect(follower.history.entries.slice(follower.history.index + 1)).toEqual([two])
+      }
+      expect(led.mock.calls).toEqual([
+        [{ leader: ids[0], url: one, stayed: [], inPage: true, offset: -1 }]
+      ])
+    })
+
+    it('loads the URL in a follower whose same step lands somewhere else', () => {
+      const [mobile, tablet] = [followGuest(), followGuest()]
+      followingPanes([mobile, tablet])
+      mobile.move(one, one, true)
+      // Tablet went elsewhere rather than following, so one step back is not where mobile goes.
+      tablet.move('http://localhost:3000/elsewhere', 'http://localhost:3000/elsewhere', false)
+      mobile.move(two, two, true)
+      tablet.move(two, two, false)
+
+      mobile.pageStep(-1, false)
+
+      expect(tablet.goToIndex).not.toHaveBeenCalled()
+      expect(tablet.loadURL.mock.calls.at(-1)).toEqual([one])
+    })
+
+    it("never leads from a follower's step arriving, in its document or not", () => {
+      const [mobile, tablet] = [followGuest(), followGuest()]
+      const { led } = followingPanes([mobile, tablet])
+      mobile.route(one)
+      tablet.route(one)
+      mobile.route(two)
+      tablet.route(two)
+      led.mockClear()
+
+      mobile.pageStep(-1, true)
+      // The step sent to tablet arrives: started by no frame, in its document.
+      tablet.guest.emit('did-start-navigation', {
+        url: one,
+        isMainFrame: true,
+        isSameDocument: true,
+        initiator: null
+      })
+      tablet.at.url = one
+      tablet.guest.emit('did-navigate-in-page', {}, one, true)
+
+      expect(tablet.goToIndex.mock.calls).toEqual([[1]])
+      expect(led).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('a page asking for a new window', () => {
+    const opened = 'http://localhost:3000/opened'
+
+    function windowOpened(host: PaneHost, pane: string, guest: WebContents, params: unknown): void {
+      const call = Reflect.get(host, 'windowOpened') as (
+        pane: string,
+        guest: WebContents,
+        params: unknown
+      ) => void
+      call.call(host, pane, guest, params)
+    }
+
+    it('opens in the same pane with a user gesture, and leads like a link', () => {
+      const [mobile, tablet] = [followGuest(), followGuest()]
+      const { ids, led, windowDenied, host } = followingPanes([mobile, tablet])
+
+      windowOpened(host, ids[0], mobile.guest, { url: opened, userGesture: true })
+      expect(mobile.loadURL.mock.calls).toEqual([[opened]])
+      expect(led).not.toHaveBeenCalled()
+
+      // The app loads it, so no frame starts it, but it is the page's move.
+      mobile.move(opened, opened, false)
+
+      expect(windowDenied).not.toHaveBeenCalled()
+      expect(led.mock.calls).toEqual([
+        [{ leader: ids[0], url: opened, stayed: [], inPage: false, offset: null }]
+      ])
+      expect(tablet.loadURL.mock.calls).toEqual([[opened]])
+    })
+
+    it('moves nothing without a gesture, and says so', () => {
+      const [mobile, tablet] = [followGuest(), followGuest()]
+      const { ids, led, windowDenied, host } = followingPanes([mobile, tablet])
+
+      windowOpened(host, ids[0], mobile.guest, { url: opened, userGesture: false })
+      windowOpened(host, ids[0], mobile.guest, { url: 'about:blank', userGesture: true })
+
+      expect(mobile.loadURL).not.toHaveBeenCalled()
+      expect(tablet.loadURL).not.toHaveBeenCalled()
+      expect(led).not.toHaveBeenCalled()
+      expect(windowDenied.mock.calls).toEqual([
+        [ids[0], opened, 'gesture'],
+        [ids[0], 'about:blank', 'scheme']
+      ])
+    })
+
+    it('refuses one from a pane with no attachment to tell whether a gesture asked', () => {
+      const [mobile, tablet] = [followGuest(), followGuest()]
+      const { ids, windowDenied, host } = followingPanes([mobile, tablet])
+      const requested = Reflect.get(host, 'windowRequested') as (
+        guest: WebContents,
+        url: string
+      ) => void
+
+      requested.call(host, mobile.guest, opened)
+
+      expect(windowDenied.mock.calls).toEqual([[ids[0], opened, 'unattached']])
+      expect(mobile.loadURL).not.toHaveBeenCalled()
+    })
   })
 })
