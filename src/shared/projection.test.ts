@@ -29,7 +29,8 @@ function snap(revision: number, project: StateSnapshot['project'], cursor = 12):
     theme: DARK,
     switcher: { open: false },
     panel: DEFAULT_PANEL,
-    console: DEFAULT_CONSOLE_DISPLAY
+    console: DEFAULT_CONSOLE_DISPLAY,
+    scrollSync: { enabled: true }
   }
 }
 

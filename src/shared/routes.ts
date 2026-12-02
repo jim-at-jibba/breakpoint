@@ -15,6 +15,7 @@ import type { ConsoleDisplay } from './console-floor'
 import type { EmulationChanges } from './emulation'
 import type { LogRead, ReadParams } from './event-log'
 import type { PanelSetting, PanelState } from './panel'
+import type { ScrollSyncState } from './scroll-sync'
 import type { PaneStatus, Size, Step } from './panes'
 import type { Preset } from './presets'
 import type { Layout, Pane, Zoom } from './project'
@@ -31,6 +32,7 @@ export const ROUTE_NAMES = [
   'app.quit',
   'app.setPanel',
   'app.setPreserveLog',
+  'app.setScrollSync',
   'app.setSwitcher',
   'app.setTheme',
   'certificates.decide',
@@ -109,6 +111,12 @@ export interface RouteSignatures {
    * setting, kept on this machine like the theme.
    */
   'app.setPreserveLog': { params: { preserveLog: boolean }; payload: ConsoleDisplay }
+  /**
+   * Turns scroll sync on or off ([#96]). On, the default, scrolling one pane scrolls every
+   * other to the same share of its scrollable height; off, the others stay put. An app
+   * setting, kept on this machine like the theme, and never a project's.
+   */
+  'app.setScrollSync': { params: ScrollSyncState; payload: ScrollSyncState }
   /**
    * Shows or hides the project switcher. A route rather than a message to the window,
    * because the menu accelerator, the toolbar button and Escape all cause it, and the

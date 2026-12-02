@@ -11,17 +11,23 @@ import {
 describe('reading the settings file', () => {
   it('round-trips what was written', () => {
     const panel: PanelState = { side: 'right', visible: false, sizes: { bottom: 200, right: 512 } }
-    const written = writeSettingsFile({ theme: 'light', panel, console: DEFAULT_CONSOLE_SETTINGS })
+    const written = writeSettingsFile({
+      theme: 'light',
+      panel,
+      console: DEFAULT_CONSOLE_SETTINGS,
+      scrollSync: false
+    })
 
     expect(written).toEqual({
       version: SETTINGS_FILE_VERSION,
       theme: 'light',
       panel,
-      console: DEFAULT_CONSOLE_SETTINGS
+      console: DEFAULT_CONSOLE_SETTINGS,
+      scrollSync: false
     })
     expect(readSettingsFile(written)).toEqual({
       ok: true,
-      settings: { theme: 'light', panel, console: DEFAULT_CONSOLE_SETTINGS }
+      settings: { theme: 'light', panel, console: DEFAULT_CONSOLE_SETTINGS, scrollSync: false }
     })
   })
 
@@ -41,7 +47,12 @@ describe('reading the settings file', () => {
 
     expect(read).toEqual({
       ok: true,
-      settings: { theme: 'dark', panel: DEFAULT_PANEL, console: DEFAULT_CONSOLE_SETTINGS }
+      settings: {
+        theme: 'dark',
+        panel: DEFAULT_PANEL,
+        console: DEFAULT_CONSOLE_SETTINGS,
+        scrollSync: true
+      }
     })
   })
 
@@ -75,7 +86,12 @@ describe('the panel in the settings file', () => {
   it('reads a file from before the panel was a setting as the default arrangement', () => {
     expect(readSettingsFile({ version: SETTINGS_FILE_VERSION, theme: 'dark' })).toEqual({
       ok: true,
-      settings: { theme: 'dark', panel: DEFAULT_PANEL, console: DEFAULT_CONSOLE_SETTINGS }
+      settings: {
+        theme: 'dark',
+        panel: DEFAULT_PANEL,
+        console: DEFAULT_CONSOLE_SETTINGS,
+        scrollSync: true
+      }
     })
   })
 
@@ -87,7 +103,8 @@ describe('the panel in the settings file', () => {
       settings: {
         theme: DEFAULT_SETTINGS.theme,
         panel: { ...DEFAULT_PANEL, sizes: { ...DEFAULT_PANEL.sizes, right: 600 } },
-        console: DEFAULT_CONSOLE_SETTINGS
+        console: DEFAULT_CONSOLE_SETTINGS,
+        scrollSync: true
       }
     })
   })
@@ -113,6 +130,28 @@ describe('the console in the settings file', () => {
       ok: false,
       reason: 'corrupt',
       message: 'console.preserveLog must be true or false'
+    })
+  })
+})
+
+describe('scroll sync in the settings file', () => {
+  it('is on when the file is from before scroll sync', () => {
+    expect(readSettingsFile({ version: SETTINGS_FILE_VERSION, theme: 'dark' })).toMatchObject({
+      ok: true,
+      settings: { scrollSync: true }
+    })
+  })
+
+  it('keeps it off through a write and a read', () => {
+    const settings = { ...DEFAULT_SETTINGS, scrollSync: false }
+    expect(readSettingsFile(writeSettingsFile(settings))).toEqual({ ok: true, settings })
+  })
+
+  it('refuses a scroll sync that is not true or false', () => {
+    expect(readSettingsFile({ version: SETTINGS_FILE_VERSION, scrollSync: 'on' })).toEqual({
+      ok: false,
+      reason: 'corrupt',
+      message: 'scrollSync must be true or false'
     })
   })
 })

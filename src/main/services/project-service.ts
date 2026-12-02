@@ -28,6 +28,7 @@ import type { StateFeed } from '../state-feed'
 import type { PaneAddition, PaneService, PaneUpdate } from './pane-service'
 import type { PresetService } from './preset-service'
 import type { ProjectStore } from './project-store'
+import type { ScrollSyncState } from '../../shared/scroll-sync'
 
 /**
  * Projects: the repo the developer is working on and everything Breakpoint remembers
@@ -61,6 +62,8 @@ export interface SnapshotApp {
   panel(): PanelState
   /** The Console's display floor, and whether navigating moves it. */
   console(): ConsoleDisplay
+  /** Whether scrolling one pane scrolls the others ([#96]). */
+  scrollSync(): ScrollSyncState
   /**
    * The project navigated, recorded in the log at `position`. Moves the Console's floor
    * there when the log is not preserved, and does nothing else ([ADR-0022]).
@@ -452,7 +455,8 @@ export class ProjectService {
       theme: this.appState.theme(),
       switcher: this.appState.switcher(),
       panel: this.appState.panel(),
-      console: this.appState.console()
+      console: this.appState.console(),
+      scrollSync: this.appState.scrollSync()
     }
   }
 }

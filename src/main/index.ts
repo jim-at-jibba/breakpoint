@@ -249,7 +249,7 @@ if (!hasSingleInstanceLock) {
     )
     // The one owner of every pane session's request events ([ADR-0030]).
     const requests = new RequestTracker()
-    const host = new PaneHost(panes, feed, requests)
+    const host = new PaneHost(panes, feed, requests, () => appService.scrollSync())
     paneHost = host
     host.install(app)
     const settle = new SettleService({

@@ -212,9 +212,10 @@ test('every pane reports its console, exceptions and browser messages, tagged wi
     )
   }
 
-  // Runtime and Log, once for each pane's one attachment, and nothing else anywhere.
+  // Runtime and Log, and Page for scroll sync alone (ADR-0019, amended), once for each
+  // pane's one attachment, and nothing else anywhere: Network stays off.
   expect((await enabled(launched.app)).sort()).toEqual(
-    [...shop.panes.flatMap(() => ['Log.enable', 'Runtime.enable'])].sort()
+    [...shop.panes.flatMap(() => ['Log.enable', 'Page.enable', 'Runtime.enable'])].sort()
   )
 
   const text = await runCli(sandbox, ['logs'])

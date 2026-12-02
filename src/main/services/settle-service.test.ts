@@ -25,7 +25,8 @@ function snapshotOf(project: Project | null, panes: Record<string, PaneStatus>):
     theme: { preference: 'system', system: 'dark', active: 'dark' },
     switcher: { open: false },
     panel: DEFAULT_PANEL,
-    console: DEFAULT_CONSOLE_DISPLAY
+    console: DEFAULT_CONSOLE_DISPLAY,
+    scrollSync: { enabled: true }
   }
 }
 
