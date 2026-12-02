@@ -571,6 +571,7 @@ export class PaneHost {
     guest.on('did-navigate-in-page', (_event, url, isMainFrame) => {
       reportHistory()
       if (!isMainFrame) {
+        committedAt = position()
         finishHistoryStep()
         return
       }

@@ -1278,6 +1278,27 @@ describe('following', () => {
       ])
     })
 
+    it('counts an in-page iframe entry when the main page later steps over it', async () => {
+      const [mobile, tablet] = [followGuest(), followGuest()]
+      const { ids, led } = followingPanes([mobile, tablet])
+      mobile.route(one)
+      mobile.route(two)
+      await Promise.resolve()
+
+      mobile.history.entries.push(two)
+      mobile.history.index += 1
+      mobile.guest.emit('did-navigate-in-page', {}, `${two}#frame`, false)
+      mobile.pageStep(-2, true)
+
+      expect(led).toHaveBeenLastCalledWith({
+        leader: ids[0],
+        url: one,
+        stayed: [],
+        inPage: true,
+        offset: -2
+      })
+    })
+
     it('loads the URL in a follower whose same step lands somewhere else', () => {
       const [mobile, tablet] = [followGuest(), followGuest()]
       followingPanes([mobile, tablet])
