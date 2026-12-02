@@ -756,7 +756,7 @@ describe('scroll sync', () => {
     ).toMatchObject({ worldName: SCROLL_WORLD, runImmediately: true })
   })
 
-  it('moves every other pane, in its isolated world, and swallows the echo', async () => {
+  it('moves every other pane, in its isolated world, and is not led by sync’s own scroll', async () => {
     const guests = [fakeGuest(), fakeGuest(), fakeGuest()]
     const [mobile, tablet, desktop] = guests
     const { panes } = syncedPanes(guests)
@@ -764,7 +764,7 @@ describe('scroll sync', () => {
     guests.forEach(({ attachment }, index) => say(attachment, { type: 'installed' }, 10 + index))
     expect(panes.scrollInstalled).toHaveBeenCalledTimes(3)
 
-    say(mobile.attachment, { type: 'scroll', top: 1000, max: 1000 }, 10)
+    say(mobile.attachment, { type: 'scroll', top: 1000, max: 1000, seen: 0, synced: false }, 10)
 
     expect(evaluations(mobile)).toEqual([])
     expect(evaluations(tablet)).toEqual([
@@ -772,16 +772,29 @@ describe('scroll sync', () => {
         method: 'Runtime.evaluate',
         params: expect.objectContaining({
           contextId: 11,
-          expression: expect.stringContaining('(1)')
+          expression: expect.stringContaining('(1, 1)')
         })
       }
     ])
     expect(evaluations(desktop)).toHaveLength(1)
 
-    // The tablet lands at its own bottom and says so: an echo, so nobody else moves.
-    say(tablet.attachment, { type: 'scroll', top: 3000, max: 3000 }, 11)
+    // The tablet lands at its own bottom and its script marks it as sync's: nobody moves.
+    say(tablet.attachment, { type: 'scroll', top: 3000, max: 3000, seen: 1, synced: true }, 11)
     expect(evaluations(mobile)).toEqual([])
     expect(evaluations(desktop)).toHaveLength(1)
+
+    // The user scrolls the tablet straight away: it leads, with no window to wait out.
+    say(tablet.attachment, { type: 'scroll', top: 600, max: 3000, seen: 1, synced: false }, 11)
+    expect(evaluations(mobile)).toEqual([
+      {
+        method: 'Runtime.evaluate',
+        params: expect.objectContaining({
+          contextId: 10,
+          expression: expect.stringContaining('(0.2, 2)')
+        })
+      }
+    ])
+    expect(evaluations(desktop)).toHaveLength(2)
   })
 
   it('leaves the other panes where they are with scroll sync off, and moves them once it is on', async () => {
@@ -791,11 +804,11 @@ describe('scroll sync', () => {
     await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalledTimes(2))
     guests.forEach(({ attachment }, index) => say(attachment, { type: 'installed' }, 10 + index))
 
-    say(mobile.attachment, { type: 'scroll', top: 500, max: 1000 }, 10)
+    say(mobile.attachment, { type: 'scroll', top: 500, max: 1000, seen: 0, synced: false }, 10)
     expect(evaluations(tablet)).toEqual([])
 
     feed.publish({ type: 'app.scrollSync', scrollSync: { enabled: true } })
-    say(mobile.attachment, { type: 'scroll', top: 600, max: 1000 }, 10)
+    say(mobile.attachment, { type: 'scroll', top: 600, max: 1000, seen: 0, synced: false }, 10)
     expect(evaluations(tablet)).toHaveLength(1)
   })
 
@@ -807,7 +820,7 @@ describe('scroll sync', () => {
     guests.forEach(({ attachment }, index) => say(attachment, { type: 'installed' }, 10 + index))
 
     mobile.attachment.emit('message', {}, 'Runtime.executionContextsCleared', {})
-    say(mobile.attachment, { type: 'scroll', top: 500, max: 1000 }, 10)
+    say(mobile.attachment, { type: 'scroll', top: 500, max: 1000, seen: 0, synced: false }, 10)
 
     expect(evaluations(tablet)).toEqual([])
   })
@@ -819,7 +832,7 @@ describe('scroll sync', () => {
     say(mobile.attachment, { type: 'installed' })
     say(tablet.attachment, { type: 'installed' })
     ids.shift()
-    say(mobile.attachment, { type: 'scroll', top: 500, max: 1000 })
+    say(mobile.attachment, { type: 'scroll', top: 500, max: 1000, seen: 0, synced: false })
     expect(evaluations(tablet)).toEqual([])
   })
 
@@ -830,7 +843,7 @@ describe('scroll sync', () => {
     await vi.waitFor(() => expect(panes.emulated).toHaveBeenCalledTimes(2))
     say(mobile.attachment, { type: 'installed' })
     say(tablet.attachment, { type: 'installed' })
-    say(mobile.attachment, { type: 'scroll', top: 500, max: 1000 })
+    say(mobile.attachment, { type: 'scroll', top: 500, max: 1000, seen: 0, synced: false })
     await vi.waitFor(() =>
       expect(panes.scrollFailed).toHaveBeenCalledWith(ids[1], expect.stringContaining('refused'))
     )

@@ -17,7 +17,7 @@ import { closeApp, launchApp, runCli, Sandbox, type LaunchedApp } from './harnes
 /**
  * Scroll sync (#96), probed in the real window: proportional, on by default, the pane that
  * scrolled leads and the others land at the same share of their own height, with no echo
- * and no oscillation. Off, the others stay put. The script reports from an isolated world
+ * and no oscillation, and a pane scrolled right after sync moved it leads at once (#101). Off, the others stay put. The script reports from an isolated world
  * the page cannot see into, and `Page`'s event volume with six panes is measured.
  */
 
@@ -171,6 +171,35 @@ test('scrolling one pane to its bottom takes every other to its own bottom, once
       intervals: [50]
     })
     .toEqual(shop.panes.map(() => 0))
+})
+
+test('two panes scrolled in quick succession leave every pane at the last one’s position (#101)', async () => {
+  launched = await launchApp(sandbox)
+  const page = await launched.app.firstWindow()
+  const shop = makeRepo('shop')
+  await open(shop)
+  await installed(shop)
+  const [first, second] = shop.panes
+
+  // The second pane is scrolled back to the top by hand the moment sync moves it, before
+  // its script can report sync's move: what the old 400 ms echo window swallowed. The
+  // page's own listener does it, so the timing does not hang on a round trip.
+  await inPane(
+    page,
+    second.id,
+    `addEventListener('scroll', () => scrollTo(0, 0), { once: true }); 0`
+  )
+  await inPane(page, first.id, 'scrollTo(0, document.scrollingElement.scrollHeight); 0')
+
+  await expect
+    .poll(async () => (await positions(page, shop)).map(({ top }) => top), {
+      timeout: SYNC_DEADLINE_MS,
+      intervals: [50]
+    })
+    .toEqual(shop.panes.map(() => 0))
+  // And it stays there: nothing that was swallowed or replayed moves it afterwards.
+  await page.waitForTimeout(600)
+  expect((await positions(page, shop)).map(({ top }) => top)).toEqual(shop.panes.map(() => 0))
 })
 
 test('with scroll sync off the other panes stay put, and the setting outlives a restart', async () => {
