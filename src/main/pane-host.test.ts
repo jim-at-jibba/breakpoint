@@ -1266,6 +1266,76 @@ describe('following', () => {
       // Still loading, so the page it is leaving is not reported as where it is.
       expect(loaded.mock.calls.filter(([pane]) => pane === ids[1])).toEqual([])
     })
+
+    it('discards a waiting follow when the follower leads somewhere newer', () => {
+      const [mobile, tablet] = [followGuest(), followGuest()]
+      followingPanes([mobile, tablet])
+      mobile.move(redirect, redirect, true)
+      setOff(tablet, redirect, false)
+      mobile.route(landed)
+      commit(tablet, redirect)
+      tablet.route(next)
+      tablet.guest.emit('did-finish-load')
+
+      expect(mobile.loadURL.mock.calls).toEqual([[next]])
+      expect(tablet.loadURL.mock.calls).toEqual([[redirect]])
+    })
+
+    it('keeps the pane loading when cancelling one follow sends a newer one', () => {
+      const [mobile, tablet] = [followGuest(), followGuest()]
+      const { ids, loaded } = followingPanes([mobile, tablet])
+      mobile.move(landed, landed, true)
+      setOff(tablet, landed, false)
+      mobile.route(next)
+      tablet.route(landed)
+
+      expect(tablet.stop).toHaveBeenCalledOnce()
+      expect(tablet.loadURL.mock.calls).toEqual([[landed], [next]])
+      expect(loaded.mock.calls.filter(([pane]) => pane === ids[1])).toEqual([])
+    })
+
+    it('leaves a failed pane where its load failed despite a queued follow', () => {
+      const [mobile, tablet] = [followGuest(), followGuest()]
+      followingPanes([mobile, tablet])
+      mobile.move(redirect, redirect, true)
+      setOff(tablet, redirect, false)
+      mobile.route(next)
+      tablet.guest.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', redirect, true)
+      tablet.guest.emit('did-finish-load')
+
+      expect(tablet.loadURL.mock.calls).toEqual([[redirect]])
+    })
+
+    it('leaves a certificate hold intact if it arose after the follow was queued', () => {
+      const [mobile, tablet] = [followGuest(), followGuest()]
+      const held = new Set<WebContents>()
+      followingPanes([mobile, tablet], { held })
+      mobile.move(redirect, redirect, true)
+      setOff(tablet, redirect, false)
+      mobile.route(next)
+      commit(tablet, redirect)
+      held.add(tablet.guest)
+      tablet.guest.emit('did-finish-load')
+
+      expect(tablet.loadURL.mock.calls).toEqual([[redirect]])
+    })
+
+    it('does not send the old guest’s queued follow to its replacement', () => {
+      const [mobile, tablet, replacement] = [followGuest(), followGuest(), followGuest()]
+      const { ids, host } = followingPanes([mobile, tablet])
+      mobile.move(redirect, redirect, true)
+      setOff(tablet, redirect, false)
+      mobile.route(next)
+      commit(tablet, redirect)
+      Reflect.get(host, 'bind').call(host, {
+        pane: ids[1],
+        guest: replacement.guest,
+        src: replacement.at.url
+      })
+      replacement.guest.emit('did-finish-load')
+
+      expect(replacement.loadURL).not.toHaveBeenCalled()
+    })
   })
 
   it('does not lead from a load that failed', () => {

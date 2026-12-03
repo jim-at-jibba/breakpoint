@@ -381,6 +381,7 @@ export class PaneHost {
     const url = this.queued.get(pane)
     if (url === undefined || guest.isDestroyed()) return false
     this.queued.delete(pane)
+    if (this.following?.isHeld(guest)) return false
     const at = guest.getURL()
     if (followFate(url, isWebUrl(at) ? at : null, false) !== 'load') return false
     this.panes.loading(pane)
@@ -399,6 +400,7 @@ export class PaneHost {
    */
   private lead(leader: string, url: string, move: LeadMove): void {
     if (!this.panes.has(leader)) return
+    this.queued.delete(leader)
     const { offset } = move
     const candidates: FollowCandidate[] = this.panes.list().panes.map(({ id, status }) => {
       const guest = this.guests.get(id)
@@ -517,6 +519,8 @@ export class PaneHost {
 
   private bind({ pane, guest, src }: GuestBinding): void {
     this.leads.forget(pane)
+    this.heading.delete(pane)
+    this.queued.delete(pane)
     this.guests.set(pane, guest)
     const current = (): boolean => this.isCurrent(pane, guest)
 
@@ -556,7 +560,7 @@ export class PaneHost {
     guest.on(
       'did-start-navigation',
       (event: Electron.WebContentsDidStartNavigationEventParams): void => {
-        if (!event.isMainFrame) return
+        if (!event.isMainFrame || !current()) return
         // The main document only. `did-start-loading` fires for every frame in the tree,
         // and `did-finish-load` only for the main one, so a frame loading after the page
         // left the pane loading for good (#63). A pane following a link inside itself is
@@ -581,13 +585,13 @@ export class PaneHost {
           target.started = true
           target.chain = [event.url]
         }
-        if (current()) this.panes.loading(pane)
+        this.panes.loading(pane)
       }
     )
     guest.on(
       'did-redirect-navigation',
       (event: Electron.WebContentsDidRedirectNavigationEventParams): void => {
-        if (!event.isMainFrame || event.isSameDocument) return
+        if (!event.isMainFrame || event.isSameDocument || !current()) return
         // Redirects come before a load can commit, and a load of ours that set off has
         // cancelled any earlier one that had not got that far: so this one is ours.
         const target = this.heading.get(pane)
@@ -613,8 +617,7 @@ export class PaneHost {
         // error page has to be observed here before its one failure is counted.
         if (!this.runtimeAttachments.has(guest)) this.panes.pageReplaced(pane)
         this.panes.loadFailed({ pane, url, code, message: description })
-        // A follow waiting on the load that failed goes now: it was the newer lead.
-        this.sendQueued(pane, guest)
+        this.queued.delete(pane)
       }
     })
     guest.on('did-navigate', (_event: Electron.Event, url: string) => {
@@ -691,14 +694,15 @@ export class PaneHost {
       if (target?.url === url) {
         this.heading.delete(pane)
         pendingHistoryIndex = null
+        const leads = target.cause === 'window' && url !== from
         // A load of ours to this URL is still on its way, and the page got here by itself
         // (#105): stop it before it commits and loads the pane a second time.
-        if (target.started && followFate(target.url, url, true) === 'cancel') {
+        if (target.started) {
           guest.stop()
-          this.sendQueued(pane, guest)
+          if (!leads && this.sendQueued(pane, guest)) return
         }
         this.panes.loaded(pane, url)
-        if (target.cause === 'window' && url !== from) {
+        if (leads) {
           this.lead(pane, url, { inPage: true, offset })
         }
         return
