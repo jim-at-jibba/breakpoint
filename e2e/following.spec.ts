@@ -493,6 +493,7 @@ test('a client-side redirect is followed to where it landed, and no pane loads t
   await settled()
   const cursor = (await state()).cursor
   const redirected = `${fixture.a}${ROUTE.redirected}`
+  await countNavigations(ids)
 
   // A plain link to a page whose router `replace`s it somewhere else as soon as it runs: two
   // leads in quick succession, the second while the followers are still on their way.
@@ -503,6 +504,7 @@ test('a client-side redirect is followed to where it landed, and no pane loads t
   await new Promise((resolve) => setTimeout(resolve, 5_000))
 
   expect(await paneUrls(page, shop)).toEqual(shop.panes.map(() => redirected))
+  expect(await navigations(ids)).toEqual(ids.map(() => 1))
   const entries = await logs(cursor)
   for (const pane of shop.panes) {
     const loads = entries.filter(
