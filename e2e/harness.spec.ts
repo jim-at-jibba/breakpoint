@@ -1,0 +1,23 @@
+import { expect, test } from '@playwright/test'
+import { readlinkSync } from 'node:fs'
+import { join } from 'node:path'
+import { closeApp, isRunning, launchApp, runCli, Sandbox, type LaunchedApp } from './harness'
+
+test('disposing a sandbox reaps its detached app and spares a concurrent app', async () => {
+  const owner = new Sandbox()
+  const other = new Sandbox()
+  let launched: LaunchedApp | undefined
+  try {
+    launched = await launchApp(other)
+    expect((await runCli(owner, ['state', '--json'])).code).toBe(0)
+    expect(isRunning(owner)).toBe(true)
+    const pid = Number(readlinkSync(join(owner.userDataDir, 'SingletonLock')).split('-').pop())
+    await owner.dispose()
+    expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }))
+    expect(await launched.app.evaluate(({ app }) => app.isReady())).toBe(true)
+  } finally {
+    if (launched) await closeApp(launched)
+    await other.dispose()
+    await owner.dispose()
+  }
+})

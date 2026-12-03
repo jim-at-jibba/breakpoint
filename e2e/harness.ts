@@ -42,9 +42,7 @@ export class Sandbox {
   }
 
   /**
-   * Leaves nothing behind for the next test. Tests run one after another and each owns
-   * its apps, so any app of this checkout still alive once a test's own teardown has run
-   * is a leak, and a leak is never harmless on a runner. An app the CLI started is
+   * An app the CLI started is
    * detached and outlives the test that started it, so `closeApp` never sees it, and a
    * launch that timed out was never handed to the test to close. Each one keeps its
    * renderers and GPU process alive and slows every launch after it, until one
@@ -52,7 +50,7 @@ export class Sandbox {
    * shows up as the cause rather than as a timeout three tests later.
    */
   async dispose(): Promise<void> {
-    await reapStrays(`after the test that owned ${this.userDataDir}`)
+    await reapStrays(this)
     // A just-quit app is still flushing its caches into here, so removal races it.
     rmSync(this.userDataDir, {
       recursive: true,
@@ -93,7 +91,10 @@ export async function launchApp(
   sandbox: Sandbox,
   switches: readonly string[] = []
 ): Promise<LaunchedApp> {
-  const app = await electron.launch({ args: [MAIN_ENTRY, ...switches], env: sandbox.env })
+  const app = await electron.launch({
+    args: [MAIN_ENTRY, `--user-data-dir=${sandbox.userDataDir}`, ...switches],
+    env: sandbox.env
+  })
   const child = app.process()
 
   let output = ''
@@ -158,14 +159,18 @@ function tail(text: string, lines = 40): string {
  * `SingletonLock` as `<host>-<pid>`, which is the only handle a test has on it.
  */
 export function isRunning(sandbox: Sandbox): boolean {
+  const pid = lockHolder(sandbox)
+  return pid !== undefined && alive(pid)
+}
+
+function lockHolder(sandbox: Sandbox): number | undefined {
   const lock = join(sandbox.userDataDir, 'SingletonLock')
-  let pid: number
   try {
-    pid = Number(readlinkSync(lock).split('-').pop())
+    const pid = Number(readlinkSync(lock).split('-').pop())
+    return Number.isInteger(pid) && pid > 0 ? pid : undefined
   } catch {
-    return false
+    return undefined
   }
-  return Number.isInteger(pid) && pid > 0 && alive(pid)
 }
 
 /** Resolves when the app's process is gone, whatever quit it. */
@@ -299,14 +304,11 @@ interface ProcessRow {
   command: string
 }
 
-/** Every process on the machine, or none if `ps` cannot be run. */
 function processes(): ProcessRow[] {
-  let listing: string
-  try {
-    listing = execFileSync('ps', ['-A', '-o', 'pid=,command='], { encoding: 'utf8' })
-  } catch {
-    return []
-  }
+  const listing = execFileSync('ps', ['-Aww', '-o', 'pid=,command='], {
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024
+  })
   return listing.split('\n').flatMap((line) => {
     const match = /^\s*(\d+)\s+(.*)$/.exec(line)
     return match ? [{ pid: Number(match[1]), command: match[2] }] : []
@@ -323,42 +325,30 @@ function appProcesses(): ProcessRow[] {
   )
 }
 
-/**
- * Apps of this checkout that were already running when the suite started, recorded by
- * `e2e/global-setup.ts`. A developer's own copy is not the suite's to kill.
- */
-function preexisting(): Set<number> {
-  return new Set(
-    (process.env[PREEXISTING_APPS] ?? '')
-      .split(',')
-      .filter((pid) => pid !== '')
-      .map(Number)
-  )
-}
-
-export const PREEXISTING_APPS = 'BREAKPOINT_E2E_PREEXISTING_APPS'
-
-export function appPids(): number[] {
-  return appProcesses().map((row) => row.pid)
-}
-
 /** What every app of this checkout and every Electron process is doing, for a failure report. */
 function describeProcesses(): string {
-  const rows = processes().filter(
-    (row) => row.command.includes(MAIN_ENTRY) || /electron/i.test(row.command)
-  )
-  return rows.length === 0
-    ? '  (none)'
-    : rows.map((row) => `  ${row.pid} ${row.command.slice(0, 400)}`).join('\n')
+  try {
+    const rows = processes().filter(
+      (row) => row.command.includes(MAIN_ENTRY) || /electron/i.test(row.command)
+    )
+    return rows.length === 0
+      ? '  (none)'
+      : rows.map((row) => `  ${row.pid} ${row.command.slice(0, 400)}`).join('\n')
+  } catch (error) {
+    return `  process listing unavailable: ${error instanceof Error ? error.message : String(error)}`
+  }
 }
 
-async function reapStrays(when: string): Promise<void> {
-  const spared = preexisting()
-  const strays = appProcesses().filter((row) => !spared.has(row.pid) && row.pid !== process.pid)
+async function reapStrays(sandbox: Sandbox): Promise<void> {
+  const pid = lockHolder(sandbox)
+  const marker = ` --user-data-dir=${sandbox.userDataDir} `
+  const strays = appProcesses().filter(
+    (row) => row.pid === pid || `${row.command} `.includes(marker)
+  )
   if (strays.length === 0) return
 
   console.warn(
-    `e2e: ${strays.length} app(s) still running ${when}, killing them:\n` +
+    `e2e: ${strays.length} app(s) still running after the test that owned ${sandbox.userDataDir}, killing them:\n` +
       strays.map((row) => `  ${row.pid} ${row.command.slice(0, 400)}`).join('\n')
   )
   for (const stray of strays) signal(stray.pid)
