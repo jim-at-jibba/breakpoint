@@ -71,7 +71,8 @@ export async function loadRepoConfig(repoPath: string | null): Promise<RepoConfi
 
 export class CheckService {
   /** The findings of each pane's last run, by pane id. */
-  private readonly previous = new Map<string, Finding[]>()
+  private readonly previous = new Map<string, { run: number; findings: Finding[] }>()
+  private nextRun = 0
 
   constructor(private readonly dependencies: CheckDependencies) {}
 
@@ -87,6 +88,7 @@ export class CheckService {
       if (!project.panes.some((each) => each.id === id)) this.previous.delete(id)
     }
 
+    const runNumber = ++this.nextRun
     const config = await this.dependencies.config()
     const expression = detectorExpression(config.layout.ignore)
     const asked = project.panes.filter((each) => pane === undefined || each.id === pane)
@@ -109,7 +111,7 @@ export class CheckService {
     const findings: Finding[] = []
     const panes: CheckedPane[] = runs.map(({ pane: { id, name }, run }) => {
       if (!run.ok) return { pane: id, name, outcome: 'skipped', reason: run.reason }
-      this.record(id, run.findings)
+      this.record(id, run.findings, runNumber)
       findings.push(...run.findings)
       return { pane: id, name, outcome: 'checked', findings: run.findings.length }
     })
@@ -124,8 +126,10 @@ export class CheckService {
   }
 
   /** Writes what changed in one pane since its last run, and remembers this one. */
-  private record(pane: string, findings: Finding[]): void {
-    const { found, resolved } = diffFindings(this.previous.get(pane) ?? [], findings)
+  private record(pane: string, findings: Finding[], run: number): void {
+    const previous = this.previous.get(pane)
+    if (previous && previous.run > run) return
+    const { found, resolved } = diffFindings(previous?.findings ?? [], findings)
     for (const each of resolved) {
       this.dependencies.log.append(pane, {
         type: 'layout.resolved',
@@ -144,7 +148,7 @@ export class CheckService {
         message: each.description
       })
     }
-    this.previous.set(pane, findings)
+    this.previous.set(pane, { run, findings })
   }
 
   private async run(

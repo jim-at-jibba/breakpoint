@@ -176,6 +176,26 @@ describe('a check', () => {
     expect(changes(fixed).map((entry) => entry.type)).toEqual(['layout.resolved'])
   })
 
+  it('does not let a slow check roll back a newer check of the same pane', async () => {
+    const { service, answer, answers, changes } = harness()
+    answer(mobile.id, page(390, 420))
+    let release!: (answer: ProbeResult) => void
+    let started!: () => void
+    const pending = new Promise<void>((resolve) => (started = resolve))
+    answers.set(tablet.id, () => {
+      started()
+      return new Promise((resolve) => (release = resolve))
+    })
+    const first = service.check()
+    await pending
+    answer(mobile.id, page(390, 390))
+    await service.check({ pane: mobile.id })
+    release({ ok: true, value: page(820, 820) })
+    await first
+    await service.check({ pane: mobile.id })
+    expect(changes()).toEqual([])
+  })
+
   it('keeps a skipped pane’s findings rather than resolving them', async () => {
     const { service, answer, answers, changes, log } = harness()
     answer(mobile.id, page(390, 420))
