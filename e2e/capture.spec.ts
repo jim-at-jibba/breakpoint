@@ -69,7 +69,17 @@ test.afterEach(async () => {
 
 async function openFixture(): Promise<{ page: Page; panes: Pane[] }> {
   launched = await launchApp(sandbox, [`--force-device-scale-factor=${DISPLAY_SCALE}`])
-  const page = await launched.app.firstWindow()
+  let page = await launched.app.firstWindow()
+  const measured = await page.evaluate(() => devicePixelRatio)
+  if (Math.abs(measured - DISPLAY_SCALE) > 0.001) {
+    // Wayland multiplies the switch by the output scale.
+    await closeApp(launched)
+    launched = undefined
+    const adjusted = (DISPLAY_SCALE * DISPLAY_SCALE) / measured
+    launched = await launchApp(sandbox, [`--force-device-scale-factor=${adjusted}`])
+    page = await launched.app.firstWindow()
+  }
+  expect(await page.evaluate(() => devicePixelRatio)).toBeCloseTo(DISPLAY_SCALE, 3)
   const open = await runCli(sandbox, ['open', `${fixture.a}/`, '--wait', '--json'])
   expect(open.stderr).toBe('')
   expect(open.code).toBe(0)
