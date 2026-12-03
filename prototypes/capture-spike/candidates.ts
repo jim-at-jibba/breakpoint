@@ -33,7 +33,11 @@ try {
           const { png, ...rest } = res
           results.push({ pane: tag, candidate: name, ...rest })
           console.log(tag, name, JSON.stringify(rest))
-        }, (e: any) => { results.push({ pane: tag, candidate: name, error: String(e) }); console.log(tag, name, 'ERROR', String(e)) })
+        }, (error: unknown) => {
+          if (name === 'D-emulation-cleared') throw error
+          results.push({ pane: tag, candidate: name, error: String(error) })
+          console.log(tag, name, 'ERROR', String(error))
+        })
 
     const cdp = (params: string) => `async ({ webContents, nativeImage }, { id, w, h, dpr }) => {
       const wc = webContents.fromId(id)
@@ -61,8 +65,13 @@ try {
       const wc = webContents.fromId(id)
       const t = Date.now()
       await wc.debugger.sendCommand('Emulation.clearDeviceMetricsOverride')
-      const { data } = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png' })
-      await wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: dpr, mobile })
+      let data
+      try {
+        const shot = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png' })
+        data = shot.data
+      } finally {
+        await wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: dpr, mobile })
+      }
       const ms = Date.now() - t
       const img = nativeImage.createFromBuffer(Buffer.from(data, 'base64'))
       const { width, height } = img.getSize()
