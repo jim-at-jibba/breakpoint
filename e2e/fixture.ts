@@ -279,9 +279,10 @@ const LAYOUT_CASES: Readonly<Record<string, string>> = {
 <nav id="drawer"><a href="#">Home</a></nav>`,
   carousel: `<style>
   .carousel { overflow-x: auto; white-space: nowrap }
-  .slide { display: inline-block; width: 300px; height: 80px; background: #9c6 }
+  .slide { display: inline-block; width: 300px; height: 80px; background: #9c6; overflow: hidden }
+  .art { width: 400px; height: 80px }
 </style>
-<div class="carousel">${'<div class="slide"></div>'.repeat(8)}</div>`,
+<div class="carousel">${'<div class="slide"><div class="art"></div></div>'.repeat(8)}</div>`,
   ignored: `<style>
   body { overflow-x: hidden }
   .marquee { width: 2000px; height: 30px; background: #fc3 }

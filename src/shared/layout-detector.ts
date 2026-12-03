@@ -45,8 +45,8 @@ interface DetectorInput {
   maxCandidates: number
 }
 
-/** What bounds descendants: the viewport (null), a clipping box, or a scroll area. */
-type Bound = { box: Box; axes: Axes } | null | 'scroll'
+/** What bounds descendants outside scroll areas: the viewport (null) or a clipping box. */
+type Bound = { box: Box; axes: Axes } | null
 
 /** Runs in the page. Refers to nothing outside itself and its parameters. */
 function detect(
@@ -104,7 +104,7 @@ function detect(
     }
     return choose({ id: null, testId: null, path: shortest(segments, unique) }, CSS.escape)
   }
-  const clipOf = (element: Element, style: CSSStyleDeclaration): Bound | undefined => {
+  const clipOf = (element: Element, style: CSSStyleDeclaration): Bound | 'scroll' | undefined => {
     if (element === root || element === doc.body) return undefined
     const clips = (value: string): boolean => value === 'hidden' || value === 'clip'
     const scrolls = (value: string): boolean => value === 'scroll' || value === 'auto'
@@ -149,7 +149,7 @@ function detect(
       rect.left < viewport.width &&
       rect.bottom > -scrollTop &&
       rect.top < pageHeight - scrollTop
-    if (shown && bound !== 'scroll' && element !== root && element !== doc.body) {
+    if (shown && element !== root && element !== doc.body) {
       const box = { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
       const overflow =
         bound === null
@@ -167,8 +167,8 @@ function detect(
       }
     }
     const own = clipOf(element, style)
-    const self: Bound = position === 'fixed' ? null : bound
-    const childFlow = own === undefined ? self : own
+    if (own === 'scroll') continue
+    const childFlow = own === undefined ? bound : own
     const contains = position !== 'static' || style.transform !== 'none'
     // An absolutely positioned descendant escapes every box between it and its containing
     // block, so a clip that is not one passes it by.
