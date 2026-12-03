@@ -34,3 +34,16 @@ test('a startup failure reports the sandbox socket and process state', async () 
     await sandbox.dispose()
   }
 })
+
+test('close waits for a suspended app to be killed', async () => {
+  const sandbox = new Sandbox()
+  try {
+    const launched = await launchApp(sandbox)
+    const child = launched.app.process()
+    child.kill('SIGSTOP')
+    await closeApp(launched, 200)
+    expect(child.signalCode).toBe('SIGKILL')
+  } finally {
+    await sandbox.dispose()
+  }
+})

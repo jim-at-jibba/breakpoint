@@ -208,11 +208,12 @@ export function waitForExit(launched: LaunchedApp, timeoutMs = 15_000 * PATIENCE
  * windows and waits for the process to exit — and on macOS closing the last window is
  * deliberately not a quit.
  */
-export async function closeApp(launched: LaunchedApp): Promise<void> {
+export async function closeApp(launched: LaunchedApp, timeoutMs?: number): Promise<void> {
   const child = launched.app.process()
-  const exited = waitForExit(launched)
+  const exited = waitForExit(launched, timeoutMs)
 
-  await launched.app.evaluate(({ app }) => app.quit()).catch(() => undefined)
+  // A suspended main process cannot acknowledge quit; its exit deadline still applies.
+  void launched.app.evaluate(({ app }) => app.quit()).catch(() => undefined)
   // Killed, it still has to be gone before this returns: the sandbox is removed next,
   // and the next test's launch should not have to share the machine with it.
   await exited.catch(() => kill(child))
@@ -294,11 +295,12 @@ async function kill(child: ChildProcess): Promise<void> {
 function signal(pid: number): void {
   try {
     process.kill(-pid, 'SIGKILL')
-  } catch {
+  } catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error
     try {
       process.kill(pid, 'SIGKILL')
-    } catch {
-      // Already gone.
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error
     }
   }
 }
