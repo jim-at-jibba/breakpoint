@@ -1,0 +1,530 @@
+[
+  {
+    "pane": "Mobile-390x844@3x",
+    "candidate": "A-plain",
+    "ms": 57,
+    "width": 1170,
+    "height": 2532,
+    "bottomLeft": [
+      255,
+      255,
+      255
+    ],
+    "bottomRight": [
+      1,
+      1,
+      1
+    ],
+    "redRowsAtX10": 88
+  },
+  {
+    "pane": "Mobile-390x844@3x",
+    "candidate": "B-clip-scale",
+    "ms": 18,
+    "width": 390,
+    "height": 844,
+    "bottomLeft": [
+      255,
+      255,
+      255
+    ],
+    "bottomRight": [
+      1,
+      1,
+      1
+    ],
+    "redRowsAtX10": 0
+  },
+  {
+    "pane": "Mobile-390x844@3x",
+    "candidate": "B2-clip-scale1",
+    "ms": 82,
+    "width": 1170,
+    "height": 2532,
+    "bottomLeft": [
+      65,
+      65,
+      65
+    ],
+    "bottomRight": [
+      0,
+      0,
+      0
+    ],
+    "redRowsAtX10": 0
+  },
+  {
+    "pane": "Mobile-390x844@3x",
+    "candidate": "C-beyond-viewport",
+    "ms": 50,
+    "width": 1170,
+    "height": 2532,
+    "bottomLeft": [
+      255,
+      255,
+      255
+    ],
+    "bottomRight": [
+      1,
+      1,
+      1
+    ],
+    "redRowsAtX10": 88
+  },
+  {
+    "pane": "Mobile-390x844@3x",
+    "candidate": "C2-beyond-viewport-clip-scale",
+    "ms": 16,
+    "width": 390,
+    "height": 844,
+    "bottomLeft": [
+      255,
+      255,
+      255
+    ],
+    "bottomRight": [
+      1,
+      1,
+      1
+    ],
+    "redRowsAtX10": 0
+  },
+  {
+    "pane": "Mobile-390x844@3x",
+    "candidate": "C3-fromSurface-false",
+    "ms": 176,
+    "width": 780,
+    "height": 1688,
+    "bottomLeft": [
+      201,
+      204,
+      217
+    ],
+    "bottomRight": [
+      201,
+      204,
+      217
+    ],
+    "redRowsAtX10": 0
+  },
+  {
+    "pane": "Mobile-390x844@3x",
+    "candidate": "D-emulation-cleared",
+    "ms": 37,
+    "width": 780,
+    "height": 1688,
+    "bottomLeft": [
+      221,
+      51,
+      51
+    ],
+    "bottomRight": [
+      51,
+      51,
+      221
+    ],
+    "redRowsAtX10": 88
+  },
+  {
+    "pane": "Mobile-390x844@3x",
+    "candidate": "E-guest-capturePage",
+    "ms": 25,
+    "raw": {
+      "width": 780,
+      "height": 1688
+    },
+    "width": 390,
+    "height": 844,
+    "bottomLeft": [
+      221,
+      51,
+      51
+    ],
+    "bottomRight": [
+      51,
+      51,
+      221
+    ],
+    "redRowsAtX10": 44
+  },
+  {
+    "pane": "Mobile-390x844@3x",
+    "candidate": "F-host-capturePage",
+    "ms": 9,
+    "rect": {
+      "x": 17,
+      "y": 84,
+      "width": 121,
+      "height": 262
+    },
+    "raw": {
+      "width": 242,
+      "height": 524
+    },
+    "width": 390,
+    "height": 844,
+    "bottomLeft": [
+      221,
+      56,
+      57
+    ],
+    "bottomRight": [
+      57,
+      57,
+      221
+    ],
+    "redRowsAtX10": 43
+  },
+  {
+    "pane": "Tablet-820x1180@2x",
+    "candidate": "A-plain",
+    "ms": 63,
+    "width": 1640,
+    "height": 2360,
+    "bottomLeft": [
+      221,
+      51,
+      51
+    ],
+    "bottomRight": [
+      51,
+      51,
+      221
+    ],
+    "redRowsAtX10": 88
+  },
+  {
+    "pane": "Tablet-820x1180@2x",
+    "candidate": "B-clip-scale",
+    "ms": 31,
+    "width": 820,
+    "height": 1180,
+    "bottomLeft": [
+      255,
+      255,
+      255
+    ],
+    "bottomRight": [
+      177,
+      177,
+      177
+    ],
+    "redRowsAtX10": 0
+  },
+  {
+    "pane": "Tablet-820x1180@2x",
+    "candidate": "B2-clip-scale1",
+    "ms": 63,
+    "width": 1640,
+    "height": 2360,
+    "bottomLeft": [
+      221,
+      51,
+      51
+    ],
+    "bottomRight": [
+      51,
+      51,
+      221
+    ],
+    "redRowsAtX10": 88
+  },
+  {
+    "pane": "Tablet-820x1180@2x",
+    "candidate": "C-beyond-viewport",
+    "ms": 62,
+    "width": 1640,
+    "height": 2360,
+    "bottomLeft": [
+      221,
+      51,
+      51
+    ],
+    "bottomRight": [
+      51,
+      51,
+      221
+    ],
+    "redRowsAtX10": 88
+  },
+  {
+    "pane": "Tablet-820x1180@2x",
+    "candidate": "C2-beyond-viewport-clip-scale",
+    "ms": 34,
+    "width": 820,
+    "height": 1180,
+    "bottomLeft": [
+      255,
+      255,
+      255
+    ],
+    "bottomRight": [
+      177,
+      177,
+      177
+    ],
+    "redRowsAtX10": 0
+  },
+  {
+    "pane": "Tablet-820x1180@2x",
+    "candidate": "C3-fromSurface-false",
+    "ms": 167,
+    "width": 1640,
+    "height": 2360,
+    "bottomLeft": [
+      236,
+      238,
+      245
+    ],
+    "bottomRight": [
+      236,
+      238,
+      245
+    ],
+    "redRowsAtX10": 0
+  },
+  {
+    "pane": "Tablet-820x1180@2x",
+    "candidate": "D-emulation-cleared",
+    "ms": 66,
+    "width": 1640,
+    "height": 2360,
+    "bottomLeft": [
+      221,
+      51,
+      51
+    ],
+    "bottomRight": [
+      51,
+      51,
+      221
+    ],
+    "redRowsAtX10": 88
+  },
+  {
+    "pane": "Tablet-820x1180@2x",
+    "candidate": "E-guest-capturePage",
+    "ms": 16,
+    "raw": {
+      "width": 1640,
+      "height": 2360
+    },
+    "width": 820,
+    "height": 1180,
+    "bottomLeft": [
+      221,
+      51,
+      51
+    ],
+    "bottomRight": [
+      51,
+      51,
+      221
+    ],
+    "redRowsAtX10": 44
+  },
+  {
+    "pane": "Tablet-820x1180@2x",
+    "candidate": "F-host-capturePage",
+    "ms": 6,
+    "rect": {
+      "x": 156,
+      "y": 84,
+      "width": 254,
+      "height": 366
+    },
+    "raw": {
+      "width": 508,
+      "height": 732
+    },
+    "width": 820,
+    "height": 1180,
+    "bottomLeft": [
+      221,
+      53,
+      53
+    ],
+    "bottomRight": [
+      53,
+      53,
+      221
+    ],
+    "redRowsAtX10": 41
+  },
+  {
+    "pane": "Desktop-1440x900@1x",
+    "candidate": "A-plain",
+    "ms": 53,
+    "width": 1440,
+    "height": 900,
+    "bottomLeft": [
+      221,
+      51,
+      51
+    ],
+    "bottomRight": [
+      51,
+      51,
+      221
+    ],
+    "redRowsAtX10": 44
+  },
+  {
+    "pane": "Desktop-1440x900@1x",
+    "candidate": "B-clip-scale",
+    "ms": 42,
+    "width": 1440,
+    "height": 900,
+    "bottomLeft": [
+      255,
+      255,
+      255
+    ],
+    "bottomRight": [
+      255,
+      255,
+      255
+    ],
+    "redRowsAtX10": 0
+  },
+  {
+    "pane": "Desktop-1440x900@1x",
+    "candidate": "B2-clip-scale1",
+    "ms": 46,
+    "width": 1440,
+    "height": 900,
+    "bottomLeft": [
+      221,
+      51,
+      51
+    ],
+    "bottomRight": [
+      51,
+      51,
+      221
+    ],
+    "redRowsAtX10": 44
+  },
+  {
+    "pane": "Desktop-1440x900@1x",
+    "candidate": "C-beyond-viewport",
+    "ms": 40,
+    "width": 1440,
+    "height": 900,
+    "bottomLeft": [
+      255,
+      255,
+      255
+    ],
+    "bottomRight": [
+      255,
+      255,
+      255
+    ],
+    "redRowsAtX10": 0
+  },
+  {
+    "pane": "Desktop-1440x900@1x",
+    "candidate": "C2-beyond-viewport-clip-scale",
+    "ms": 48,
+    "width": 1440,
+    "height": 900,
+    "bottomLeft": [
+      255,
+      255,
+      255
+    ],
+    "bottomRight": [
+      255,
+      255,
+      255
+    ],
+    "redRowsAtX10": 0
+  },
+  {
+    "pane": "Desktop-1440x900@1x",
+    "candidate": "C3-fromSurface-false",
+    "ms": 110,
+    "width": 1852,
+    "height": 1800,
+    "bottomLeft": [
+      201,
+      204,
+      217
+    ],
+    "bottomRight": [
+      252,
+      252,
+      252
+    ],
+    "redRowsAtX10": 0
+  },
+  {
+    "pane": "Desktop-1440x900@1x",
+    "candidate": "D-emulation-cleared",
+    "ms": 78,
+    "width": 2880,
+    "height": 1800,
+    "bottomLeft": [
+      221,
+      51,
+      51
+    ],
+    "bottomRight": [
+      51,
+      51,
+      221
+    ],
+    "redRowsAtX10": 88
+  },
+  {
+    "pane": "Desktop-1440x900@1x",
+    "candidate": "E-guest-capturePage",
+    "ms": 15,
+    "raw": {
+      "width": 2880,
+      "height": 1800
+    },
+    "width": 1440,
+    "height": 900,
+    "bottomLeft": [
+      221,
+      51,
+      51
+    ],
+    "bottomRight": [
+      51,
+      51,
+      221
+    ],
+    "redRowsAtX10": 44
+  },
+  {
+    "pane": "Desktop-1440x900@1x",
+    "candidate": "F-host-capturePage",
+    "ms": 9,
+    "rect": {
+      "x": 428,
+      "y": 84,
+      "width": 446,
+      "height": 279
+    },
+    "raw": {
+      "width": 892,
+      "height": 558
+    },
+    "width": 1440,
+    "height": 900,
+    "bottomLeft": [
+      221,
+      51,
+      51
+    ],
+    "bottomRight": [
+      51,
+      51,
+      221
+    ],
+    "redRowsAtX10": 43
+  }
+]

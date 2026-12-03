@@ -154,9 +154,12 @@ requestLine(route, params))` sends a route. Both come from `e2e/harness.ts`. The
 `pane-header.spec.ts` are good starting points for Console and header work. Read the
 screenshot back before you mark a criterion ✅.
 
-Screenshots of the window are reliable. Screenshots *of a pane's page* through
-`capturePage` or CDP `Page.captureScreenshot` are not: they can disagree with the pane's
-real geometry (issue #2). Use the window screenshot, or measure through `panes.evaluate`.
+Screenshots of the window are reliable. Screenshots *of a pane's page* through CDP
+`Page.captureScreenshot` are not: a pane emulating more DPR than the display tiles (issue #2).
+A pane's own guest `webContents.capturePage()`, scaled to its CSS viewport, is reliable while the
+pane is drawn wholly inside the window (ADR-0031). `capturePane` in `src/main/capture.ts` does
+that and refuses a pane that is not whole, and `e2e/capture.spec.ts` shows how to run it from a
+script.
 
 ## 7. Running the e2e suite
 
