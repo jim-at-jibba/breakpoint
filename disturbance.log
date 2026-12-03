@@ -1,0 +1,13 @@
+{ id: 'test', ok: true, data: { zoom: 100 } }
+Mobile@3x {"x":17,"y":84,"w":390,"h":844,"onScreen":true} clipScale {"resizes":0,"mqChanges":1,"inner":[390,844,3]}
+Mobile@3x {"x":17,"y":84,"w":390,"h":844,"onScreen":true} beyond {"resizes":2,"mqChanges":0,"inner":[390,844,3]}
+Mobile@3x {"x":17,"y":84,"w":390,"h":844,"onScreen":true} cleared {"resizes":1,"mqChanges":2,"inner":[390,844,3]}
+Mobile@3x {"x":17,"y":84,"w":390,"h":844,"onScreen":true} guestCapturePage {"resizes":0,"mqChanges":0,"inner":[390,844,3]}
+Tablet@2x {"x":425,"y":84,"w":820,"h":1180,"onScreen":true} clipScale {"resizes":0,"mqChanges":0,"inner":[820,1180,2]}
+Tablet@2x {"x":425,"y":84,"w":820,"h":1180,"onScreen":true} beyond {"resizes":1,"mqChanges":0,"inner":[820,1180,2]}
+Tablet@2x {"x":425,"y":84,"w":820,"h":1180,"onScreen":true} cleared {"resizes":0,"mqChanges":0,"inner":[820,1180,2]}
+Tablet@2x {"x":425,"y":84,"w":820,"h":1180,"onScreen":true} guestCapturePage {"resizes":0,"mqChanges":0,"inner":[820,1180,2]}
+Desktop@1x {"x":1263,"y":84,"w":1440,"h":900,"onScreen":false} clipScale {"resizes":0,"mqChanges":1,"inner":[1440,900,1]}
+Desktop@1x {"x":1263,"y":84,"w":1440,"h":900,"onScreen":false} beyond {"resizes":1,"mqChanges":0,"inner":[1440,900,1]}
+Desktop@1x {"x":1263,"y":84,"w":1440,"h":900,"onScreen":false} cleared {"resizes":1,"mqChanges":2,"inner":[1440,900,1]}
+Desktop@1x {"x":1263,"y":84,"w":1440,"h":900,"onScreen":false} guestCapturePage {"resizes":0,"mqChanges":0,"inner":[1440,900,1]}

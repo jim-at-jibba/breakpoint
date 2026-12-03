@@ -1,0 +1,6 @@
+
+Running 2 tests using 1 worker
+
+[1/2] e2e/capture.spec.ts:143:5 › a pane captures as its CSS viewport, untiled, at @3x, @2x and @1x
+[2/2] e2e/capture.spec.ts:202:5 › a pane not wholly in the window is refused, not stretched
+  2 passed (2.8s)
