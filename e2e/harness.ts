@@ -91,10 +91,19 @@ export async function launchApp(
   sandbox: Sandbox,
   switches: readonly string[] = []
 ): Promise<LaunchedApp> {
-  const app = await electron.launch({
-    args: [MAIN_ENTRY, `--user-data-dir=${sandbox.userDataDir}`, ...switches],
-    env: sandbox.env
-  })
+  let app: ElectronApplication
+  try {
+    app = await electron.launch({
+      args: [MAIN_ENTRY, `--user-data-dir=${sandbox.userDataDir}`, ...switches],
+      env: sandbox.env
+    })
+  } catch (error) {
+    throw new Error(
+      `launch failed: ${error instanceof Error ? error.message : String(error)}\n` +
+        `${describeSocket(sandbox)}\nprocesses:\n${describeProcesses()}`,
+      { cause: error }
+    )
+  }
   const child = app.process()
 
   let output = ''
@@ -118,7 +127,7 @@ export async function launchApp(
       stillRunning('opening its socket')
       return existsSync(sandbox.socketPath)
     }, 'the app to open its socket')
-    await app.firstWindow()
+    await app.firstWindow({ timeout: 20_000 * PATIENCE })
     await waitFor(() => {
       stillRunning('showing its window')
       return app.evaluate(({ BrowserWindow }) =>
@@ -131,7 +140,7 @@ export async function launchApp(
     const diagnosis = [
       `launch failed: ${error instanceof Error ? error.message : String(error)}`,
       `app process ${child.pid ?? '(no pid)'}: ${describeExit(child)}`,
-      `socket ${sandbox.socketPath}: ${existsSync(sandbox.socketPath) ? 'present' : 'absent'}`,
+      describeSocket(sandbox),
       `stderr:\n${tail(errors)}`,
       `stdout:\n${tail(output)}`,
       `processes:\n${describeProcesses()}`
@@ -140,6 +149,10 @@ export async function launchApp(
     throw new Error(diagnosis, { cause: error })
   }
   return { app, output: () => output }
+}
+
+function describeSocket(sandbox: Sandbox): string {
+  return `socket ${sandbox.socketPath}: ${existsSync(sandbox.socketPath) ? 'present' : 'absent'}`
 }
 
 function describeExit(child: ChildProcess): string {

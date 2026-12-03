@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { readlinkSync } from 'node:fs'
+import { readlinkSync, rmdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { closeApp, isRunning, launchApp, runCli, Sandbox, type LaunchedApp } from './harness'
 
@@ -19,5 +19,18 @@ test('disposing a sandbox reaps its detached app and spares a concurrent app', a
     if (launched) await closeApp(launched)
     await other.dispose()
     await owner.dispose()
+  }
+})
+
+test('a startup failure reports the sandbox socket and process state', async () => {
+  const sandbox = new Sandbox()
+  rmdirSync(sandbox.userDataDir)
+  writeFileSync(sandbox.userDataDir, '')
+  try {
+    const launch = launchApp(sandbox)
+    await expect(launch).rejects.toThrow(`socket ${sandbox.socketPath}: absent`)
+    await expect(launch).rejects.toThrow('processes:\n')
+  } finally {
+    await sandbox.dispose()
   }
 })
