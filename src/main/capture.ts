@@ -12,7 +12,7 @@ import type { NativeImage, Rectangle } from 'electron'
  *
  * The surface is only the whole pane while the pane is wholly inside the window. Part of
  * a pane outside it is left out of the surface, and what comes back is cropped. So the
- * capture is checked before it is scaled: unless the image is the viewport at one uniform
+ * capture is checked before it is scaled: unless the image is the viewport at the display's
  * scale, it is refused and never stretched to fit. As with geometry ([ADR-0004]), a
  * mismatch means our model of the pane is wrong, and quietly correcting it hides that.
  *
@@ -40,33 +40,32 @@ export type PaneCapture =
     }
   | {
       ok: false
-      /** The surface was not the viewport at one scale, so the pane was not whole in it. */
+      /** The surface did not cover the viewport at the display's scale. */
       reason: 'partial'
       /** What the surface measured, for the message. */
       surface: Viewport
     }
 
 /**
- * Captures `guest` and scales it to `viewport` CSS px. A surface is accepted when both
- * axes agree on the scale to within a px of rounding.
+ * `displayScale` is the host renderer's devicePixelRatio, never the guest's emulated DPR.
  */
-export async function capturePane(guest: CaptureSource, viewport: Viewport): Promise<PaneCapture> {
+export async function capturePane(
+  guest: CaptureSource,
+  viewport: Viewport,
+  displayScale: number
+): Promise<PaneCapture> {
   const raw = await guest.capturePage()
   const surface = raw.getSize()
-  const across = surface.width / viewport.width
-  const down = surface.height / viewport.height
-  // Each axis's scale predicts the other's size; rounding the surface costs at most a px.
-  const uniform =
+  const whole =
     surface.width > 0 &&
     surface.height > 0 &&
-    Math.abs(surface.width - viewport.width * down) <= 1 &&
-    Math.abs(surface.height - viewport.height * across) <= 1
-  if (!uniform) return { ok: false, reason: 'partial', surface }
-  const scale = down
+    Math.abs(surface.width - viewport.width * displayScale) < 1 &&
+    Math.abs(surface.height - viewport.height * displayScale) < 1
+  if (!whole) return { ok: false, reason: 'partial', surface }
 
   const image =
     surface.width === viewport.width && surface.height === viewport.height
       ? raw
       : raw.resize({ width: viewport.width, height: viewport.height, quality: 'best' })
-  return { ok: true, image, scale }
+  return { ok: true, image, scale: displayScale }
 }

@@ -22,7 +22,7 @@ confirmed at 2 by the surface sizes (Mobile's guest surface is 780×1688). A sec
 **Capture the guest's own `webContents.capturePage()` and scale it down to the CSS viewport.**
 It is the only candidate that is right at @3x, @2x and @1x and leaves the page alone. Its one
 limit: the surface is only the whole pane while the pane is wholly inside the window, so a
-capture that is not the viewport at one uniform scale is refused rather than stretched.
+capture that is not the viewport at the host display scale is refused rather than stretched.
 
 ## Results on a 2× display
 
@@ -87,8 +87,8 @@ plausible and is wrong ([image](evidence/desktop@1x-guest-capturePage-partly-off
 blue target, no swatch). `invalidate()` and `capturePage`'s `stayHidden`/`stayAwake` options
 change nothing.
 
-So the helper checks before it scales: each axis's scale must predict the other axis's size to
-within a px, or the capture is refused as `partial`. A pane drawn wholly inside the window,
+So the helper checks each surface dimension against its CSS dimension times the host display
+scale, allowing for pixel rounding, or refuses the capture as `partial`. A pane drawn wholly inside the window,
 which Fit guarantees, always passed.
 
 How `shot` gets a whole picture of a pane that is not (scroll it into view, or refuse with a

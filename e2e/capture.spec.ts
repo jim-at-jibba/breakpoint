@@ -103,11 +103,11 @@ function inGuest<T>(id: number, script: string): Promise<T> {
   ) as Promise<T>
 }
 
-function capture(id: number, viewport: Viewport): Promise<Captured> {
+function capture(id: number, viewport: Viewport, displayScale: number): Promise<Captured> {
   return launched!.app.evaluate(
-    async ({ webContents }, { source, id, viewport }) => {
+    async ({ webContents }, { source, id, viewport, displayScale }) => {
       const run = (0, eval)(`(${source})`) as typeof capturePane
-      const result = await run(webContents.fromId(id)!, viewport)
+      const result = await run(webContents.fromId(id)!, viewport, displayScale)
       if (!result.ok) return result
       const { width, height } = result.image.getSize()
       return {
@@ -118,7 +118,7 @@ function capture(id: number, viewport: Viewport): Promise<Captured> {
         bitmap: result.image.toBitmap().toString('base64')
       }
     },
-    { source: capturePane.toString(), id, viewport }
+    { source: capturePane.toString(), id, viewport, displayScale }
   )
 }
 
@@ -157,7 +157,7 @@ test('a pane captures as its CSS viewport, untiled, at @3x, @2x and @1x', async 
        0`
     )
 
-    const captured = await capture(id, { width: pane.width, height: pane.height })
+    const captured = await capture(id, { width: pane.width, height: pane.height }, hostScale)
 
     expect(captured.ok, `${pane.name} captured`).toBe(true)
     expect({ width: captured.width, height: captured.height }, `${pane.name}'s image`).toEqual({
@@ -206,10 +206,11 @@ test('a pane not wholly in the window is refused, not stretched', async () => {
   const desktop = panes.find((pane) => pane.dpr === 1)!
   await expect.poll(() => wholeInWindow(page, desktop.id)).toBe(false)
 
-  const captured = await capture(await guestId(page, desktop.id), {
-    width: desktop.width,
-    height: desktop.height
-  })
+  const captured = await capture(
+    await guestId(page, desktop.id),
+    { width: desktop.width, height: desktop.height },
+    await page.evaluate(() => devicePixelRatio)
+  )
 
   expect(captured).toMatchObject({ ok: false, reason: 'partial' })
 })

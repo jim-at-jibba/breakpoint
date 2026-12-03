@@ -30,7 +30,7 @@ asserts a @3x pane on a 2× display does not tile.
 **The surface is only the whole pane while the pane is wholly inside the window.** Part of a
 pane outside it is left out of the surface (a 1440×900 pane came back 2408×1800 on a 2× display,
 missing its `position: fixed` elements on the far side). Stretched to fit it looks plausible and
-is wrong. So `capturePane` refuses any surface that is not the viewport at one uniform scale, as
+is wrong. So `capturePane` refuses any surface that is not the viewport at the host display scale, as
 `partial`, and never stretches. As with geometry ([ADR-0004]), a mismatch means our model of the
 pane is wrong. Fit always draws every pane whole, so at Fit every capture succeeds. What `shot`
 does for a pane that is not whole, whether it brings the pane into view or refuses with a reason,
