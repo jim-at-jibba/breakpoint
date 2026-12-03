@@ -578,7 +578,7 @@ Activity is what the pane itself does. The app's own entries, such as a navigati
 layout change, never disturb it, and neither does an open websocket: a dev server's HMR
 socket held open for the life of the page is not a request in flight. Requests are counted
 from Electron's own request events, so the attachment's `Network` domain stays off.
-Requests a service worker makes count against every pane on the worker's origin, so a page
+Requests a service worker makes count against every pane on its origin in the same session, so a page
 behind a worker does not settle while its worker is still fetching.
 
 It waits 10 seconds unless `--timeout <ms>` says otherwise. If the panes do not settle in

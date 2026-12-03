@@ -46,15 +46,16 @@ function fakeSession(): {
 }
 
 function tracked(): {
-  tracker: RequestTracker
+  tracker: ReturnType<RequestTracker['watch']>
+  sessions: RequestTracker
   fake: ReturnType<typeof fakeSession>
   clock: { now: number }
 } {
   const clock = { now: 1_000 }
-  const tracker = new RequestTracker(() => clock.now)
+  const sessions = new RequestTracker(() => clock.now)
   const fake = fakeSession()
-  tracker.watch(fake.session)
-  return { tracker, fake, clock }
+  const tracker = sessions.watch(fake.session)
+  return { tracker, sessions, fake, clock }
 }
 
 const PAGE = 7
@@ -127,8 +128,8 @@ describe('counting requests in flight', () => {
   })
 
   it('registers one listener per event, however often a session is watched', () => {
-    const { tracker, fake } = tracked()
-    tracker.watch(fake.session)
+    const { sessions, fake } = tracked()
+    sessions.watch(fake.session)
     expect(Object.fromEntries(fake.registered)).toEqual({
       beforeRequest: 1,
       completed: 1,
@@ -140,6 +141,19 @@ describe('counting requests in flight', () => {
 describe("counting a service worker's requests", () => {
   const ORIGIN = 'http://localhost:5173'
   const URL = `${ORIGIN}/dashboard`
+
+  it('keeps worker requests on the same origin apart by session', () => {
+    const { tracker, sessions, fake } = tracked()
+    const other = fakeSession()
+    const otherRequests = sessions.watch(other.session)
+    const request = { id: 1, initiatorOrigin: ORIGIN, resourceType: 'xhr' }
+    fake.start(request)
+    expect(otherRequests.requestsOf(PAGE + 1, URL)).toEqual({ inFlight: 0, lastActivity: null })
+    other.start(request)
+    fake.complete(request)
+    expect(tracker.requestsOf(PAGE, URL).inFlight).toBe(0)
+    expect(otherRequests.requestsOf(PAGE + 1, URL).inFlight).toBe(1)
+  })
 
   it('counts a request with no page against every page on the origin that started it', () => {
     const { tracker, fake } = tracked()

@@ -335,7 +335,7 @@ export class PaneHost {
   requestsOf(pane: string): PageRequests | undefined {
     const guest = this.guests.get(pane)
     if (!guest || guest.isDestroyed()) return undefined
-    return this.requests?.requestsOf(guest.id, guest.getURL())
+    return this.requests?.watch(guest.session).requestsOf(guest.id, guest.getURL())
   }
 
   /**
@@ -644,6 +644,7 @@ export class PaneHost {
     })
     // Read now: a destroyed guest's id can no longer be asked for.
     const guestId = guest.id
+    const sessionRequests = this.requests?.watch(guest.session)
     // The pane's own history, as back and forward see it. The host's bootstrap
     // `about:blank` is never an entry to step to, whether or not it has been dropped yet.
     const entryUrl = (offset: number): string | null => {
@@ -768,7 +769,7 @@ export class PaneHost {
 
     guest.once('destroyed', () => {
       this.forgetScroll(pane, guest)
-      this.requests?.forget(guestId)
+      sessionRequests?.forget(guestId)
       const wasCurrent = current()
       if (wasCurrent) {
         this.guests.delete(pane)

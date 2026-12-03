@@ -54,26 +54,38 @@ export interface PageRequests {
 }
 
 export class RequestTracker {
-  private readonly sessions = new WeakSet<RequestSource>()
-  private readonly inFlight = new Map<Owner, { ids: Set<number>; owners: Map<number, Owner> }>()
-  private readonly lastActivity = new Map<Owner, number>()
+  private readonly sessions = new WeakMap<RequestSource, SessionRequests>()
 
   constructor(private readonly now: () => number = () => Math.floor(performance.now())) {}
 
   /** Starts counting a session's requests. Watching one twice changes nothing. */
-  watch(session: RequestSource): void {
-    if (this.sessions.has(session)) return
-    this.sessions.add(session)
+  watch(session: RequestSource): SessionRequests {
+    const existing = this.sessions.get(session)
+    if (existing) return existing
+    const requests = new SessionRequests(session, this.now)
+    this.sessions.set(session, requests)
+    return requests
+  }
+}
+
+class SessionRequests {
+  private readonly inFlight = new Map<Owner, Set<number>>()
+  private readonly lastActivity = new Map<Owner, number>()
+  private readonly owners = new Map<number, Owner>()
+
+  constructor(
+    session: RequestSource,
+    private readonly now: () => number
+  ) {
     const source = session.webRequest
-    const owners = new Map<number, Owner>()
     // Answered at once and unchanged: this listener only counts, and a request it held
     // up would be a page this made slower.
     source.onBeforeRequest((details, callback) => {
-      this.started(details, owners)
+      this.started(details)
       callback({})
     })
-    source.onCompleted((details) => this.finished(details, owners))
-    source.onErrorOccurred((details) => this.finished(details, owners))
+    source.onCompleted((details) => this.finished(details))
+    source.onErrorOccurred((details) => this.finished(details))
   }
 
   /**
@@ -87,7 +99,7 @@ export class RequestTracker {
     let inFlight = 0
     let lastActivity: number | null = null
     for (const owner of owners) {
-      inFlight += this.inFlight.get(owner)?.ids.size ?? 0
+      inFlight += this.inFlight.get(owner)?.size ?? 0
       const last = this.lastActivity.get(owner)
       if (last !== undefined && (lastActivity === null || last > lastActivity)) lastActivity = last
     }
@@ -100,7 +112,7 @@ export class RequestTracker {
    */
   forget(webContentsId: number): void {
     const page = this.inFlight.get(webContentsId)
-    if (page) for (const id of page.ids) page.owners.delete(id)
+    if (page) for (const id of page) this.owners.delete(id)
     this.inFlight.delete(webContentsId)
     this.lastActivity.delete(webContentsId)
   }
@@ -110,34 +122,28 @@ export class RequestTracker {
    * still one request. A request without a page is a service worker's, and is its
    * origin's; one with neither is the browser's own and is not counted.
    */
-  private started(
-    { id, webContentsId, initiatorOrigin, resourceType }: RequestDetails,
-    owners: Map<number, Owner>
-  ): void {
-    const owner = owners.get(id) ?? webContentsId ?? originOf(initiatorOrigin)
+  private started({ id, webContentsId, initiatorOrigin, resourceType }: RequestDetails): void {
+    const owner = this.owners.get(id) ?? webContentsId ?? originOf(initiatorOrigin)
     if (owner === undefined) return
     this.lastActivity.set(owner, this.now())
     if (resourceType === 'webSocket') return
     let requests = this.inFlight.get(owner)
     if (!requests) {
-      requests = { ids: new Set(), owners }
+      requests = new Set()
       this.inFlight.set(owner, requests)
     }
-    requests.ids.add(id)
-    owners.set(id, owner)
+    requests.add(id)
+    this.owners.set(id, owner)
   }
 
-  private finished(
-    { id, webContentsId, initiatorOrigin }: RequestDetails,
-    owners: Map<number, Owner>
-  ): void {
-    const owner = owners.get(id) ?? webContentsId ?? originOf(initiatorOrigin)
+  private finished({ id, webContentsId, initiatorOrigin }: RequestDetails): void {
+    const owner = this.owners.get(id) ?? webContentsId ?? originOf(initiatorOrigin)
     if (owner === undefined || !this.lastActivity.has(owner)) return
     this.lastActivity.set(owner, this.now())
-    owners.delete(id)
+    this.owners.delete(id)
     const requests = this.inFlight.get(owner)
     if (!requests) return
-    requests.ids.delete(id)
-    if (requests.ids.size === 0) this.inFlight.delete(owner)
+    requests.delete(id)
+    if (requests.size === 0) this.inFlight.delete(owner)
   }
 }

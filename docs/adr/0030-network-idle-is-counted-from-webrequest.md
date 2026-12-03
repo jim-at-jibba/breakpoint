@@ -28,9 +28,8 @@ and capped, and the CLI waits on the connection for as long as the route may blo
 A service worker's requests carry no `webContentsId`. Found on #95: with a real registered
 worker controlling the pane and holding a 6 s fetch of its own, `settle` returned in about
 41 ms while the server had not yet answered the worker. Since #97 such a request is counted
-by its `initiatorOrigin` instead, against every pane whose page is on that origin. A worker
-only ever controls pages of its own origin, so no pane it serves is missed. The cost is the
-other way: a same-origin pane outside the worker's scope also waits for it. That is the
+by its `initiatorOrigin` instead, against every pane in its session whose top-level page
+is on that origin. A same-origin pane outside the worker's scope also waits for it. That is the
 safe side for `settle` to err on, and Electron gives no way to tell which worker, and so
 which scope, made the request. A request with neither an id nor an initiator is the
 browser's own and is still no pane's.

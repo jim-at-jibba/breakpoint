@@ -153,7 +153,8 @@ _Avoid_: settled (that is stronger), loaded (that is half of it), idle
 A pane that is ready, has no request in flight, and has gone 500 ms with no entry from it and
 no request of its starting or finishing. The project is settled when every pane is, at the
 same moment. The app's own entries never disturb it, and an upgraded websocket is not in
-flight. A service worker's requests count against every pane on the worker's origin. What `breakpoint settle` blocks on (ADR-0030).
+flight. A service worker's requests count against every pane on the worker's origin in its
+session. What `breakpoint settle` blocks on (ADR-0030).
 _Avoid_: idle, quiet (that is one of its three parts), ready (that is weaker), stable
 
 **Cursor**:
