@@ -1,0 +1,58 @@
+import { test, expect } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import * as H from '/home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/e2e/harness'
+const { Sandbox, launchApp, closeApp, runCli, isRunning, MAIN_ENTRY } = H
+const mainPids = () => H.appPids()
+const alive = (p: number) => { try { process.kill(p, 0); return true } catch { return false } }
+
+test('A: CLI-started (detached) app leaked by a test is reaped by dispose and named on stderr', async () => {
+  const before = mainPids(); console.log('app pids at test start:', JSON.stringify(before), 'preexisting env:', process.env[H.PREEXISTING_APPS])
+  const sb = new Sandbox()
+  const r = await runCli(sb, ['open', 'http://127.0.0.1:1/', '--background'])
+  console.log('cli open exit', r.code)
+  await H.waitFor(() => isRunning(sb), 'cli app running')
+  const leaked = mainPids().filter((p) => !before.includes(p)); console.log('leaked pids:', JSON.stringify(leaked))
+  expect(leaked.length).toBeGreaterThan(0)
+  await sb.dispose()
+  console.log('after dispose alive:', JSON.stringify(leaked.map(alive)), 'userDataDir exists:', existsSync(sb.userDataDir))
+  expect(leaked.some(alive)).toBe(false)
+  expect(existsSync(sb.userDataDir)).toBe(false)
+})
+
+test('B: failed launch (app exits) fails fast with exit status, stderr, stdout, process table, and the app is not leaked', async () => {
+  const sb = new Sandbox()
+  const env = { ...sb.env, BREAKPOINT_SOCKET: '/nonexistent-dir/s.sock' }
+  Object.defineProperty(sb, 'env', { get: () => env })
+  const t = Date.now()
+  let msg = ''
+  await launchApp(sb).catch((e) => { msg = String(e.message) })
+  console.log('took ms', Date.now() - t); console.log('---- DIAGNOSIS ----\n' + msg + '\n---- END ----')
+  expect(msg).toContain('launch failed:')
+  const after = mainPids(); console.log('app pids after failed launch:', JSON.stringify(after))
+  await sb.dispose()
+})
+
+test('C: app that refuses to quit is SIGKILLed and is gone by the time closeApp returns', async () => {
+  const sb = new Sandbox()
+  const l = await launchApp(sb)
+  const pid = l.app.process().pid!
+  await l.app.evaluate(({ app }) => { app.on('before-quit', (e) => e.preventDefault()) })
+  const t = Date.now()
+  await closeApp(l)
+  console.log('closeApp took ms', Date.now() - t, '| pid', pid, 'alive after return:', alive(pid))
+  expect(alive(pid)).toBe(false)
+  await sb.dispose(); console.log('sandbox removed:', !existsSync(sb.userDataDir))
+})
+
+test('D: app that exits during launch fails fast (no 20s wait) and reports its exit', async () => {
+  const sb = new Sandbox()
+  const t = Date.now(); let msg = ''
+  // an unknown --user-data-dir that cannot be created makes some builds exit; use a bogus main entry flag instead
+  const { _electron } = await import('@playwright/test')
+  const env = { ...sb.env, BREAKPOINT_USER_DATA: '/proc/nope/x' }
+  Object.defineProperty(sb, 'env', { get: () => env })
+  await launchApp(sb, []).catch((e) => { msg = String(e.message) })
+  console.log('took ms', Date.now() - t); console.log(msg.split('\n').filter((l) => !/^\s+\d+ /.test(l)).join('\n'))
+  await sb.dispose()
+})

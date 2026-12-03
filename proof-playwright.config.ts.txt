@@ -1,0 +1,7 @@
+import { defineConfig } from '@playwright/test'
+export default defineConfig({
+  testDir: '/tmp/proof-47',
+  testMatch: 'proof.spec.ts',
+  globalSetup: '/home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/e2e/global-setup.ts',
+  workers: 1, retries: 0, timeout: 120_000, reporter: 'list'
+})

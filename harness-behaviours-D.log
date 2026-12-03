@@ -1,0 +1,41 @@
+
+Running 1 test using 1 worker
+
+took ms 230
+electron.launch: Target page, context or browser has been closed
+Browser logs:
+
+<launching> /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/electron/dist/electron -r /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/playwright-core/lib/server/electron/loader.js --no-sandbox
+<launched> pid=2489097
+[pid=2489097][err] Debugger listening on ws://127.0.0.1:36209/59fb6864-b7ef-4c19-902d-1bdff089803b
+[pid=2489097][err] For help, see: https://nodejs.org/learn/getting-started/debugging
+[pid=2489097][err] Debugger attached.
+[pid=2489097][err] [2489097:1203/170605.275534:ERROR:chrome/browser/process_singleton_posix.cc:369] Failed to create /proc/nope/x/SingletonLock: No such file or directory (2)
+[pid=2489097][err] 
+[pid=2489097][err] DevTools listening on ws://127.0.0.1:34957/devtools/browser/e24f22c4-b8e5-460a-bef3-0f9dcb6f9b4b
+[pid=2489097][err] [2489097:1203/170605.318303:ERROR:content/browser/devtools/devtools_http_handler.cc:305] Error writing DevTools active port to file /proc/nope/x/DevToolsActivePort: No such file or directory (2)
+Call log:
+  - <launching> /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/electron/dist/electron -r /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/playwright-core/lib/server/electron/loader.js --no-san
+  - <launched> pid=2489097
+  - [pid=2489097][err] Debugger listening on ws://127.0.0.1:36209/59fb6864-b7ef-4c19-902d-1bdff089803b
+  - [pid=2489097][err] For help, see: https://nodejs.org/learn/getting-started/debugging
+  - <ws connecting> ws://127.0.0.1:36209/59fb6864-b7ef-4c19-902d-1bdff089803b
+  - <ws connected> ws://127.0.0.1:36209/59fb6864-b7ef-4c19-902d-1bdff089803b
+  - [pid=2489097][err] Debugger attached.
+  - [pid=2489097][err] [2489097:1203/170605.275534:ERROR:chrome/browser/process_singleton_posix.cc:369] Failed to create /proc/nope/x/SingletonLock: No such file or directory (2)
+  - [pid=2489097][err]
+  - [pid=2489097][err] DevTools listening on ws://127.0.0.1:34957/devtools/browser/e24f22c4-b8e5-460a-bef3-0f9dcb6f9b4b
+  - <ws connecting> ws://127.0.0.1:34957/devtools/browser/e24f22c4-b8e5-460a-bef3-0f9dcb6f9b4b
+  - [pid=2489097][err] [2489097:1203/170605.318303:ERROR:content/browser/devtools/devtools_http_handler.cc:305] Error writing DevTools active port to file /proc/nope/x/DevToolsActivePort: No such file or directory (2)
+  - <ws connected> ws://127.0.0.1:34957/devtools/browser/e24f22c4-b8e5-460a-bef3-0f9dcb6f9b4b
+  - <ws disconnected> ws://127.0.0.1:36209/59fb6864-b7ef-4c19-902d-1bdff089803b code=1005 reason=
+  - <ws disconnected> ws://127.0.0.1:34957/devtools/browser/e24f22c4-b8e5-460a-bef3-0f9dcb6f9b4b code=1006 reason=
+  - [pid=2489097] <kill>
+  - [pid=2489097] <will force kill>
+  - [pid=2489097] <process did exit: exitCode=0, signal=null>
+  - [pid=2489097] starting temporary directories cleanup
+  - [pid=2489097] finished temporary directories cleanup
+
+  ✓  1 ../../../../../tmp/proof-47/proof.spec.ts:48:5 › D: app that exits during launch fails fast (no 20s wait) and reports its exit (252ms)
+
+  1 passed (684ms)

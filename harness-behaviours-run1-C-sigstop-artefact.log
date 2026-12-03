@@ -1,0 +1,76 @@
+
+Running 3 tests using 1 worker
+
+app pids at test start: [2453269] preexisting env: 2453269
+cli open exit 0
+leaked pids: [2455016]
+e2e: 1 app(s) still running after the test that owned /tmp/bp-gNipza, killing them:
+  2455016 /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/electron/dist/electron --background /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/out/main/index.js
+after dispose alive: [false] userDataDir exists: false
+  ✓  1 ../../../../../tmp/proof-47/proof.spec.ts:9:5 › A: CLI-started (detached) app leaked by a test is reaped by dispose and named on stderr (389ms)
+took ms 20286
+---- DIAGNOSIS ----
+launch failed: timed out after 20000ms waiting for the app to open its socket
+app process 2455132: still running
+socket /tmp/bp-z2SQkw/breakpoint.sock: absent
+stderr:
+  (nothing)
+stdout:
+  (nothing)
+processes:
+  1503392 /usr/lib/electron43/electron -disable-gpu --enable-wayland-ime /usr/lib/obsidian/app.asar obsidian://open?vault=vault2025
+  1503408 /usr/lib/electron43/electron --type=zygote --no-zygote-sandbox
+  1503409 /usr/lib/electron43/electron --type=zygote
+  1503411 /usr/lib/electron43/electron --type=zygote
+  1503466 /usr/lib/electron43/electron --type=gpu-process --ozone-platform=wayland --render-node-override=/dev/dri/renderD128 --enable-crash-reporter=16e07ec2-6b77-4810-b6ba-942a020b54ae,no_channel --user-data-dir=/home/jamesgbest/.config/obsidian --gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAACAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAIAAAA
+  1503474 /usr/lib/electron43/electron --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US --service-sandbox-type=none --render-node-override=/dev/dri/renderD128 --enable-crash-reporter=16e07ec2-6b77-4810-b6ba-942a020b54ae,no_channel --user-data-dir=/home/jamesgbest/.config/obsidian --standard-schemes=app --secure-schemes=app --cors-schemes=app --fetch-schemes=app --streaming-schemes
+  1503488 /usr/lib/electron43/electron --type=renderer --enable-crash-reporter=16e07ec2-6b77-4810-b6ba-942a020b54ae,no_channel --user-data-dir=/home/jamesgbest/.config/obsidian --standard-schemes=app --secure-schemes=app --cors-schemes=app --fetch-schemes=app --streaming-schemes=app --code-cache-schemes=app --app-path=/usr/lib/obsidian/app.asar --no-sandbox --no-zygote --disable-background-timer-throttling 
+  1503492 /usr/lib/electron43/electron --type=broker
+  2449700 hc send --wait t95 Give me irrefutable proof that this works now: that branch feature/47-e2e-is-unstable-on-ci-a-different-handfu, at commit faced42b32e3, does what its Tickets ask.  For each Ticket below, prove every acceptance criterion for real, against the running app or the commands it names; reading the code is not evidence. Capture evidence a reviewer can trust without re-running anything: 
+  2453269 /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/electron/dist/electron --background /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/out/main/index.js
+  2453276 /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/electron/dist/electron --type=zygote --no-zygote-sandbox
+  2453277 /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/electron/dist/electron --type=zygote
+  2453279 /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/electron/dist/electron --type=zygote
+  2453312 /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/electron/dist/electron --type=gpu-process --ozone-platform=wayland --render-node-override=/dev/dri/renderD128 --enable-crash-reporter=551390bd-566c-40b1-a4b9-3c3e43dc62c4,no_channel --user-data-dir=/tmp/bp-dev-fH8B --gpu-preferences=YAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAASAAAAAAAAAABAAAAAAAAAEAAAAAAAAAAA
+  2453314 /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/electron/dist/electron --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US --service-sandbox-type=none --render-node-override=/dev/dri/renderD128 --enable-crash-reporter=551390bd-566c-40b1-a4b9-3c3e43dc62c4,no_channel --user-data-dir=/tmp/bp-dev-fH8B --shared-files=v8_conte
+  2453341 /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/electron/dist/electron --type=renderer --enable-crash-reporter=551390bd-566c-40b1-a4b9-3c3e43dc62c4,no_channel --user-data-dir=/tmp/bp-dev-fH8B --app-path=/home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/out/main --no-sandbox --no-zygote --ozone-platform=way
+  2453574 /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/electron/dist/electron --type=renderer --enable-crash-reporter=551390bd-566c-40b1-a4b9-3c3e43dc62c4,no_channel --user-data-dir=/tmp/bp-dev-fH8B --app-path=/home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/out/main --enable-sandbox --enable-blink-features --di
+  2455132 /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/electron/dist/electron -r --no-sandbox --inspect=0 --remote-debugging-port=0 /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/playwright-core/lib/server/electron/loader.js /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-d
+  2455138 /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/electron/dist/electron --type=zygote --no-zygote-sandbox --no-sandbox
+  2455139 /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/electron/dist/electron --type=zygote --no-sandbox
+  2455211 /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/electron/dist/electron --type=gpu-process --no-sandbox --disable-dev-shm-usage --disable-breakpad --ozone-platform=wayland --render-node-override=/dev/dri/renderD128 --enable-crash-reporter=32a56e68-3d00-45cf-85bc-05a53fe15cf4,no_channel --user-data-dir=/tmp/bp-z2SQkw --gpu-preferences=YAAAAAAAAAA
+  2455213 /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/electron/dist/electron --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US --service-sandbox-type=none --no-sandbox --disable-dev-shm-usage --render-node-override=/dev/dri/renderD128 --enable-crash-reporter=32a56e68-3d00-45cf-85bc-05a53fe15cf4,no_channel --user-data-dir=/tm
+  2455283 /home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/node_modules/electron/dist/electron --type=renderer --enable-crash-reporter=32a56e68-3d00-45cf-85bc-05a53fe15cf4,no_channel --user-data-dir=/tmp/bp-z2SQkw --app-path=/home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/out/main --no-sandbox --no-zygote --no-sandbox --disable
+---- END ----
+app pids after failed launch: [2453269]
+  ✓  2 ../../../../../tmp/proof-47/proof.spec.ts:23:5 › B: failed launch (app exits) fails fast with exit status, stderr, stdout, process table, and the app is not leaked (20.3s)
+  ✘  3 ../../../../../tmp/proof-47/proof.spec.ts:36:5 › C: app that ignores quit (SIGSTOP) is SIGKILLed and is gone by the time closeApp returns (15.4s)
+Worker teardown timeout of 120000ms exceeded.
+
+Failed worker ran 3 tests:
+../../../../../tmp/proof-47/proof.spec.ts:9:5 › A: CLI-started (detached) app leaked by a test is reaped by dispose and named on stderr
+../../../../../tmp/proof-47/proof.spec.ts:23:5 › B: failed launch (app exits) fails fast with exit status, stderr, stdout, process table, and the app is not leaked
+../../../../../tmp/proof-47/proof.spec.ts:36:5 › C: app that ignores quit (SIGSTOP) is SIGKILLed and is gone by the time closeApp returns
+
+
+  1) ../../../../../tmp/proof-47/proof.spec.ts:36:5 › C: app that ignores quit (SIGSTOP) is SIGKILLed and is gone by the time closeApp returns 
+
+    Error: the app was still running 15000ms after it was told to quit
+
+       at ../../home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/e2e/harness.ts:178
+
+      176 |   return new Promise<void>((resolve, reject) => {
+      177 |     const timer = setTimeout(
+    > 178 |       () => reject(new Error(`the app was still running ${timeoutMs}ms after it was told to quit`)),
+          |                    ^
+      179 |       timeoutMs
+      180 |     )
+      181 |     child.once('exit', () => {
+        at Timeout._onTimeout (/home/jamesgbest/Projects/breakpoint/feature-47-e2e-is-unstable-on-ci-a-different-handfu/e2e/harness.ts:178:20)
+
+    Error Context: test-results/proof-C-app-that-ignores-q-2adab-y-the-time-closeApp-returns/error-context.md
+
+  1 failed
+    ../../../../../tmp/proof-47/proof.spec.ts:36:5 › C: app that ignores quit (SIGSTOP) is SIGKILLed and is gone by the time closeApp returns 
+  2 passed (2.6m)
+  1 error was not a part of any test, see above for details

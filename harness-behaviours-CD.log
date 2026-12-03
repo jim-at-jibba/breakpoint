@@ -1,0 +1,6 @@
+
+Running 2 tests using 1 worker
+
+closeApp took ms 15023 | pid 2477831 alive after return: false
+sandbox removed: true
+  ✓  1 ../../../../../tmp/proof-47/proof.spec.ts:36:5 › C: app that refuses to quit is SIGKILLed and is gone by the time closeApp returns (15.5s)
