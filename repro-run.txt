@@ -1,0 +1,17 @@
+origin http://127.0.0.1:34261
+{"url":"http://127.0.0.1:34261/","panes":["9472d56f-a8c0-4cc1-a1b9-e34a18a2a1a3","8242058d-1826-488d-8d15-cb135af00e9e","68f21936-12aa-4695-9b6b-c45dac2db6ef"]}
+worker posts to pane 9472d56f-a8c0-4cc1-a1b9-e34a18a2a1a3 only
+controller check:
+{"id":"proof","ok":true,"data":{"results":[{"pane":"9472d56f-a8c0-4cc1-a1b9-e34a18a2a1a3","outcome":"value","text":"'true'"},{"pane":"8242058d-1826-488d-8d15-cb135af00e9e","outcome":"value","text":"'true'"},{"pane":"68f21936-12aa-4695-9b6b-c45dac2db6ef","outcome":"value","text":"'true'"}]}}
+--- CONTROL: no worker fetch pending
+exit=0 elapsed=386ms
+--- TEST: worker starts a 6s fetch of its own, then settle
+{"id":"proof","ok":true,"data":{"results":[{"pane":"9472d56f-a8c0-4cc1-a1b9-e34a18a2a1a3","outcome":"value","text":"'posted'"}]}}
+exit=0 elapsed=6008ms
+--- TIMEOUT: second 6s worker fetch, settle --timeout 2000
+{"id":"proof","ok":true,"data":{"results":[{"pane":"9472d56f-a8c0-4cc1-a1b9-e34a18a2a1a3","outcome":"value","text":"'posted'"}]}}
+{"error":{"code":"TIMEOUT","message":"the panes did not settle within 2s: Mobile has 1 request in flight; Tablet has 1 request in flight; Desktop has 1 request in flight","details":{"panes":[{"pane":"9472d56f-a8c0-4cc1-a1b9-e34a18a2a1a3","name":"Mobile","reason":{"kind":"inFlight","requests":1}},{"pane":"8242058d-1826-488d-8d15-cb135af00e9e","name":"Tablet","reason":{"kind":"inFlight","requests":1}},{"pane":"68f21936-12aa-4695-9b6b-c45dac2db6ef","name":"Desktop","reason":{"kind":"inFlight","requests":1}}]}}}
+exit=1 elapsed=2046ms
+--- after worker fetch done
+exit=0 elapsed=42ms
+Breakpoint is quitting.

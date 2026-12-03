@@ -1,0 +1,5 @@
+PORT 34261
+[+  1923ms] worker request ARRIVED /worker-slow
+[+  7925ms] worker request ANSWERED /worker-slow
+[+  8457ms] worker request ARRIVED /worker-slow
+[+ 14460ms] worker request ANSWERED /worker-slow
