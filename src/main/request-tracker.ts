@@ -7,8 +7,10 @@ import type { Session } from 'electron'
  * else may touch it. `request-tracker.test.ts` holds the rest of `src/main` to that.
  *
  * Keyed by `webContentsId`, because a session is shared by every pane and the app
- * window, and only the id says whose request it was. A request without one — the
- * browser's own, or one no page can be found for — is no pane's and is not counted.
+ * window, and only the id says whose request it was. A service worker's requests carry
+ * no id: they are counted by the origin that started them instead, and against every
+ * page on that origin, because a worker only ever controls pages of its own origin. A
+ * request with neither — the browser's own — is no pane's and is not counted.
  *
  * CDP `Network` stays off ([ADR-0019]): this hears every request without enabling a
  * domain on the attachment.
@@ -26,7 +28,22 @@ export interface RequestSource {
 interface RequestDetails {
   id: number
   webContentsId?: number
+  initiatorOrigin?: string
   resourceType: string
+}
+
+/** Who a request is counted against: one page by its id, or every page on an origin. */
+type Owner = number | string
+
+/** An origin a page's requests can share with a worker, or nothing for an opaque one. */
+function originOf(url: string | undefined): string | undefined {
+  if (!url) return undefined
+  try {
+    const origin = new URL(url).origin
+    return origin === 'null' ? undefined : origin
+  } catch {
+    return undefined
+  }
 }
 
 export interface PageRequests {
@@ -38,8 +55,8 @@ export interface PageRequests {
 
 export class RequestTracker {
   private readonly sessions = new WeakSet<RequestSource>()
-  private readonly inFlight = new Map<number, { ids: Set<number>; owners: Map<number, number> }>()
-  private readonly lastActivity = new Map<number, number>()
+  private readonly inFlight = new Map<Owner, { ids: Set<number>; owners: Map<number, Owner> }>()
+  private readonly lastActivity = new Map<Owner, number>()
 
   constructor(private readonly now: () => number = () => Math.floor(performance.now())) {}
 
@@ -48,7 +65,7 @@ export class RequestTracker {
     if (this.sessions.has(session)) return
     this.sessions.add(session)
     const source = session.webRequest
-    const owners = new Map<number, number>()
+    const owners = new Map<number, Owner>()
     // Answered at once and unchanged: this listener only counts, and a request it held
     // up would be a page this made slower.
     source.onBeforeRequest((details, callback) => {
@@ -59,12 +76,22 @@ export class RequestTracker {
     source.onErrorOccurred((details) => this.finished(details, owners))
   }
 
-  /** What one page has in flight now, and when it last started or finished a request. */
-  requestsOf(webContentsId: number): PageRequests {
-    return {
-      inFlight: this.inFlight.get(webContentsId)?.ids.size ?? 0,
-      lastActivity: this.lastActivity.get(webContentsId) ?? null
+  /**
+   * What one page has in flight now, and when it last started or finished a request.
+   * Given the page's URL, that includes what a service worker on its origin is fetching.
+   */
+  requestsOf(webContentsId: number, url?: string): PageRequests {
+    const owners: Owner[] = [webContentsId]
+    const origin = originOf(url)
+    if (origin !== undefined) owners.push(origin)
+    let inFlight = 0
+    let lastActivity: number | null = null
+    for (const owner of owners) {
+      inFlight += this.inFlight.get(owner)?.ids.size ?? 0
+      const last = this.lastActivity.get(owner)
+      if (last !== undefined && (lastActivity === null || last > lastActivity)) lastActivity = last
     }
+    return { inFlight, lastActivity }
   }
 
   /**
@@ -80,32 +107,37 @@ export class RequestTracker {
 
   /**
    * A redirect starts the same request again under the same id, so it is activity and
-   * still one request.
+   * still one request. A request without a page is a service worker's, and is its
+   * origin's; one with neither is the browser's own and is not counted.
    */
   private started(
-    { id, webContentsId, resourceType }: RequestDetails,
-    owners: Map<number, number>
+    { id, webContentsId, initiatorOrigin, resourceType }: RequestDetails,
+    owners: Map<number, Owner>
   ): void {
-    if (webContentsId === undefined) return
-    this.lastActivity.set(webContentsId, this.now())
+    const owner = owners.get(id) ?? webContentsId ?? originOf(initiatorOrigin)
+    if (owner === undefined) return
+    this.lastActivity.set(owner, this.now())
     if (resourceType === 'webSocket') return
-    let requests = this.inFlight.get(webContentsId)
+    let requests = this.inFlight.get(owner)
     if (!requests) {
       requests = { ids: new Set(), owners }
-      this.inFlight.set(webContentsId, requests)
+      this.inFlight.set(owner, requests)
     }
     requests.ids.add(id)
-    owners.set(id, webContentsId)
+    owners.set(id, owner)
   }
 
-  private finished({ id, webContentsId }: RequestDetails, owners: Map<number, number>): void {
-    const pane = owners.get(id) ?? webContentsId
-    if (pane === undefined || !this.lastActivity.has(pane)) return
-    this.lastActivity.set(pane, this.now())
+  private finished(
+    { id, webContentsId, initiatorOrigin }: RequestDetails,
+    owners: Map<number, Owner>
+  ): void {
+    const owner = owners.get(id) ?? webContentsId ?? originOf(initiatorOrigin)
+    if (owner === undefined || !this.lastActivity.has(owner)) return
+    this.lastActivity.set(owner, this.now())
     owners.delete(id)
-    const requests = this.inFlight.get(pane)
+    const requests = this.inFlight.get(owner)
     if (!requests) return
     requests.ids.delete(id)
-    if (requests.ids.size === 0) this.inFlight.delete(pane)
+    if (requests.ids.size === 0) this.inFlight.delete(owner)
   }
 }

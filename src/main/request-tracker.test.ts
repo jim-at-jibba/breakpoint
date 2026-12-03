@@ -3,7 +3,12 @@ import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { RequestTracker, type RequestSource } from './request-tracker'
 
-type Details = { id: number; webContentsId?: number; resourceType: string }
+type Details = {
+  id: number
+  webContentsId?: number
+  initiatorOrigin?: string
+  resourceType: string
+}
 type Listener = (details: Details, callback?: (response: object) => void) => void
 
 /** A session that records what registered on it, and lets the test fire its events. */
@@ -129,6 +134,56 @@ describe('counting requests in flight', () => {
       completed: 1,
       errorOccurred: 1
     })
+  })
+})
+
+describe("counting a service worker's requests", () => {
+  const ORIGIN = 'http://localhost:5173'
+  const URL = `${ORIGIN}/dashboard`
+
+  it('counts a request with no page against every page on the origin that started it', () => {
+    const { tracker, fake } = tracked()
+    fake.start({ id: 1, initiatorOrigin: ORIGIN, resourceType: 'xhr' })
+    expect(tracker.requestsOf(PAGE, URL)).toEqual({ inFlight: 1, lastActivity: 1_000 })
+    expect(tracker.requestsOf(PAGE + 1, `${ORIGIN}/`)).toEqual({ inFlight: 1, lastActivity: 1_000 })
+  })
+
+  it('adds them to what the page itself has in flight', () => {
+    const { tracker, fake, clock } = tracked()
+    fake.start({ id: 1, webContentsId: PAGE, resourceType: 'xhr' })
+    clock.now = 1_200
+    fake.start({ id: 2, initiatorOrigin: ORIGIN, resourceType: 'xhr' })
+    expect(tracker.requestsOf(PAGE, URL)).toEqual({ inFlight: 2, lastActivity: 1_200 })
+  })
+
+  it('counts nothing against a page on another origin, or one asked without its URL', () => {
+    const { tracker, fake } = tracked()
+    fake.start({ id: 1, initiatorOrigin: ORIGIN, resourceType: 'xhr' })
+    const none = { inFlight: 0, lastActivity: null }
+    expect(tracker.requestsOf(PAGE, 'http://localhost:4000/')).toEqual(none)
+    expect(tracker.requestsOf(PAGE)).toEqual(none)
+    expect(tracker.requestsOf(PAGE, 'about:blank')).toEqual(none)
+  })
+
+  it.each(['complete', 'fail'] as const)('stops counting it when it %ss', (finish) => {
+    const { tracker, fake, clock } = tracked()
+    fake.start({ id: 1, initiatorOrigin: ORIGIN, resourceType: 'xhr' })
+    clock.now = 7_000
+    fake[finish]({ id: 1, initiatorOrigin: ORIGIN, resourceType: 'xhr' })
+    expect(tracker.requestsOf(PAGE, URL)).toEqual({ inFlight: 0, lastActivity: 7_000 })
+  })
+
+  it('outlives a page on its origin going', () => {
+    const { tracker, fake } = tracked()
+    fake.start({ id: 1, initiatorOrigin: ORIGIN, resourceType: 'xhr' })
+    tracker.forget(PAGE)
+    expect(tracker.requestsOf(PAGE + 1, URL).inFlight).toBe(1)
+  })
+
+  it("keeps a page's own request its own, whatever origin started it", () => {
+    const { tracker, fake } = tracked()
+    fake.start({ id: 1, webContentsId: PAGE, initiatorOrigin: ORIGIN, resourceType: 'xhr' })
+    expect(tracker.requestsOf(PAGE + 1, URL).inFlight).toBe(0)
   })
 })
 

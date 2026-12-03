@@ -329,12 +329,13 @@ export class PaneHost {
   /**
    * What the pane's page has in flight and when it last started or finished a request,
    * or nothing when it has no page. Asked of its current guest only: a guest it has since
-   * replaced is a page no longer on screen.
+   * replaced is a page no longer on screen. Its URL brings in what a service worker on
+   * its origin is fetching, which carries no page's id.
    */
   requestsOf(pane: string): PageRequests | undefined {
     const guest = this.guests.get(pane)
     if (!guest || guest.isDestroyed()) return undefined
-    return this.requests?.requestsOf(guest.id)
+    return this.requests?.requestsOf(guest.id, guest.getURL())
   }
 
   /**
