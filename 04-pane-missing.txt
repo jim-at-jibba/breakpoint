@@ -1,0 +1,3 @@
+$ breakpoint check --pane nope --json
+[stderr] {"error":{"code":"PANE_NOT_FOUND","message":"the open project has no pane nope"}}
+[exit 1]

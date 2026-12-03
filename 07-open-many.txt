@@ -1,0 +1,3 @@
+$ breakpoint open http://127.0.0.1:36711/ --wait
+Pointed 3 panes at http://127.0.0.1:36711/
+[exit 0]

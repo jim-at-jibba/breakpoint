@@ -1,0 +1,3 @@
+$ breakpoint check --pane c35e3b06-f9b1-4eef-b347-b1756ca4939b --json
+{"cursor":10,"findings":0,"groups":[],"truncated":0,"panes":[{"pane":"c35e3b06-f9b1-4eef-b347-b1756ca4939b","name":"Tablet","outcome":"checked","findings":0}]}
+[exit 0]

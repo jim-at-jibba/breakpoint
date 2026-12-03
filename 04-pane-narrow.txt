@@ -1,0 +1,6 @@
+$ breakpoint check --pane 620fb5d0-26a6-46dc-b1e2-1d5511af4214
+page overflow  :root  Mobile 210px
+  widest in Mobile: #banner 210px
+1 finding in 1 pane.
+Cursor 10
+[exit 1]

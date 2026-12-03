@@ -1,0 +1,5 @@
+$ breakpoint check
+element overflow  [data-testid="clipped-line"]  Mobile 100px
+1 finding in 3 panes.
+Cursor 16
+[exit 1]

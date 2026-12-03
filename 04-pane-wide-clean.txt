@@ -1,0 +1,4 @@
+$ breakpoint check --pane c35e3b06-f9b1-4eef-b347-b1756ca4939b
+No findings in 1 pane.
+Cursor 10
+[exit 0]

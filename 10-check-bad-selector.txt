@@ -1,0 +1,3 @@
+$ breakpoint check --json
+[stderr] {"error":{"code":"CONFIG_UNREADABLE","message":".breakpoint.json: layout.ignore has a selector no page can parse: [[nope","details":{"selectors":["[[nope"]}}}
+[exit 1]

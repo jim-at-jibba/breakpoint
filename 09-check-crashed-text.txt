@@ -1,0 +1,7 @@
+$ breakpoint check
+page overflow  :root  Mobile 210px
+  widest in Mobile: #banner 210px
+skipped Desktop: its page crashed
+1 finding in 2 panes.
+Cursor 165
+[exit 1]

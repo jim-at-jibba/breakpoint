@@ -1,0 +1,8 @@
+
+Running 4 tests using 1 worker
+
+[1/4] e2e/check.spec.ts:77:5 › a mobile-only overflow and a clipped child are findings in the narrow pane only
+[2/4] e2e/check.spec.ts:111:5 › a drawer off the edge, a carousel and an ignored element are never findings
+[3/4] e2e/check.spec.ts:124:5 › .breakpoint.json ignores what it names, and a bad one fails the check
+[4/4] e2e/check.spec.ts:139:5 › check never launches the app: it exits 3 when nothing is running
+  4 passed (3.3s)

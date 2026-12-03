@@ -1,0 +1,9 @@
+
+export const EXIT_CODES: readonly ExitCodeSpec[] = [
+  { code: 0, name: 'success', summary: 'The command succeeded', status: 'used' },
+  {
+    code: 1,
+    name: 'error or findings',
+    summary: 'An unexpected error, or `check` found something',
+    status: 'used'
+  },

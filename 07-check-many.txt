@@ -1,0 +1,25 @@
+$ breakpoint check
+element overflow  #item-0  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-1  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-2  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-3  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-4  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-5  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-6  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-7  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-8  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-9  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-10  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-11  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-12  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-13  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-14  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-15  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-16  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-17  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-18  Mobile 100px, Tablet 100px, Desktop 100px
+element overflow  #item-19  Mobile 100px, Tablet 100px, Desktop 100px
+… and 5 more, past the first 20: --verbose lists every one
+75 findings in 3 panes.
+Cursor 108
+[exit 1]

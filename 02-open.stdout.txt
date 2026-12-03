@@ -1,0 +1,8 @@
+Opened shop (/tmp/bp-repos-Qa4hl8/shop)
+  http://127.0.0.1:43015/layout/overflow
+  Horizontal, zoom 100%
+Panes:
+  Mobile    390×844 @3x
+  Tablet    820×1180 @2x
+  Desktop   1440×900 @1x
+Cursor 9

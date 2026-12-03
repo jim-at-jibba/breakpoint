@@ -1,0 +1,3 @@
+$ breakpoint check --json
+[stderr] {"error":{"code":"CONFIG_UNREADABLE","message":".breakpoint.json: unknown key layout.bogus","details":{"file":"/tmp/bp-repos-Qa4hl8/shop/.breakpoint.json"}}}
+[exit 1]

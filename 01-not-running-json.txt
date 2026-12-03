@@ -1,0 +1,3 @@
+$ breakpoint check --json
+[stderr] {"error":{"code":"APP_NOT_RUNNING","message":"the app is not running"}}
+[exit 3]

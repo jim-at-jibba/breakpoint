@@ -1,0 +1,3 @@
+$ breakpoint check
+[stderr] breakpoint: APP_NOT_RUNNING: the app is not running
+[exit 3]
