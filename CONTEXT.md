@@ -105,7 +105,9 @@ an in-page route change, a new window it opened in place — **leads**, and ever
 **follows** by loading the URL it landed on. A page stepping through its own history is
 followed by the same step where that lands on the leader's URL. Always on. Moves
 the app makes itself (navigation, back, forward, reload, a follow) never lead, and a pane
-already at the leader's URL does not follow. A held or failed pane stays where it is. A
+already at the leader's URL does not follow — checked again when the follow is carried out,
+so a pane that got there by itself meanwhile, as a client-side redirect takes it, is not
+loaded twice. A held or failed pane stays where it is. A
 follow carries the cause of the move it copies, and never moves the project's stored URL
 ([ADR-0029](docs/adr/0029-a-follow-carries-its-cause.md)).
 _Avoid_: sync (that is scroll's too), mirror, propagate

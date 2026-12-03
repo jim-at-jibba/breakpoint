@@ -932,6 +932,7 @@ describe('following', () => {
     /** The pane's history, oldest first, and the active entry. */
     history: { entries: string[]; index: number }
     goToIndex: ReturnType<typeof vi.fn>
+    stop: ReturnType<typeof vi.fn>
   }
 
   function followGuest(url = 'http://localhost:3000/'): FollowGuest {
@@ -941,6 +942,7 @@ describe('following', () => {
     const goToIndex = vi.fn((index: number) => {
       history.index = index
     })
+    const stop = vi.fn()
     const guest = Object.assign(new EventEmitter(), {
       debugger: {
         attach: vi.fn(() => {
@@ -958,7 +960,8 @@ describe('following', () => {
         goToIndex
       },
       isDestroyed: () => false,
-      loadURL
+      loadURL,
+      stop
     }) as unknown as WebContents
     const push = (landed: string): void => {
       history.entries = [...history.entries.slice(0, history.index + 1), landed]
@@ -1003,7 +1006,7 @@ describe('following', () => {
       if (inPage) guest.emit('did-navigate-in-page', {}, landed, true)
       else guest.emit('did-navigate', {}, landed, 200, 'OK')
     }
-    return { guest, loadURL, at, move, route, pageStep, history, goToIndex }
+    return { guest, loadURL, at, move, route, pageStep, history, goToIndex, stop }
   }
 
   function followingPanes(
@@ -1169,6 +1172,100 @@ describe('following', () => {
     tablet.at.url = fragment
     tablet.guest.emit('did-navigate-in-page', {}, fragment, true)
     expect(loaded.mock.calls).toEqual([[ids[1], fragment]])
+  })
+
+  describe('a client-side redirect (#105)', () => {
+    const redirect = 'http://localhost:3000/redirect'
+    const landed = 'http://localhost:3000/about?via=redirect'
+
+    /** A load setting off without committing yet, by the app's hand or the page's own. */
+    function setOff(follower: FollowGuest, url: string, byFrame: boolean): void {
+      follower.guest.emit('did-start-navigation', {
+        url,
+        isMainFrame: true,
+        isSameDocument: false,
+        initiator: byFrame ? {} : null
+      })
+    }
+
+    /** A load that set off committing at `url`. */
+    function commit(follower: FollowGuest, url: string): void {
+      follower.at.url = url
+      follower.guest.emit('did-navigate', {}, url, 200, 'OK')
+    }
+
+    it('drops a follow the pane reached by itself before it was carried out', () => {
+      const [mobile, tablet] = [followGuest(), followGuest()]
+      const { ids, led, loaded } = followingPanes([mobile, tablet])
+
+      mobile.move(redirect, redirect, true)
+      setOff(tablet, redirect, false)
+      // The leader's router replaces the redirect while the follower is still on its way.
+      mobile.route(landed, 'replace')
+      expect(tablet.loadURL.mock.calls).toEqual([[redirect]])
+
+      commit(tablet, redirect)
+      tablet.route(landed, 'replace')
+      tablet.guest.emit('did-finish-load')
+
+      expect(tablet.loadURL.mock.calls).toEqual([[redirect]])
+      expect(tablet.stop).not.toHaveBeenCalled()
+      expect(loaded.mock.calls.filter(([pane]) => pane === ids[1])).toEqual([[ids[1], landed]])
+      // The follower arriving by itself is not a lead of its own.
+      expect(led.mock.calls.map(([lead]) => lead.leader)).toEqual([ids[0], ids[0]])
+    })
+
+    it('stops a follow the pane reached by itself after it was carried out', () => {
+      const [mobile, tablet] = [followGuest(), followGuest()]
+      const { ids, led, loaded } = followingPanes([mobile, tablet])
+
+      mobile.move(redirect, redirect, true)
+      setOff(tablet, redirect, false)
+      mobile.route(landed, 'replace')
+      commit(tablet, redirect)
+      // This router redirects only after the page has loaded, so the follow is sent first.
+      tablet.guest.emit('did-finish-load')
+      expect(tablet.loadURL.mock.calls).toEqual([[redirect], [landed]])
+      setOff(tablet, landed, false)
+      tablet.route(landed, 'replace')
+
+      expect(tablet.stop).toHaveBeenCalledTimes(1)
+      expect(loaded.mock.calls.filter(([pane]) => pane === ids[1])).toEqual([[ids[1], landed]])
+      expect(led.mock.calls.map(([lead]) => lead.leader)).toEqual([ids[0], ids[0]])
+    })
+
+    it('stops a follow sent alongside a load that committed anyway, once the pane gets there by itself', () => {
+      const [mobile, tablet] = [followGuest(), followGuest()]
+      const { ids, led, loaded } = followingPanes([mobile, tablet])
+
+      // The follower's own page is already on its way to the redirect when the lead lands.
+      setOff(tablet, redirect, true)
+      mobile.move(landed, landed, true)
+      expect(tablet.loadURL.mock.calls).toEqual([[landed]])
+      setOff(tablet, landed, false)
+      // Its own load had got as far as committing, so the follow did not cancel it.
+      commit(tablet, redirect)
+      tablet.route(landed, 'replace')
+
+      expect(tablet.stop).toHaveBeenCalledTimes(1)
+      expect(loaded.mock.calls.filter(([pane]) => pane === ids[1])).toEqual([[ids[1], landed]])
+      expect(led.mock.calls.map(([lead]) => lead.leader)).toEqual([ids[0]])
+    })
+
+    it('still sends a waiting follow to a pane that ended up genuinely elsewhere', () => {
+      const [mobile, tablet] = [followGuest(), followGuest()]
+      const { ids, loaded } = followingPanes([mobile, tablet])
+
+      mobile.move(redirect, redirect, true)
+      setOff(tablet, redirect, false)
+      mobile.move(next, next, true)
+      commit(tablet, redirect)
+      tablet.guest.emit('did-finish-load')
+
+      expect(tablet.loadURL.mock.calls).toEqual([[redirect], [next]])
+      // Still loading, so the page it is leaving is not reported as where it is.
+      expect(loaded.mock.calls.filter(([pane]) => pane === ids[1])).toEqual([])
+    })
   })
 
   it('does not lead from a load that failed', () => {

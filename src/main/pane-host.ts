@@ -16,6 +16,7 @@ import {
 } from '../shared/console'
 import { applyEmulation, currentHostIdentity, emulationFor } from '../shared/emulation'
 import {
+  followFate,
   historyStep,
   openInPlace,
   planFollow,
@@ -104,6 +105,28 @@ const ERR_ABORTED = -3
 /** What CDP calls a page asking for a new window, with whether a user gesture asked. */
 const WINDOW_OPEN = 'Page.windowOpen'
 
+/**
+ * A navigation the host sent a pane on and that has not yet committed. `started` once its
+ * load has set off, and `chain` the URLs it went through — where it started, then each
+ * redirect — so its commit is told from that of an earlier load that got there first.
+ */
+interface Heading {
+  url: string
+  cause?: 'window'
+  started: boolean
+  chain: string[]
+}
+
+/** The same URL, however either is spelled. */
+function sameUrl(a: string, b: string): boolean {
+  if (a === b) return true
+  try {
+    return new URL(a).href === new URL(b).href
+  } catch {
+    return false
+  }
+}
+
 /** A pane's own history, for following a leader that stepped through its history. */
 interface HistoryFollower {
   /** The URL `offset` entries from the pane's active one, or null with no entry there. */
@@ -160,7 +183,12 @@ export class PaneHost {
   private readonly pendingNavigations = new Map<string, string>()
   private pending: PendingGuest | null = null
   /** Per pane, the host-issued navigation that has not yet committed. */
-  private readonly heading = new Map<string, { url: string; cause?: 'window' }>()
+  private readonly heading = new Map<string, Heading>()
+  /**
+   * Per pane, a follow decided while a load of ours was still on its way there, waiting for
+   * that load to finish so it can be checked against where the pane got to by itself (#105).
+   */
+  private readonly queued = new Map<string, string>()
   /** Per pane, its current guest's history, for following a leader's history step. */
   private readonly histories = new Map<string, HistoryFollower>()
   /** Guests whose `Page` domain is enabled over our attachment, so `Page.windowOpen` arrives. */
@@ -199,11 +227,13 @@ export class PaneHost {
       if (patch.type === 'project.opened') {
         this.pendingNavigations.clear()
         this.heading.clear()
+        this.queued.clear()
         return
       }
       if (patch.type === 'pane.removed') {
         this.pendingNavigations.delete(patch.pane)
         this.heading.delete(patch.pane)
+        this.queued.delete(patch.pane)
         return
       }
       if (patch.type === 'pane.changed') {
@@ -330,12 +360,32 @@ export class PaneHost {
   private navigateGuest(pane: string, guest: WebContents, url: string, cause?: 'window'): void {
     if (!this.panes.has(pane) || guest.isDestroyed()) return
     this.pendingNavigations.delete(pane)
-    const target = { url, cause }
+    // A newer move supersedes a follow still waiting to be sent.
+    this.queued.delete(pane)
+    const target: Heading = { url, cause, started: false, chain: [] }
     this.heading.set(pane, target)
     void guest.loadURL(url).catch(() => {
       // An aborted load need not commit or report a failure. A newer load owns its own target.
-      if (this.heading.get(pane) === target) this.heading.delete(pane)
+      if (this.heading.get(pane) !== target) return
+      this.heading.delete(pane)
+      // Nothing else is on its way, so no load will finish to send a follow waiting on it.
+      if (this.isCurrent(pane, guest)) this.sendQueued(pane, guest)
     })
+  }
+
+  /**
+   * Carries out the follow waiting on a load of ours, now that it has finished, unless the
+   * pane got to the follow's URL by itself meanwhile ([followFate]). Whether it sent one.
+   */
+  private sendQueued(pane: string, guest: WebContents): boolean {
+    const url = this.queued.get(pane)
+    if (url === undefined || guest.isDestroyed()) return false
+    this.queued.delete(pane)
+    const at = guest.getURL()
+    if (followFate(url, isWebUrl(at) ? at : null, false) !== 'load') return false
+    this.panes.loading(pane)
+    this.navigateGuest(pane, guest, url)
+    return true
   }
 
   /**
@@ -344,7 +394,8 @@ export class PaneHost {
    * stepped through its own history is followed by the same step in each pane where that
    * lands on `url`. A follow carries the cause of the move it copies ([ADR-0029]): in Phase
    * 3 that is always the developer's or the page's own, so it is never held to the allowed
-   * origins.
+   * origins. A pane still loading where an earlier lead sent it is followed once that load
+   * has finished, and only if it did not get to `url` by itself meanwhile (#105).
    */
   private lead(leader: string, url: string, move: LeadMove): void {
     if (!this.panes.has(leader)) return
@@ -356,7 +407,11 @@ export class PaneHost {
       return {
         pane: id,
         url: at !== undefined && isWebUrl(at) ? at : null,
-        heading: this.pendingNavigations.get(id) ?? this.heading.get(id)?.url ?? null,
+        heading:
+          this.pendingNavigations.get(id) ??
+          this.queued.get(id) ??
+          this.heading.get(id)?.url ??
+          null,
         load: status?.load ?? 'pending',
         held: live !== undefined && (this.following?.isHeld(live) ?? false),
         landing: offset === null ? null : (this.histories.get(id)?.landing(offset) ?? null)
@@ -377,6 +432,13 @@ export class PaneHost {
       }
       // Loading from here, before Electron says it set off, as a navigation is.
       this.panes.loading(pane)
+      // Still loading where an earlier lead sent it: that load may commit whatever is sent
+      // now, and a client-side redirect then takes the pane on to `url` by itself. So the
+      // follow waits for it to finish and is decided against where the pane got to (#105).
+      if (this.heading.get(pane)?.started === true || this.queued.has(pane)) {
+        this.queued.set(pane, url)
+        continue
+      }
       this.navigateGuest(pane, guest, url)
     }
   }
@@ -509,11 +571,34 @@ export class PaneHost {
         const target = this.heading.get(pane)
         leading =
           event.initiator != null || (target?.cause === 'window' && target.url === event.url)
+        // Our own load setting off, so its commit can be told from an earlier one's.
+        if (
+          target &&
+          !target.started &&
+          event.initiator == null &&
+          sameUrl(target.url, event.url)
+        ) {
+          target.started = true
+          target.chain = [event.url]
+        }
         if (current()) this.panes.loading(pane)
+      }
+    )
+    guest.on(
+      'did-redirect-navigation',
+      (event: Electron.WebContentsDidRedirectNavigationEventParams): void => {
+        if (!event.isMainFrame || event.isSameDocument) return
+        // Redirects come before a load can commit, and a load of ours that set off has
+        // cancelled any earlier one that had not got that far: so this one is ours.
+        const target = this.heading.get(pane)
+        if (target?.started) target.chain.push(event.url)
       }
     )
     guest.on('did-finish-load', () => {
       if (!failed && current() && isWebUrl(guest.getURL())) {
+        // A follow waiting on this load goes now, unless the page got there by itself. One
+        // that goes leaves the pane loading, so this page is not reported as where it is.
+        if (!this.heading.get(pane)?.started && this.sendQueued(pane, guest)) return
         this.panes.loaded(pane, guest.getURL())
         this.expectScrollInstall(pane, guest)
       }
@@ -528,6 +613,8 @@ export class PaneHost {
         // error page has to be observed here before its one failure is counted.
         if (!this.runtimeAttachments.has(guest)) this.panes.pageReplaced(pane)
         this.panes.loadFailed({ pane, url, code, message: description })
+        // A follow waiting on the load that failed goes now: it was the newer lead.
+        this.sendQueued(pane, guest)
       }
     })
     guest.on('did-navigate', (_event: Electron.Event, url: string) => {
@@ -536,7 +623,12 @@ export class PaneHost {
       committed = url
       const offset = stepped(url)
       if (!current()) return
-      this.heading.delete(pane)
+      // A load of ours that set off after this one did is still on its way: an earlier load
+      // that had got as far as committing is not cancelled by a newer one.
+      const target = this.heading.get(pane)
+      if (!target?.started || target.chain.some((hop) => sameUrl(hop, url))) {
+        this.heading.delete(pane)
+      }
       if (isWebUrl(guest.getURL())) {
         // Runtime is the ordered source while it is available. A committed main-frame
         // navigation is the fallback after Runtime was refused or the attachment ended.
@@ -583,10 +675,28 @@ export class PaneHost {
       committed = url
       const offset = stepped(url)
       if (!current()) return
+      // A follow waiting on this document's load, reached by the page's own router first
+      // (#105): it is never sent, and the pane arriving is not a lead of its own. Not while
+      // a load of ours is still on its way, which would take the pane off again.
+      const waiting = this.queued.get(pane)
+      if (
+        waiting !== undefined &&
+        !this.heading.get(pane)?.started &&
+        followFate(waiting, url, false) === 'drop'
+      ) {
+        this.queued.delete(pane)
+        return
+      }
       const target = this.heading.get(pane)
       if (target?.url === url) {
         this.heading.delete(pane)
         pendingHistoryIndex = null
+        // A load of ours to this URL is still on its way, and the page got here by itself
+        // (#105): stop it before it commits and loads the pane a second time.
+        if (target.started && followFate(target.url, url, true) === 'cancel') {
+          guest.stop()
+          this.sendQueued(pane, guest)
+        }
         this.panes.loaded(pane, url)
         if (target.cause === 'window' && url !== from) {
           this.lead(pane, url, { inPage: true, offset })
@@ -622,6 +732,7 @@ export class PaneHost {
       take: (step: Step) => {
         if (!current() || guest.isDestroyed()) return
         this.heading.delete(pane)
+        this.queued.delete(pane)
         // By index rather than `goBack`, which skips entries a page pushed without a
         // user gesture: a step is to the entry either side, the one `target` named.
         if (step === 'back' || step === 'forward') {
@@ -642,7 +753,8 @@ export class PaneHost {
       // with the pane on its way there, so a lead meanwhile does not send it twice.
       step: (offset, url) => {
         if (!current() || guest.isDestroyed()) return
-        this.heading.set(pane, { url })
+        this.queued.delete(pane)
+        this.heading.set(pane, { url, started: false, chain: [] })
         const history = guest.navigationHistory
         pendingHistoryIndex = history.getActiveIndex() + offset
         history.goToIndex(pendingHistoryIndex)
@@ -656,6 +768,7 @@ export class PaneHost {
       if (wasCurrent) {
         this.guests.delete(pane)
         this.heading.delete(pane)
+        this.queued.delete(pane)
         this.histories.delete(pane)
       }
       this.panes.guestDestroyed({ pane, current: wasCurrent })
