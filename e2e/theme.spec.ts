@@ -159,7 +159,7 @@ test.beforeEach(async () => {
 
 test.afterEach(async () => {
   if (launched) await closeApp(launched)
-  sandbox.dispose()
+  await sandbox.dispose()
   await fixture.close()
   rmSync(repos, { recursive: true, force: true })
 })

@@ -27,7 +27,7 @@ test.afterEach(async () => {
     server.close()
     await closed
   }
-  sandbox.dispose()
+  await sandbox.dispose()
 })
 
 async function listen({ socketPath, onConnection }: FakeServerOptions): Promise<void> {

@@ -9,6 +9,8 @@ import { defineConfig } from '@playwright/test'
 // that overlapping them buys nothing.
 export default defineConfig({
   testDir: './e2e',
+  // Records any copy of the app already running, so the harness's leak reaping spares it.
+  globalSetup: './e2e/global-setup.ts',
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,

@@ -31,7 +31,7 @@ test.beforeEach(() => {
 
 test.afterEach(async () => {
   if (launched) await closeApp(launched)
-  sandbox.dispose()
+  await sandbox.dispose()
 })
 
 test('quit closes a running app and exits 0', async () => {
