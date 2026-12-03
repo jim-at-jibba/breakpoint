@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  followFate,
   historyStep,
   openInPlace,
   planFollow,
@@ -118,6 +119,29 @@ describe('planFollow, when the leader stepped through its own history', () => {
         { pane: 'watch', reason: 'failed' }
       ]
     })
+  })
+})
+
+describe('followFate', () => {
+  const redirect = 'http://localhost:3000/redirect'
+  const landed = 'http://localhost:3000/about?via=redirect'
+
+  it('drops a follow the pane reached by itself before it was carried out', () => {
+    // Decided while the pane was on its way to the redirect; by the time that load is done,
+    // the pane's own router has replaced it with where the leader landed.
+    expect(followFate(landed, landed, false)).toBe('drop')
+  })
+
+  it('cancels a follow the pane reached by itself after it was carried out, before it lands', () => {
+    // Sent alongside an earlier load that committed anyway; the pane's own router then
+    // took it there, so the load still on its way would only load it a second time.
+    expect(followFate(landed, landed, true)).toBe('cancel')
+  })
+
+  it('carries out a follow for a pane that is genuinely elsewhere', () => {
+    expect(followFate(landed, redirect, false)).toBe('load')
+    expect(followFate(landed, null, false)).toBe('load')
+    expect(followFate(landed, redirect, true)).toBe('keep')
   })
 })
 

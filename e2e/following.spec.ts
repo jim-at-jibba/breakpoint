@@ -485,3 +485,31 @@ test('a window.open with no user gesture creates no window, moves no pane, and s
   expect(await moves(ids)).toEqual(ids.map(() => 0))
   expect((await logs(cursor)).filter((entry) => entry.type === 'project.led')).toEqual([])
 })
+
+test('a client-side redirect is followed to where it landed, and no pane loads that twice', async () => {
+  launched = await launchApp(sandbox)
+  const page = await launched.app.firstWindow()
+  const { shop, ids } = await onRoute(page)
+  await settled()
+  const cursor = (await state()).cursor
+  const redirected = `${fixture.a}${ROUTE.redirected}`
+  await countNavigations(ids)
+
+  // A plain link to a page whose router `replace`s it somewhere else as soon as it runs: two
+  // leads in quick succession, the second while the followers are still on their way.
+  await clickIn(ids[0], '#redirect')
+  await expectPanesAt(page, shop, redirected)
+  await settled()
+  // Long enough for a follow decided before a pane got there by itself to land too.
+  await new Promise((resolve) => setTimeout(resolve, 5_000))
+
+  expect(await paneUrls(page, shop)).toEqual(shop.panes.map(() => redirected))
+  expect(await navigations(ids)).toEqual(ids.map(() => 1))
+  const entries = await logs(cursor)
+  for (const pane of shop.panes) {
+    const loads = entries.filter(
+      (entry) => entry.type === 'pane.loaded' && entry.pane === pane.id && entry.url === redirected
+    )
+    expect(loads.length, pane.id).toBeLessThanOrEqual(1)
+  }
+})

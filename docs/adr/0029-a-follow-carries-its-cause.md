@@ -18,6 +18,13 @@ when the leader commits, at the URL it landed on, so a redirect is followed once
 it ended. Followers load that URL (`loadURL`); a pane already there, or already on its way,
 does not follow.
 
+A client-side redirect leads twice in quick succession: the full load, then the router's
+`replaceState`. A follower still loading the first runs the same router and lands on the
+second by itself, so a follow is checked against where the pane is when it is carried out,
+not only where it was heading when the lead arrived (#105). A follow decided while a load of
+ours is still on its way waits for that load to finish, and is dropped if the pane got there
+by itself; one already sent is stopped if the pane gets there by itself before it commits.
+
 An in-page route change (`pushState`, `replaceState`, a hash change) is started by no frame,
 as Chromium reports it, so for those the rule runs the other way (#93): a same-document commit
 is the page's unless the app sent the pane there, as a follow or a step, or the URL did not

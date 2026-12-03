@@ -340,6 +340,8 @@ const LEAD_PAGE = `<!doctype html>
  * `replaceState` to `replaced`, `#hash` sets the hash to `hash`, and `#back` calls
  * `history.back()`. `#blank` is a `target=_blank` link and `#open` a button calling
  * `window.open`, both to `opened`: whether either has a user gesture is up to the click.
+ * `#redirect` is a plain link to `redirect`, which, loaded in full, `replaceState`s itself to
+ * `redirected` straight away, as a single-page app's client-side redirect does (#105).
  */
 export const ROUTE = {
   path: '/route',
@@ -347,7 +349,9 @@ export const ROUTE = {
   pushedAgain: '/route/again',
   replaced: '/route/replaced',
   hash: '#hashed',
-  opened: '/route/opened'
+  opened: '/route/opened',
+  redirect: '/route/redirect',
+  redirected: '/route/redirected'
 } as const
 
 const ROUTE_PAGE = `<!doctype html>
@@ -355,6 +359,9 @@ const ROUTE_PAGE = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <title>route</title>
+<script>
+  if (location.pathname === '${ROUTE.redirect}') history.replaceState({}, '', '${ROUTE.redirected}');
+</script>
 </head>
 <body>
 <button id="push" type="button" onclick="history.pushState({}, '', '${ROUTE.pushed}')">pushState</button>
@@ -364,6 +371,7 @@ const ROUTE_PAGE = `<!doctype html>
 <button id="back" type="button" onclick="history.back()">history.back()</button>
 <a id="blank" href="${ROUTE.opened}" target="_blank">a new window</a>
 <button id="open" type="button" onclick="window.open('${ROUTE.opened}')">window.open</button>
+<a id="redirect" href="${ROUTE.redirect}">a client-side redirect</a>
 </body>
 </html>
 `

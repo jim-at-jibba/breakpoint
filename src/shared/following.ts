@@ -132,6 +132,28 @@ export function planFollow(
 }
 
 /**
+ * What becomes of a follow decided earlier, asked again when it is about to be carried out
+ * or when the pane moves by itself while its load is still on its way (#105).
+ * `load`: send it now. `keep`: it is already on its way and the pane is still elsewhere.
+ * `drop`: the pane got there by itself before it was sent, so it is never sent. `cancel`: the
+ * pane got there by itself while it was on its way, so the load is stopped before it commits.
+ */
+export type FollowFate = 'load' | 'keep' | 'drop' | 'cancel'
+
+/**
+ * A follow is decided by where a pane is heading when the lead lands, but carried out
+ * against where it is now. A client-side redirect leads twice in quick succession — the full
+ * load, then the router's `replaceState` — and a pane still on its way to the first lands on
+ * the second by itself, running the same router. Loading it again would throw that away.
+ * `at` is the URL the pane's page is on now, or null with no page; `sent` says whether the
+ * follow's load has been started.
+ */
+export function followFate(url: string, at: string | null, sent: boolean): FollowFate {
+  if (at === url) return sent ? 'cancel' : 'drop'
+  return sent ? 'keep' : 'load'
+}
+
+/**
  * Why a page's request for a new window opened nothing. `gesture`: it came without a user
  * gesture (N6). `scheme`: it was for something other than an http: or https: page.
  * `unattached`: the pane has no attachment to say whether there was a gesture.
