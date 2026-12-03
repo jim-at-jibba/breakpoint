@@ -247,7 +247,8 @@ describe('a check', () => {
     }))
     const before = log.cursor
     await expect(service.check({ pane: mobile.id })).rejects.toMatchObject({
-      code: 'CONFIG_UNREADABLE'
+      code: 'CONFIG_UNREADABLE',
+      details: { file: join('/repos/shop', '.breakpoint.json'), selectors: ['[[nope'] }
     })
     expect(log.cursor).toBe(before)
   })

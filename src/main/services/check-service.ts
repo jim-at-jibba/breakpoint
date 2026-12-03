@@ -104,7 +104,10 @@ export class CheckService {
       throw new RouteError(
         'CONFIG_UNREADABLE',
         `.breakpoint.json: layout.ignore has ${invalid.length === 1 ? 'a selector' : 'selectors'} no page can parse: ${invalid.join(', ')}`,
-        { selectors: invalid }
+        {
+          ...(project.repoPath === null ? {} : { file: join(project.repoPath, REPO_CONFIG_FILE) }),
+          selectors: invalid
+        }
       )
     }
 
