@@ -1,7 +1,15 @@
 import { expect, test } from '@playwright/test'
-import { readlinkSync, rmdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readlinkSync, rmdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { closeApp, isRunning, launchApp, runCli, Sandbox, type LaunchedApp } from './harness'
+import {
+  closeApp,
+  isRunning,
+  launchApp,
+  runCli,
+  Sandbox,
+  waitFor,
+  type LaunchedApp
+} from './harness'
 
 test('disposing a sandbox reaps its detached app and spares a concurrent app', async () => {
   const owner = new Sandbox()
@@ -43,6 +51,29 @@ test('close waits for a suspended app to be killed', async () => {
     child.kill('SIGSTOP')
     await closeApp(launched, 200)
     expect(child.signalCode).toBe('SIGKILL')
+  } finally {
+    await sandbox.dispose()
+  }
+})
+
+test('an app exiting during the socket wait reports its exit status', async () => {
+  class RedirectedSocket extends Sandbox {
+    override get env(): Record<string, string> {
+      return { ...super.env, BREAKPOINT_SOCKET: join(this.userDataDir, 'other.sock') }
+    }
+  }
+  const sandbox = new RedirectedSocket()
+  try {
+    const failure = expect(launchApp(sandbox)).rejects.toThrow(
+      'the app exited (exited with code 0) before opening its socket'
+    )
+    await Promise.all([
+      failure,
+      (async () => {
+        await waitFor(() => existsSync(sandbox.env.BREAKPOINT_SOCKET), 'the redirected socket')
+        expect((await runCli(sandbox, ['quit', '--no-launch'])).code).toBe(0)
+      })()
+    ])
   } finally {
     await sandbox.dispose()
   }
