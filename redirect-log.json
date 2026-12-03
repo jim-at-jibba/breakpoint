@@ -1,0 +1,43 @@
+[
+  {
+    "cursor": 14,
+    "time": 1796305935239,
+    "pane": null,
+    "type": "project.led",
+    "leader": "799d6109-6893-4bab-abaf-25303f0e139a",
+    "url": "http://127.0.0.1:35993/route/redirect",
+    "inPage": false,
+    "offset": null
+  },
+  {
+    "cursor": 15,
+    "time": 1796305935245,
+    "pane": null,
+    "type": "project.led",
+    "leader": "799d6109-6893-4bab-abaf-25303f0e139a",
+    "url": "http://127.0.0.1:35993/route/redirected",
+    "inPage": true,
+    "offset": null
+  },
+  {
+    "cursor": 16,
+    "time": 1796305935245,
+    "pane": "799d6109-6893-4bab-abaf-25303f0e139a",
+    "type": "pane.loaded",
+    "url": "http://127.0.0.1:35993/route/redirected"
+  },
+  {
+    "cursor": 17,
+    "time": 1796305935256,
+    "pane": "5042e090-d08b-488b-99db-8cea34866ad1",
+    "type": "pane.loaded",
+    "url": "http://127.0.0.1:35993/route/redirected"
+  },
+  {
+    "cursor": 18,
+    "time": 1796305935258,
+    "pane": "598a94de-72d1-4057-8cef-990735d54554",
+    "type": "pane.loaded",
+    "url": "http://127.0.0.1:35993/route/redirected"
+  }
+]

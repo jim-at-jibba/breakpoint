@@ -1,0 +1,5 @@
+93: ✓ src/shared/following.test.ts (16 tests) 8ms
+104: ✓ src/main/pane-host.test.ts (60 tests) 1959ms
+108: Test Files  49 passed (49)
+109:      Tests  1478 passed (1478)
+114:check: ok

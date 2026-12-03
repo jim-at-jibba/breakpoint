@@ -1,0 +1,16 @@
+
+Running 11 tests using 1 worker
+
+  ✓   1 e2e/following.spec.ts:151:5 › a link clicked in one pane moves every pane there, once each, and is one lead (1.5s)
+  ✓   2 e2e/following.spec.ts:197:5 › a redirect is followed to where it landed, and a script setting location is followed (3.1s)
+  ✓   3 e2e/following.spec.ts:227:5 › every page reloading itself at once reloads each pane exactly once (2.5s)
+  ✓   4 e2e/following.spec.ts:245:5 › open, reload, back and forward are the app's own moves, and nothing leads (4.0s)
+  ✓   5 e2e/following.spec.ts:261:5 › a failed pane stays where it is, the others follow, and it says why (4.1s)
+  ✓   6 e2e/following.spec.ts:297:5 › an open websocket in every pane survives following (2.9s)
+  ✓   7 e2e/following.spec.ts:367:5 › pushState, replaceState and a hash change are each followed by every pane, once each, and never move the floor (3.7s)
+  ✓   8 e2e/following.spec.ts:403:5 › a page's own history.back() after two leads steps every pane back, and forward brings them all on (4.6s)
+  ✓   9 e2e/following.spec.ts:437:5 › a target=_blank link clicked in one pane opens in that pane and is followed, and no window is created (3.7s)
+  ✓  10 e2e/following.spec.ts:461:5 › a window.open with no user gesture creates no window, moves no pane, and says so (3.4s)
+  ✓  11 e2e/following.spec.ts:489:5 › a client-side redirect is followed to where it landed, and no pane loads that twice (8.4s)
+
+  11 passed (42.6s)

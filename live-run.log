@@ -1,0 +1,8 @@
+panes: 3 before: ["http://127.0.0.1:35993/route","http://127.0.0.1:35993/route","http://127.0.0.1:35993/route"]
+after 5s: ["http://127.0.0.1:35993/route/redirected","http://127.0.0.1:35993/route/redirected","http://127.0.0.1:35993/route/redirected"]
+all panes on redirected URL: true
+799d6109-6893-4bab-abaf-25303f0e139a pane.loaded: ["/route/redirected"] -> for redirected: 1
+5042e090-d08b-488b-99db-8cea34866ad1 pane.loaded: ["/route/redirected"] -> for redirected: 1
+598a94de-72d1-4057-8cef-990735d54554 pane.loaded: ["/route/redirected"] -> for redirected: 1
+fixture document requests for /route/redirected / /route/redirect : /route/redirect /route/redirect /route/redirect
+after pushState lead from pane 2: ["http://127.0.0.1:35993/route/pushed","http://127.0.0.1:35993/route/pushed","http://127.0.0.1:35993/route/pushed"]
