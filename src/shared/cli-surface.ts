@@ -10,6 +10,12 @@ import {
   type SourceLocation
 } from './event-log'
 import type { FollowRefusal, WindowRefusal } from './following'
+import {
+  CHECK_PANE_TIMEOUT_MS,
+  FINDINGS_CAP,
+  type CheckResult,
+  type FindingGroup
+} from './layout-check'
 import { formatDpr } from './pane-header'
 import { describeDegradation, type LoadState, type Step } from './panes'
 import { looksLikePath } from './paths'
@@ -32,6 +38,8 @@ interface CliCommandInput {
   argument: string | undefined
   cwd: string
   values: ReadonlyMap<string, readonly string[]>
+  /** `--verbose`, for the one command whose params it changes: `check` lifts its cap. */
+  verbose: boolean
 }
 
 interface CommandSpec<N extends RouteName> {
@@ -64,6 +72,18 @@ interface CommandSpec<N extends RouteName> {
    * something, and everything else is a question rather than an act.
    */
   activates?: true
+  /**
+   * Whether this command starts the app when it is not running. Absent, it does. `false`
+   * is `--no-launch` always: a command that answers about what the panes show now has
+   * nothing to say about an app it had to start, and a closed Breakpoint must never block
+   * a git hook (#110, decision 16).
+   */
+  launches?: false
+  /**
+   * The exit code a successful payload means, for a command whose answer can be "no".
+   * Absent, success is 0. `check` exits 1 with findings, printing them either way.
+   */
+  exitCode?(data: unknown): 0 | 1
   /**
    * How long the route may hold the call before it answers, for a route that blocks by
    * design. The CLI waits that long for the answer on top of its usual patience, so the
@@ -232,6 +252,17 @@ export const CLI_COMMANDS: readonly CliCommandSpec[] = [
     render: (data) => renderSnapshot(data, 'Settled')
   },
   {
+    name: 'check',
+    route: 'layout.check',
+    summary: `Run the layout checks in every pane and print the findings; exits 1 with any, and never launches the app`,
+    flags: [PANE_FLAG],
+    launches: false,
+    blocksFor: () => CHECK_PANE_TIMEOUT_MS,
+    parseParams: parseCheckParams,
+    render: renderCheck,
+    exitCode: (data) => (((data as Partial<CheckResult> | undefined)?.findings ?? 0) > 0 ? 1 : 0)
+  },
+  {
     name: 'quit',
     route: 'app.quit',
     summary: 'Shut the app down cleanly, releasing the single-instance lock',
@@ -276,6 +307,21 @@ function parseLogParams({ values }: CliCommandInput): ParsedValue<RouteParams<'l
     }
     params.errors = true
   }
+  return { ok: true, value: params }
+}
+
+/** One pane or every pane; `--verbose` lifts the cap on how many groups come back. */
+function parseCheckParams({
+  values,
+  verbose
+}: CliCommandInput): ParsedValue<RouteParams<'layout.check'>> {
+  const params: RouteParams<'layout.check'> = {}
+  const pane = values.get(PANE_FLAG.name)?.at(-1)
+  if (pane !== undefined) {
+    if (pane.trim() === '') return { ok: false, message: `--pane needs ${PANE_FLAG.placeholder}` }
+    params.pane = pane
+  }
+  if (verbose) params.all = true
   return { ok: true, value: params }
 }
 
@@ -324,6 +370,52 @@ function parseSince(raw: string): ParsedValue<Pick<RouteParams<'log.read'>, 'sin
   if (within === 0) return refuse('a duration of 0 reads nothing')
   if (!Number.isSafeInteger(within)) return refuse('that is longer than any log has run')
   return { ok: true, value: { within } }
+}
+
+/** What each kind of finding is called on a terminal. */
+const FINDING_LABELS: Readonly<Record<FindingGroup['kind'], string>> = {
+  'page-overflow': 'page overflow',
+  'element-overflow': 'element overflow'
+}
+
+/**
+ * Findings grouped by kind + locator, with each pane they show in and its px; then what
+ * was left out by the cap, and the panes that could not be checked. Locators are the
+ * page's text, so they are printed and never interpreted.
+ */
+function renderCheck(data: unknown): string {
+  const result = data as Partial<CheckResult> | undefined
+  const groups = result?.groups ?? []
+  const panes = result?.panes ?? []
+  const lines: string[] = []
+  for (const group of groups) {
+    const where = group.panes.map((pane) => `${pane.name} ${pane.overflow}px`).join(', ')
+    lines.push(`${FINDING_LABELS[group.kind]}  ${printable(group.locator)}  ${where}`)
+    for (const pane of group.panes) {
+      if (!pane.offenders?.length) continue
+      const widest = pane.offenders
+        .map((offender) => `${printable(offender.locator)} ${offender.overflow}px`)
+        .join(', ')
+      lines.push(`  widest in ${pane.name}: ${widest}`)
+    }
+  }
+  const truncated = result?.truncated ?? 0
+  if (truncated > 0) {
+    lines.push(`… and ${truncated} more, past the first ${FINDINGS_CAP}: --verbose lists every one`)
+  }
+  for (const pane of panes) {
+    if (pane.outcome === 'skipped') lines.push(`skipped ${pane.name}: ${pane.reason}`)
+  }
+  const checked = panes.filter((pane) => pane.outcome === 'checked').length
+  const findings = result?.findings ?? 0
+  const across = `${checked} ${checked === 1 ? 'pane' : 'panes'}`
+  lines.push(
+    findings === 0
+      ? `No findings in ${across}.`
+      : `${findings} ${findings === 1 ? 'finding' : 'findings'} in ${across}.`
+  )
+  lines.push(`Cursor ${result?.cursor ?? 0}`)
+  return lines.join('\n')
 }
 
 function renderNavigation(data: unknown): string {
@@ -536,6 +628,10 @@ function describeEntry(entry: Entry): string {
       return `${entry.capability} emulated again`
     case 'pane.destroyed':
       return 'destroyed'
+    case 'layout.found':
+      return `layout: ${printable(entry.message)} [${entry.id}]`
+    case 'layout.resolved':
+      return `layout resolved: ${FINDING_LABELS[entry.kind]} ${printable(entry.locator)} [${entry.id}]`
     case 'console.message': {
       const source = entry.source === 'console' ? '' : ` [${entry.source}]`
       const about = entry.url ? ` (${printable(entry.url)})` : ''
@@ -649,7 +745,12 @@ export interface ExitCodeSpec {
 
 export const EXIT_CODES: readonly ExitCodeSpec[] = [
   { code: 0, name: 'success', summary: 'The command succeeded', status: 'used' },
-  { code: 1, name: 'error', summary: 'An unexpected error', status: 'used' },
+  {
+    code: 1,
+    name: 'error or findings',
+    summary: 'An unexpected error, or `check` found something',
+    status: 'used'
+  },
   { code: 2, name: 'usage', summary: 'The arguments could not be parsed', status: 'used' },
   {
     code: 3,
@@ -785,7 +886,13 @@ export function parseArgv(argv: readonly string[], cwd: string): ArgvParse {
 
   const values = readValueFlags(command, given)
   if (!values.ok) return { kind: 'error', message: values.message, options }
-  const params = command.parseParams({ cwd, positional, argument, values: values.value })
+  const params = command.parseParams({
+    cwd,
+    positional,
+    argument,
+    values: values.value,
+    verbose: options.verbose
+  })
   if (!params.ok) return { kind: 'error', message: params.message, options }
 
   return { kind: 'command', command, options, params: params.value }
@@ -849,6 +956,8 @@ export function helpText(): string {
     '  breakpoint changes --since 30s',
     '  breakpoint settle --json',
     '  breakpoint settle --timeout 30000',
+    '  breakpoint check',
+    '  breakpoint check --pane 4f1c --json',
     '  breakpoint quit',
     ''
   ].join('\n')

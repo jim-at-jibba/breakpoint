@@ -442,6 +442,8 @@ Pane entries are tagged with the pane's `id`:
 | `pane.geometryMismatch` | `expected`, `measured`, `message` | The pane's element is not drawn at its declared size times the zoom. Both sizes are `{ "width", "height" }` in screen pixels |
 | `pane.geometryMatched` | none | A mismatched pane is drawn at its declared size again |
 | `pane.destroyed` | none | The pane's page went away: the pane was removed, or another project opened |
+| `layout.found` | `id`, `kind`, `locator`, `overflow`, `message` | `breakpoint check` found something in the pane that its previous run there did not. `kind` is `page-overflow` or `element-overflow`, `overflow` is CSS pixels, and `message` is the one-line description |
+| `layout.resolved` | `id`, `kind`, `locator` | `breakpoint check` no longer finds something its previous run in the pane did |
 
 `url` is shortened like `path` and `message` when it is long, and named in `truncated`.
 
@@ -544,6 +546,8 @@ These are changes:
 - a pane left behind when another led (`pane.notFollowed`)
 - a page asking for a new window and getting none (`pane.windowDenied`)
 - a pane held on a certificate (`certificate.prompted`)
+- a layout finding `breakpoint check` found that its previous run in that pane did not,
+  and one it no longer finds (`layout.found`, `layout.resolved`)
 
 A recovery is a change because a read that reported the failure and never its end would
 describe a page that is no longer there. Everything else is not: routine `log`, `info`,
@@ -593,6 +597,103 @@ breakpoint settle --timeout 2000 --json
 ```
 
 With nothing open it exits `1` with `PROJECT_NOT_OPEN` at once.
+
+### `breakpoint check`
+
+Runs the layout checks in every pane and prints what they found. It exits `1` when there
+is any finding and `0` when the panes are clean, so it can gate a commit.
+
+```sh
+breakpoint check                       # every pane
+breakpoint check --pane 4f1c --json    # one pane, as JSON
+breakpoint check --verbose             # every finding, past the first 20
+```
+
+Two checks run, the same in every pane:
+
+- **Page overflow**: the page scrolls sideways — the document is wider than the viewport.
+  One finding per pane, named after the page (`:root`), listing up to three of the widest
+  elements causing it.
+- **Element overflow**: an element spills out of an ancestor that clips it
+  (`overflow: hidden` or `clip`), on either axis that clips, or out of the viewport
+  sideways while the page itself does not scroll — content cut off rather than scrollable.
+
+What is deliberately not a finding:
+
+- anything inside a `scroll` or `auto` ancestor. A carousel or a scroll area is meant to
+  be wider than its box.
+- an element with no part on the page — an off-canvas drawer, for one — and anything
+  `display: none`, `visibility: hidden` or of zero size. An element partly on screen and
+  partly spilling out is reported.
+- an element inside one that is already reported. One bug, one finding: the outermost.
+- overflow of a pixel or less, which is rounding.
+- an element with `data-breakpoint-ignore`, or matching a selector in the repo's
+  `.breakpoint.json`, and everything inside it:
+
+```json
+{ "layout": { "ignore": [".marquee", "#cookie-banner"] } }
+```
+
+`.breakpoint.json` is read from the repo's root on every check. A file that is not JSON,
+has a key this version does not know, or lists a selector no page can parse fails the
+check with `CONFIG_UNREADABLE` and `details.file`, rather than being half-used.
+
+`check` does not settle first and does not wait: it checks what the panes show now, so
+run `breakpoint settle` before it after anything that moves the page. A pane that is still
+loading, whose page failed or crashed, or that could not be asked within five seconds is
+listed as skipped with the reason, and is never a finding. The detectors run in an
+isolated world, so the page cannot see them, and they add nothing to it.
+
+The output groups findings by kind and locator, with each pane they show in and how many
+CSS pixels it overflows there:
+
+```text
+page overflow  :root  Mobile 22px
+  widest in Mobile: .hero > img 22px
+element overflow  .pricing > p  Mobile 40px, Tablet 12px
+skipped Desktop: still loading
+3 findings in 2 panes.
+Cursor 118
+```
+
+A locator is the element's `#id` if it is unique, else its `[data-testid="…"]`, else the
+shortest CSS path that names only it. The locator comes from the page, so treat it as
+text rather than as something to run.
+
+With `--json` the payload is
+`{ "cursor", "findings", "groups": [ … ], "truncated", "panes": [ … ] }`. `findings` is
+the count in every pane. Each group is `{ "kind", "locator", "panes": [ … ] }`, `kind`
+being `page-overflow` or `element-overflow`, and each pane in it is
+`{ "pane", "name", "id", "overflow", "box": { "x", "y", "width", "height" } }`, with
+`offenders` — `{ "locator", "overflow" }`, the widest first — on a page overflow. `id` is
+that finding's ID: a hash of kind, pane and locator, so the same bug in the same pane
+keeps it from run to run. Groups stop at 20, with how many more there were in
+`truncated`; `--verbose` lists them all. Each entry in `panes` is
+`{ "pane", "name", "outcome": "checked", "findings" }` or
+`{ "pane", "name", "outcome": "skipped", "reason" }`. `cursor` is the log's position after
+the run's own entries. `--json` prints the result whatever the exit code.
+
+Each run writes what changed since that pane's previous run to the event log: a
+`layout.found` entry for a finding that is new and a `layout.resolved` entry for one that
+is gone, both carrying its `id`, `kind` and `locator`. `breakpoint changes --since` reports
+both. A skipped pane keeps its findings: not being able to look is not the same as
+finding nothing.
+
+`check` never starts the app. When Breakpoint is not running it exits `3` with
+`APP_NOT_RUNNING` straight away, as every command does under `--no-launch`. A git hook
+can treat that as a pass, so a closed Breakpoint never blocks a commit:
+
+```sh
+#!/bin/sh
+# .git/hooks/pre-commit
+breakpoint check
+status=$?
+[ "$status" -eq 3 ] && exit 0
+exit "$status"
+```
+
+With nothing open it exits `1` with `PROJECT_NOT_OPEN`, and `--pane` naming a pane the
+project does not have exits `1` with `PANE_NOT_FOUND`.
 
 ### `breakpoint quit`
 
@@ -684,15 +785,15 @@ asking for it, and `--background` has nothing to say about it.
 | --- | --- |
 | `--json` | Prints the route's payload object on stdout and nothing else |
 | `--since <cursor>`, `--since <duration>` | `logs` and `changes` only. Reads what followed that cursor position, or with a unit — `30s`, `5m`, `2h`, `250ms` — what arrived within that long of now. `--since=12` is the same flag |
-| `--pane <pane>` | `logs` and `changes` only. Reads one pane's entries, by its id |
+| `--pane <pane>` | `logs`, `changes` and `check` only. Reads one pane's entries, or checks one pane, by its id |
 | `--level <level>` | `logs` only. Reads entries at that level or more severe: `debug`, `log`, `info`, `warn` or `error` |
 | `--timeout <ms>` | `settle` only. How long to wait for the panes to settle, in milliseconds: from `1` to `600000`, `10000` if left out |
 | `--errors` | `logs` only. Reads only errors: the same as `--level error`, and a usage error beside it |
 | `--hard` | `reload` only. Bypasses the cache |
 | `--wait` | `breakpoint .`, `open`, `back`, `forward`, `reload` and `state` only. Blocks until every pane has loaded and is drawn at its declared size, for up to 30s. A usage error on any other command |
 | `--background` | Starts or hands off without bringing the window forward |
-| `--no-launch` | Exits 3 rather than starting the app if it is not running |
-| `--verbose` | Prints diagnostics on stderr, where they cannot pollute stdout |
+| `--no-launch` | Exits 3 rather than starting the app if it is not running. `check` always behaves this way |
+| `--verbose` | Prints diagnostics on stderr, where they cannot pollute stdout. On `check`, also lists every finding rather than the first 20 |
 | `--help`, `-h` | Prints the help and exits 0 |
 
 `--json` has to be passed explicitly today, `state` included. Turning it on automatically
@@ -725,7 +826,7 @@ breakpoint quit --json --verbose | jq .quitting
 | Code | Meaning |
 | --- | --- |
 | `0` | The command succeeded |
-| `1` | An unexpected error |
+| `1` | An unexpected error, or `breakpoint check` found something |
 | `2` | The arguments could not be parsed |
 | `3` | The app is not running or is unreachable |
 | `4` | Reserved. Denied by a permission tier, from Phase 6 |
@@ -734,7 +835,7 @@ breakpoint quit --json --verbose | jq .quitting
 ## Error codes
 
 Stable strings, so a script can branch on the failure rather than on its wording. The
-first fourteen come back from the app; the rest are raised by the command itself.
+first fifteen come back from the app; the rest are raised by the command itself.
 `TIMEOUT` is both: the app raises it when `settle` gives up, and the command when the
 app does not answer or `--wait` gives up.
 
@@ -753,6 +854,7 @@ app does not answer or `--wait` gives up.
 | `CERTIFICATES_UNREADABLE` | `1` | The stored certificate decisions are on disk but this build will not read them. `details.file` is the path. The file is left exactly as it was, so nothing is trusted and nothing new can be stored until it is fixed or deleted |
 | `CERTIFICATE_NOT_FOUND` | `1` | No certificate is waiting on that host and fingerprint, and none is stored for it. `details.host` and `details.fingerprint` are what was named |
 | `SETTINGS_UNREADABLE` | `1` | The app's settings file is on disk but this build will not read it. `details.file` is the path. `app.setTheme`, `app.setPanel`, `app.setPreserveLog` and `app.setScrollSync` refuse rather than overwrite it |
+| `CONFIG_UNREADABLE` | `1` | The repo's `.breakpoint.json` is there but this version will not use it: it is not JSON, has a key it does not know, a value of the wrong shape, or a `layout.ignore` selector no page can parse (`details.selectors`). `details.file` is the path when the file itself is at fault |
 | `TIMEOUT` | `1` | What was waited for did not happen in time: `settle` gave up before every pane was settled, and `details.panes` names each unsettled pane and why; the app accepted the connection but did not answer in time; or `--wait` gave up before the panes were ready. The message names what it was still waiting on |
 | `INVALID_USAGE` | `2` | The arguments could not be parsed |
 | `APP_NOT_RUNNING` | `3` | Nothing is listening, and `--no-launch` was passed |
@@ -777,6 +879,7 @@ Every route is reachable from every surface; there is no window-only behaviour.
 | `certificates.decide` | `{ "host": "staging.example.com", "fingerprint": "sha256/…", "trusted": true }` | `{ "trusted": [ … ], "waiting": [ … ] }` | the window, the socket |
 | `certificates.forget` | `{ "host": "staging.example.com", "fingerprint": "sha256/…" }` | the same | the window, the socket |
 | `certificates.list` | none | the same | the socket |
+| `layout.check` | `{ "pane": id, "all": true }`, each optional: `pane` checks that pane alone, `all` lifts the cap of 20 groups | `{ "cursor", "findings", "groups": [ … ], "truncated", "panes": [ … ] }`, as `breakpoint check` describes. Writes `layout.found` and `layout.resolved` entries; nothing open is `PROJECT_NOT_OPEN`, a pane the project does not have is `PANE_NOT_FOUND`, and a `.breakpoint.json` it will not use is `CONFIG_UNREADABLE` | `breakpoint check` |
 | `log.read` | `{ "since": 12, "within": 300000, "pane": id, "level": "warn", "errors": true, "changes": true }`, each optional; none for the whole log. `within` is milliseconds; `errors` refuses `level` beside it; `changes` reads only changes, and narrows the others rather than replacing them | `{ "entries": [], "cursor": n, "droppedBefore"? }` | `breakpoint logs`, `breakpoint changes` |
 | `panes.add` | `{ "preset": "mobile" }`, or `{ "width": 390, "height": 844 }` | `{ "pane": { … }, "index": n }`: the pane with its `status`, and where it was put | the window, the socket |
 | `panes.evaluate` | `{ "expression": "innerWidth", "pane": id }`; `pane` is optional, and without it every pane is asked. Top-level `await` resolves | `{ "results": [{ "pane", "outcome", "text" }] }`: one per pane asked, in the project's order. `outcome` is `value`, `thrown` when the expression threw, or `failed` when the pane could not be asked, such as with no attachment or no answer within 10 seconds; none of them fails the call. `text` is the answer as the console prints it. Nothing is written to the log. No command reaches it yet: `breakpoint eval` arrives with the Evaluate tier | the window, the socket |
@@ -918,6 +1021,7 @@ is ready and see what the developer is looking at, take `cursor` from that paylo
 the work, `breakpoint settle --json` to let the page stop moving, then
 `breakpoint changes --since <cursor> --json` to learn whether it fixed
 anything and where the page went, or `breakpoint logs --since <cursor> --json` for
-everything. What the log carries grows with
+everything. `breakpoint check --json` answers whether the layout is broken at any width,
+and exits `1` until it is not. What the log carries grows with
 each phase — the console, network and layout producers arrive with the features that
 observe them — and the cursor it is read by does not change.

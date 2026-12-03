@@ -156,6 +156,13 @@ same moment. The app's own entries never disturb it, and an upgraded websocket i
 flight. What `breakpoint settle` blocks on (ADR-0030).
 _Avoid_: idle, quiet (that is one of its three parts), ready (that is weaker), stable
 
+**Finding**:
+One layout bug in one pane, reported by a check as data: its kind, the element's locator,
+its box and how many pixels it overflows by. Its identity is kind + pane + locator, hashed
+into an ID that survives runs, so the same bug keeps its name until it is fixed. Never a
+judgement of severity, and never made of a pane that could not be checked.
+_Avoid_: issue, violation, error, warning
+
 **Cursor**:
 A monotonic position in the event log. A reader asks for everything after its cursor and is
 told if anything was evicted before it arrived.

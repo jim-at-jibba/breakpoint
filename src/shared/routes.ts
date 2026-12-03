@@ -14,6 +14,7 @@ import type { Evaluation, Expansion } from './console'
 import type { ConsoleDisplay } from './console-floor'
 import type { EmulationChanges } from './emulation'
 import type { LogRead, ReadParams } from './event-log'
+import type { CheckResult } from './layout-check'
 import type { PanelSetting, PanelState } from './panel'
 import type { ScrollSyncState } from './scroll-sync'
 import type { PaneStatus, Size, Step } from './panes'
@@ -38,6 +39,7 @@ export const ROUTE_NAMES = [
   'certificates.decide',
   'certificates.forget',
   'certificates.list',
+  'layout.check',
   'log.read',
   'panes.add',
   'panes.evaluate',
@@ -155,6 +157,21 @@ export interface RouteSignatures {
    * host, and two projects on one staging server are one decision.
    */
   'certificates.list': { params: undefined; payload: CertificateState }
+  /**
+   * Runs the layout checks in every pane of the open project, or in the one `pane` names,
+   * and answers with what they found (#111): the page scrolling sideways, and an element
+   * overflowing its clipping container or the viewport. It does not settle first — the
+   * agent loop runs `project.settle` before it — and checks what the panes show now.
+   *
+   * A pane still loading, whose page failed or crashed, or that could not be asked is
+   * `skipped` with a reason, and is never a finding. Each run writes `layout.found` and
+   * `layout.resolved` entries for what changed since the pane's previous run. Groups are
+   * capped at `FINDINGS_CAP` with the rest counted in `truncated`, unless `all` is true.
+   *
+   * Nothing open is `PROJECT_NOT_OPEN`, a pane it does not have is `PANE_NOT_FOUND`, and a
+   * `.breakpoint.json` this build will not use is `CONFIG_UNREADABLE`.
+   */
+  'layout.check': { params: CheckRequest; payload: CheckResult }
   /**
    * Everything the event log holds after a cursor position. Omitting `since` reads from
    * the beginning, which is everything the ring buffers still hold rather than
@@ -364,6 +381,12 @@ export type EmulationSetting = EmulationChanges & { pane: string }
 export interface EvaluationRequest {
   expression: string
   pane?: string
+}
+
+/** Which pane to check, every pane when none is named; and whether to lift the cap. */
+export interface CheckRequest {
+  pane?: string
+  all?: boolean
 }
 
 /** How long `project.settle` may wait, in milliseconds. */

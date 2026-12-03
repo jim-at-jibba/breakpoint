@@ -1,6 +1,7 @@
 import type { CertificateTrustReason } from './certificates'
 import type { EmulationCapability, EmulationChanges } from './emulation'
 import type { FollowRefusal, WindowRefusal } from './following'
+import type { FindingKind } from './layout-check'
 import type { Size, Step } from './panes'
 import type { Layout, Zoom } from './project'
 import {
@@ -220,7 +221,31 @@ export type PaneEntryBody =
     }
   | { readonly type: 'pane.emulationRecovered'; readonly capability: EmulationCapability }
   | { readonly type: 'pane.destroyed' }
+  | LayoutEntryBody
   | ConsoleEntryBody
+
+/**
+ * What a layout check run changed in a pane (#111), worked out against that pane's
+ * previous run: a finding that is new, and one that is gone. Written by the run, never by
+ * a page loading, so `changes --since` reports what the last check saw. `locator` is built
+ * from the page's own ids and classes, so it is untrusted text.
+ */
+export type LayoutEntryBody =
+  | {
+      readonly type: 'layout.found'
+      readonly id: string
+      readonly kind: FindingKind
+      readonly locator: string
+      /** CSS px, rounded. */
+      readonly overflow: number
+      readonly message: string
+    }
+  | {
+      readonly type: 'layout.resolved'
+      readonly id: string
+      readonly kind: FindingKind
+      readonly locator: string
+    }
 
 /**
  * What a pane's page said, or what the browser said about it, over the attachment
@@ -341,6 +366,9 @@ const CHANGE_KINDS: Readonly<Record<EntryBody['type'], boolean>> = {
   'pane.emulationFailed': true,
   'pane.emulationRecovered': true,
   'pane.destroyed': false,
+  // What a check found, and what it no longer finds: an agent fixing layout reads both.
+  'layout.found': true,
+  'layout.resolved': true,
   // Decided by level in `isChange`: only error is a change, and warn, info, log and debug
   // are not.
   'console.message': true,
@@ -736,6 +764,17 @@ function copyBody(body: EntryBody): EntryBody {
     case 'pane.removed':
     case 'pane.destroyed':
       return { type: body.type }
+    case 'layout.found':
+      return {
+        type: body.type,
+        id: body.id,
+        kind: body.kind,
+        locator: body.locator,
+        overflow: body.overflow,
+        message: body.message
+      }
+    case 'layout.resolved':
+      return { type: body.type, id: body.id, kind: body.kind, locator: body.locator }
     case 'console.message':
       return {
         type: body.type,

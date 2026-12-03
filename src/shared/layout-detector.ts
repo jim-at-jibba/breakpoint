@@ -1,0 +1,202 @@
+import {
+  chooseLocator,
+  overflowPast,
+  shortestUniquePath,
+  type Axes,
+  type Box,
+  type Candidate,
+  type Measurement
+} from './layout-check'
+
+/**
+ * The script the layout checks run in a pane's page (#111). It runs in an isolated world,
+ * never the page's own, and adds nothing to the page: it reads the DOM and computed styles
+ * and answers with a `Measurement` by value (§8.8).
+ *
+ * It reports every element that sticks out of what bounds it at all, and decides only what
+ * needs the DOM to decide: what bounds an element, what is not on screen, and what is
+ * ignored. Whether a candidate is a bug is `findingsOf`'s, in `layout-check.ts`.
+ *
+ * - What bounds an element is its nearest ancestor that clips — `overflow: hidden | clip`,
+ *   on the axes that clip — or the viewport, horizontally. A fixed element is bound by the
+ *   viewport, and an absolutely positioned one by the ancestors of its containing block.
+ *   Inside a `scroll` or `auto` ancestor nothing is reported: a scroll area is deliberate.
+ *   `html` and `body` never bound anything: their overflow is the viewport's.
+ * - `display: none` skips the element and everything in it; `visibility: hidden`, a zero
+ *   size, or no overlap with the page skips the element alone.
+ * - A page whose `html`, or `body` where `html`'s overflow is visible, hides horizontal
+ *   overflow does not scroll sideways, so its scroll width is reported as the viewport's.
+ *   What it cuts off is an element overflowing the viewport instead.
+ * - `data-breakpoint-ignore`, and the project's `layout.ignore` selectors, skip the element
+ *   and everything in it.
+ *
+ * The helpers it shares with the pure module are passed in as source, so each rule is
+ * written once. Each is self-contained for that reason.
+ */
+
+/** The most candidates one page reports. Past it a page is more overflow than layout. */
+export const MAX_CANDIDATES = 1_000
+
+/** The isolated world the detector runs in, named so it is recognisable in DevTools. */
+export const LAYOUT_WORLD = '__breakpoint_layout'
+
+interface DetectorInput {
+  ignore: readonly string[]
+  maxCandidates: number
+}
+
+/** What bounds descendants: the viewport (null), a clipping box, or a scroll area. */
+type Bound = { box: Box; axes: Axes } | null | 'scroll'
+
+/** Runs in the page. Refers to nothing outside itself and its parameters. */
+function detect(
+  input: DetectorInput,
+  choose: typeof chooseLocator,
+  shortest: typeof shortestUniquePath,
+  past: typeof overflowPast
+): Measurement {
+  const doc = document
+  const root = doc.documentElement
+  const viewport = { width: root.clientWidth, height: root.clientHeight }
+  const scrollTop = window.scrollY
+  const pageHeight = Math.max(root.scrollHeight, viewport.height)
+  const invalidSelectors: string[] = []
+  const ignore: string[] = []
+  for (const selector of input.ignore) {
+    try {
+      doc.querySelector(selector)
+      ignore.push(selector)
+    } catch {
+      invalidSelectors.push(selector)
+    }
+  }
+  const ignored = (element: Element): boolean =>
+    element.hasAttribute('data-breakpoint-ignore') ||
+    ignore.some((selector) => element.matches(selector))
+  const unique = (selector: string): boolean => {
+    try {
+      return doc.querySelectorAll(selector).length === 1
+    } catch {
+      return false
+    }
+  }
+  const segment = (element: Element): string => {
+    let base = element.localName
+    for (const name of Array.from(element.classList).slice(0, 2)) base += '.' + CSS.escape(name)
+    const parent = element.parentElement
+    if (!parent) return base
+    const alike = Array.from(parent.children).filter(
+      (sibling) => sibling.localName === element.localName
+    )
+    if (alike.length > 1 && parent.querySelectorAll(':scope > ' + base).length > 1) {
+      base += ':nth-of-type(' + (alike.indexOf(element) + 1) + ')'
+    }
+    return base
+  }
+  const locate = (element: Element): string => {
+    const id = element.id && unique('#' + CSS.escape(element.id)) ? element.id : null
+    const raw = element.getAttribute('data-testid')
+    const testId = raw && unique('[data-testid="' + CSS.escape(raw) + '"]') ? raw : null
+    if (id || testId) return choose({ id, testId, path: '' }, CSS.escape)
+    const segments: string[] = []
+    for (let at: Element | null = element; at && at !== root; at = at.parentElement) {
+      segments.push(segment(at))
+    }
+    return choose({ id: null, testId: null, path: shortest(segments, unique) }, CSS.escape)
+  }
+  const clipOf = (element: Element, style: CSSStyleDeclaration): Bound | undefined => {
+    if (element === root || element === doc.body) return undefined
+    const clips = (value: string): boolean => value === 'hidden' || value === 'clip'
+    const scrolls = (value: string): boolean => value === 'scroll' || value === 'auto'
+    if (scrolls(style.overflowX) || scrolls(style.overflowY)) return 'scroll'
+    const x = clips(style.overflowX)
+    const y = clips(style.overflowY)
+    if (!x && !y) return undefined
+    const rect = element.getBoundingClientRect()
+    const box = {
+      x: rect.x + element.clientLeft,
+      y: rect.y + element.clientTop,
+      width: element.clientWidth,
+      height: element.clientHeight
+    }
+    return { box, axes: x && y ? 'both' : x ? 'x' : 'y' }
+  }
+
+  const candidates: Candidate[] = []
+  interface Visit {
+    element: Element
+    /** What bounds an element in flow, and what bounds an absolutely positioned one. */
+    flow: Bound
+    absolute: Bound
+    parent: number | null
+  }
+  const stack: Visit[] = [{ element: root, flow: null, absolute: null, parent: null }]
+  while (stack.length > 0 && candidates.length < input.maxCandidates) {
+    const { element, flow, absolute, parent } = stack.pop()!
+    if (ignored(element)) continue
+    const style = getComputedStyle(element)
+    if (style.display === 'none') continue
+    const position = style.position
+    const bound: Bound = position === 'fixed' ? null : position === 'absolute' ? absolute : flow
+    let nearest = parent
+    const rect = element.getBoundingClientRect()
+    const shown =
+      style.display !== 'contents' &&
+      style.visibility !== 'hidden' &&
+      rect.width > 0 &&
+      rect.height > 0 &&
+      rect.right > 0 &&
+      rect.left < viewport.width &&
+      rect.bottom > -scrollTop &&
+      rect.top < pageHeight - scrollTop
+    if (shown && bound !== 'scroll' && element !== root && element !== doc.body) {
+      const box = { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+      const overflow =
+        bound === null
+          ? past(box, { x: 0, y: 0, width: viewport.width, height: viewport.height }, 'x')
+          : past(box, bound.box, bound.axes)
+      if (overflow > 0.5) {
+        candidates.push({
+          parent,
+          locator: locate(element),
+          box,
+          container: bound === null ? null : bound.box,
+          axes: bound === null ? 'x' : bound.axes
+        })
+        nearest = candidates.length - 1
+      }
+    }
+    const own = clipOf(element, style)
+    const self: Bound = position === 'fixed' ? null : bound
+    const childFlow = own === undefined ? self : own
+    const contains = position !== 'static' || style.transform !== 'none'
+    // An absolutely positioned descendant escapes every box between it and its containing
+    // block, so a clip that is not one passes it by.
+    const childAbsolute = contains ? childFlow : absolute
+    const children = Array.from(element.children)
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      stack.push({
+        element: children[index],
+        flow: childFlow,
+        absolute: childAbsolute,
+        parent: nearest
+      })
+    }
+  }
+  // A page that hides its horizontal overflow does not scroll sideways, however wide its
+  // content: the viewport takes `html`'s overflow, or `body`'s when `html`'s is visible.
+  const rootX = getComputedStyle(root).overflowX
+  const viewportX = rootX === 'visible' && doc.body ? getComputedStyle(doc.body).overflowX : rootX
+  const scrollWidth =
+    viewportX === 'hidden' || viewportX === 'clip' ? viewport.width : root.scrollWidth
+  return { viewport, scrollWidth, candidates, invalidSelectors }
+}
+
+/**
+ * The expression a pane's isolated world evaluates: the detector, called with the
+ * project's ignore list and the helpers it shares with the pure module.
+ */
+export function detectorExpression(ignore: readonly string[]): string {
+  const input: DetectorInput = { ignore, maxCandidates: MAX_CANDIDATES }
+  return `(${detect.toString()})(${JSON.stringify(input)}, ${chooseLocator.toString()}, ${shortestUniquePath.toString()}, ${overflowPast.toString()})`
+}
