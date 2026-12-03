@@ -35,18 +35,6 @@ try {
           console.log(tag, name, JSON.stringify(rest))
         }, (e: any) => { results.push({ pane: tag, candidate: name, error: String(e) }); console.log(tag, name, 'ERROR', String(e)) })
 
-    const probe = `async (wc, png) => {
-      const { nativeImage } = require('electron')
-      const img = nativeImage.createFromBuffer(Buffer.from(png, 'base64'))
-      const { width, height } = img.getSize()
-      const bmp = img.toBitmap()
-      const px = (x, y) => { const o = (y * width + x) * 4; return [bmp[o+2], bmp[o+1], bmp[o]] }
-      const red = (p) => p[0] > 180 && p[1] < 90 && p[2] < 90
-      let redRows = 0
-      const xs = 10
-      for (let y = 0; y < height; y++) if (red(px(xs, y))) redRows++
-      return { width, height, bottomLeft: px(5, height - 5), bottomRight: px(width - 5, height - 5), redRowsAtX10: redRows }
-    }`
     const cdp = (params: string) => `async ({ webContents, nativeImage }, { id, w, h, dpr }) => {
       const wc = webContents.fromId(id)
       const t = Date.now()
