@@ -887,3 +887,41 @@ describe('project.settle', () => {
     })
   })
 })
+
+describe('layout.check', () => {
+  function checkDispatcher(): { dispatch: Dispatch; check: ReturnType<typeof vi.fn> } {
+    const check = vi.fn().mockResolvedValue({ findings: 0 })
+    return {
+      dispatch: createDispatch(createRouteTable({ check: { check } } as unknown as Services)),
+      check
+    }
+  }
+
+  it.each([
+    [undefined, {}],
+    [{}, {}],
+    [{ pane: 'p' }, { pane: 'p' }],
+    [{ all: true }, { all: true }]
+  ])('hands %j to the service as %j', async (params, request) => {
+    const { dispatch, check } = checkDispatcher()
+    const { response } = await dispatch(
+      { id: '1', route: 'layout.check', params },
+      { surface: 'cli' }
+    )
+    expect(response).toEqual({ id: '1', ok: true, data: { findings: 0 } })
+    expect(check).toHaveBeenCalledWith(request)
+  })
+
+  it.each([{ pane: '' }, { pane: 3 }, { all: 'yes' }, { settle: true }, ['p']])(
+    'refuses %j without reaching the service',
+    async (params) => {
+      const { dispatch, check } = checkDispatcher()
+      const { response } = await dispatch(
+        { id: '1', route: 'layout.check', params },
+        { surface: 'cli' }
+      )
+      expect(response).toMatchObject({ ok: false, error: { code: 'INVALID_PARAMS' } })
+      expect(check).not.toHaveBeenCalled()
+    }
+  )
+})

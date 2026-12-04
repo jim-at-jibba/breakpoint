@@ -34,6 +34,7 @@ import { bundle, BUNDLE_ENTRIES, BUNDLE_PATH, type BundleEntry } from './bundle'
  * `/flood` logs 2,000 entries in one second: see `FLOOD`.
  * `/busy?for=<ms>` logs and fetches for a while then goes quiet, `/restless` never goes
  * quiet, and `/socket` holds a websocket open for as long as the page lives: see `BUSY`.
+ * `/layout/<case>` are the layout checks' pages (#111): see `LAYOUT_PAGES`.
  * `/lead` is a page that takes itself somewhere three ways — a link, a link to a redirect,
  * and a script setting `location` — for following: see `LEAD`. `/route` and every path under
  * it is one single-page app that moves itself without loading — `pushState`, `replaceState`,
@@ -244,6 +245,65 @@ const TALL_PAGE = `<!doctype html>
 ${Array.from({ length: 160 }, (_, index) => `<p>Paragraph ${index}: the quick brown fox jumps over the lazy dog, again and again, so that this line wraps at narrow widths.</p>`).join('\n')}
 <script>window.pageGlobal = 'main world'</script>
 </body></html>`
+
+/**
+ * The layout checks' pages (#111), one case each, every one on the same plain page. The
+ * first two are findings below `LAYOUT_MOBILE_MAX` CSS px wide and nowhere else; the last
+ * three are never findings at any width.
+ *
+ * - `overflow`: a banner 600px wide below the breakpoint, so the page scrolls sideways.
+ * - `clipped`: a 300px line inside a 200px `overflow: hidden` box, below the breakpoint.
+ * - `drawer`: a fixed menu translated wholly off the left edge.
+ * - `carousel`: a strip of slides wider than the viewport inside `overflow-x: auto`.
+ * - `ignored`: a 2000px element marked `data-breakpoint-ignore`, in a page that hides its
+ *   horizontal overflow so it does not scroll.
+ */
+export const LAYOUT_MOBILE_MAX = 600
+
+const LAYOUT_CASES: Readonly<Record<string, string>> = {
+  overflow: `<style>
+  #banner { width: 100%; height: 40px; background: #c33 }
+  @media (max-width: ${LAYOUT_MOBILE_MAX}px) { #banner { width: 600px } }
+</style>
+<div id="banner"></div>`,
+  clipped: `<style>
+  .box { width: 400px; max-width: 100%; height: 60px; overflow: hidden; background: #eee }
+  .line { width: 300px; height: 20px; background: #36c }
+  @media (max-width: ${LAYOUT_MOBILE_MAX}px) { .box { width: 200px } }
+</style>
+<div class="box"><div class="line" data-testid="clipped-line"></div></div>`,
+  drawer: `<style>
+  #drawer { position: fixed; top: 0; left: 0; width: 280px; height: 100vh;
+    transform: translateX(-100%); background: #333 }
+</style>
+<nav id="drawer"><a href="#">Home</a></nav>`,
+  carousel: `<style>
+  .carousel { overflow-x: auto; white-space: nowrap }
+  .slide { display: inline-block; width: 300px; height: 80px; background: #9c6; overflow: hidden }
+  .art { width: 400px; height: 80px }
+</style>
+<div class="carousel">${'<div class="slide"><div class="art"></div></div>'.repeat(8)}</div>`,
+  ignored: `<style>
+  body { overflow-x: hidden }
+  .marquee { width: 2000px; height: 30px; background: #fc3 }
+</style>
+<div class="marquee" data-breakpoint-ignore></div>`
+}
+
+export const LAYOUT_PAGES: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.keys(LAYOUT_CASES).map((name) => [name, `/layout/${name}`])
+)
+
+function layoutPage(name: string): string | undefined {
+  const body = LAYOUT_CASES[name]
+  if (body === undefined) return undefined
+  return `<!doctype html>
+<html><head><meta name="viewport" content="width=device-width"><title>${name}</title></head>
+<body style="margin:0;font:16px/1.5 sans-serif">
+<h1>${name}</h1>
+${body}
+</body></html>`
+}
 
 export const FLOOD_PATH = '/flood'
 export const FLOOD = { entries: 2_000, milliseconds: 1_000 } as const
@@ -552,6 +612,17 @@ function respond(
           response.writeHead(500, { 'content-type': 'text/plain' }).end(String(error))
         }
       )
+      return
+    }
+    const layout = target.pathname.startsWith('/layout/')
+      ? layoutPage(target.pathname.slice('/layout/'.length))
+      : undefined
+    if (layout !== undefined) {
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store'
+      })
+      response.end(layout)
       return
     }
     if (target.pathname === TALL_PATH) {

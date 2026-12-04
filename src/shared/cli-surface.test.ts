@@ -14,6 +14,7 @@ import {
   type ParsedValue
 } from './cli-surface'
 import type { LogRead, ReadParams } from './event-log'
+import type { CheckResult } from './layout-check'
 import { foldPaneStatus } from './panes'
 import { createAdHocProject, createProject } from './project'
 import { paneStatusesFor, type StateSnapshot } from './state'
@@ -1060,5 +1061,129 @@ describe('certificate trust on the terminal', () => {
     expect(state?.render(snapshot)).toBe(
       'No project is open. Run `breakpoint .` in a repo, or `breakpoint open <url>`.\nCursor 9'
     )
+  })
+})
+
+describe('checking the layout from a terminal', () => {
+  const check = CLI_COMMANDS.find(
+    (command): command is CliCommandSpec<'layout.check'> => command.name === 'check'
+  )!
+
+  const result: CheckResult = {
+    cursor: 42,
+    findings: 3,
+    groups: [
+      {
+        kind: 'page-overflow',
+        locator: ':root',
+        panes: [
+          {
+            pane: 'm',
+            name: 'Mobile',
+            id: 'aaaa',
+            overflow: 22,
+            box: { x: 0, y: 0, width: 412, height: 844 },
+            offenders: [{ locator: '.hero img', overflow: 22 }]
+          }
+        ]
+      },
+      {
+        kind: 'element-overflow',
+        locator: '.clip > p',
+        panes: [
+          {
+            pane: 'm',
+            name: 'Mobile',
+            id: 'bbbb',
+            overflow: 40,
+            box: { x: 0, y: 0, width: 1, height: 1 }
+          },
+          {
+            pane: 't',
+            name: 'Tablet',
+            id: 'cccc',
+            overflow: 12,
+            box: { x: 0, y: 0, width: 1, height: 1 }
+          }
+        ]
+      }
+    ],
+    truncated: 2,
+    panes: [
+      { pane: 'm', name: 'Mobile', outcome: 'checked', findings: 2 },
+      { pane: 't', name: 'Tablet', outcome: 'checked', findings: 1 },
+      { pane: 'd', name: 'Desktop', outcome: 'skipped', reason: 'still loading' }
+    ]
+  }
+
+  it('reads check as the check route, every pane and capped', () => {
+    const parsed = parseArgv(['check'], '/cwd')
+    expect(parsed.kind === 'command' && parsed.command.route).toBe('layout.check')
+    expect(parsed.kind === 'command' && parsed.params).toEqual({})
+  })
+
+  it('narrows to one pane, and lifts the cap with --verbose', () => {
+    const parsed = parseArgv(['check', '--pane', '4f1c', '--verbose'], '/cwd')
+    expect(parsed.kind === 'command' && parsed.params).toEqual({ pane: '4f1c', all: true })
+  })
+
+  it('refuses --wait: check does not wait or settle', () => {
+    expect(parseArgv(['check', '--wait'], '/cwd').kind).toBe('error')
+  })
+
+  it('never launches the app', () => {
+    expect(check.launches).toBe(false)
+  })
+
+  it('exits 1 with findings and 0 when clean', () => {
+    expect(check.exitCode?.(result)).toBe(1)
+    expect(check.exitCode?.({ ...result, findings: 0, groups: [], truncated: 0 })).toBe(0)
+  })
+
+  it('groups by kind and locator, with each pane and its px', () => {
+    const text = check.render(result)
+    expect(text).toContain('page overflow  :root  Mobile 22px')
+    expect(text).toContain('  widest in Mobile: .hero img 22px')
+    expect(text).toContain('element overflow  .clip > p  Mobile 40px, Tablet 12px')
+    expect(text).toContain('… and 2 more, past the first 20: --verbose lists every one')
+    expect(text).toContain('skipped Desktop: still loading')
+    expect(text).toContain('3 findings in 2 panes.')
+    expect(text).toContain('Cursor 42')
+  })
+
+  it('lists an incomplete pane, which by itself never fails the check', () => {
+    const incomplete: CheckResult = {
+      cursor: 7,
+      findings: 0,
+      groups: [],
+      truncated: 0,
+      panes: [
+        {
+          pane: 'm',
+          name: 'Mobile',
+          outcome: 'incomplete',
+          findings: 0,
+          reason: 'the check stopped at its limit of 1000 overflowing elements, after 4312 elements'
+        },
+        { pane: 't', name: 'Tablet', outcome: 'checked', findings: 0 }
+      ]
+    }
+    const text = check.render(incomplete)
+    expect(text).toContain(
+      'incomplete Mobile: the check stopped at its limit of 1000 overflowing elements, after 4312 elements'
+    )
+    expect(text).toContain('No findings in 2 panes.')
+    expect(check.exitCode?.(incomplete)).toBe(0)
+    expect(check.exitCode?.({ ...incomplete, findings: 1 })).toBe(1)
+  })
+
+  it('says so when it is clean', () => {
+    const clean: CheckResult = { cursor: 1, findings: 0, groups: [], truncated: 0, panes: [] }
+    expect(check.render(clean)).toBe('No findings in 0 panes.\nCursor 1')
+  })
+
+  it('never prints the page’s text as terminal control', () => {
+    const hostile = { ...result, groups: [{ ...result.groups[1], locator: '.a\u001b[2J' }] }
+    expect(check.render(hostile)).toContain('.a\\u001b[2J')
   })
 })

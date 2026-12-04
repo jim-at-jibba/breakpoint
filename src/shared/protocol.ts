@@ -38,6 +38,11 @@ export const WIRE_ERROR_CODES = [
   /** The app's settings file is on disk but this build will not read it: corrupt, or newer. */
   'SETTINGS_UNREADABLE',
   /**
+   * The repo's `.breakpoint.json` is there but this build will not use it: not JSON, a key
+   * it does not know, a value of the wrong shape, or an ignore selector no page can parse.
+   */
+  'CONFIG_UNREADABLE',
+  /**
    * What was waited for did not happen in time. Raised by the app when `project.settle`
    * gives up, and by a surface when the app does not answer or `--wait` gives up.
    */
@@ -245,8 +250,9 @@ export function parseResponseLine(line: string): ParsedResponse {
 }
 
 /**
- * The CLI's exit code for an error code. 0 is success and is not reachable from here;
- * 4 (denied by permission tier) and 5 (paused by user) belong to Phase 6 and stay unused.
+ * The CLI's exit code for an error code. 0 is success and is not reachable from here, and
+ * neither are findings, which exit 1 with a payload rather than an error; 4 (denied by
+ * permission tier) and 5 (paused by user) belong to Phase 6 and stay unused.
  */
 export function exitCodeFor(code: ErrorCode): 1 | 2 | 3 {
   if (code === 'INVALID_USAGE') return 2

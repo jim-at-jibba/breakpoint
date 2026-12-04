@@ -24,6 +24,7 @@ import { expandUrl } from '../shared/urls'
 import { RouteError } from './route-error'
 import { AppService } from './services/app-service'
 import { CertificateService } from './services/certificate-service'
+import { CheckService } from './services/check-service'
 import { PaneService } from './services/pane-service'
 import { PresetService } from './services/preset-service'
 import { ProjectService } from './services/project-service'
@@ -627,6 +628,29 @@ function expectSettleRequest(raw: unknown): ParamsOk<'project.settle'> | ParamsB
   return { ok: true, params: { timeout } }
 }
 
+const CHECK_SHAPE = 'this route takes { pane, all }, each optional'
+
+function expectCheckRequest(raw: unknown): ParamsOk<'layout.check'> | ParamsBad {
+  if (raw === undefined || raw === null) return { ok: true, params: {} }
+  const request = asParams(raw)
+  if (!request) return { ok: false, message: CHECK_SHAPE }
+  const unknown = unknownFields(request, ['pane', 'all'])
+  if (unknown.length > 0) return { ok: false, message: `${CHECK_SHAPE}, not ${unknown.join(', ')}` }
+  const { pane, all } = request
+  const params: RouteParams<'layout.check'> = {}
+  if (pane !== undefined) {
+    if (typeof pane !== 'string' || pane.length === 0) {
+      return { ok: false, message: 'pane must be a non-empty string' }
+    }
+    params.pane = pane
+  }
+  if (all !== undefined) {
+    if (typeof all !== 'boolean') return { ok: false, message: 'all must be true or false' }
+    params.all = all
+  }
+  return { ok: true, params }
+}
+
 export interface DispatchResult {
   response: RouteResponse
   afterRespond?: () => void
@@ -642,6 +666,8 @@ export type Dispatch = (request: RouteRequest, context: RouteContext) => Promise
 export interface Services {
   app: AppService
   certificates: CertificateService
+  /** What `layout.check` runs. Its own service: a check reads the panes, the repo and the log. */
+  check: CheckService
   log: EventLog
   panes: PaneService
   presets: PresetService
@@ -700,6 +726,10 @@ export function createRouteTable(services: Services): RouteTable {
     'certificates.list': {
       parseParams: expectNoParams,
       handle: () => ({ payload: services.certificates.list() })
+    },
+    'layout.check': {
+      parseParams: expectCheckRequest,
+      handle: async (request) => ({ payload: await services.check.check(request) })
     },
     'log.read': {
       parseParams: expectLogRead,
