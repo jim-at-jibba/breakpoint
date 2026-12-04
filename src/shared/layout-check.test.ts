@@ -6,11 +6,17 @@ import {
   findingId,
   findingsOf,
   groupFindings,
+  incompleteReason,
+  LOCATOR_CUT_MARKER,
+  LOCATOR_DISPLAY_LENGTH,
+  locatorKeyOf,
+  MAX_LOCATOR_LENGTH,
   outermost,
   overflowPast,
   PAGE_LOCATOR,
   readMeasurement,
   shortestUniquePath,
+  showLocator,
   type Candidate,
   type Finding,
   type Measurement
@@ -36,6 +42,7 @@ function measurement(overrides: Partial<Measurement> = {}): Measurement {
     scrollWidth: MOBILE.width,
     candidates: [],
     invalidSelectors: [],
+    stoppedEarly: null,
     ...overrides
   }
 }
@@ -205,6 +212,7 @@ describe('found and resolved', () => {
       kind: 'element-overflow',
       pane: 'm',
       locator,
+      locatorKey: locatorKeyOf(locator),
       box: { x: 0, y: 0, width: 1, height: 1 },
       overflow,
       description: ''
@@ -234,6 +242,7 @@ describe('grouping', () => {
       kind: 'element-overflow',
       pane,
       locator,
+      locatorKey: locatorKeyOf(locator),
       box: { x: 0, y: 0, width: 1, height: 1 },
       overflow,
       description: ''
@@ -279,9 +288,118 @@ describe('reading what the page answered', () => {
     expect(readMeasurement(value)).toBeNull()
   })
 
-  it('cuts a long locator', () => {
-    const value = measurement({ candidates: [candidate({ locator: 'x'.repeat(500) })] })
-    expect(readMeasurement(value)?.candidates[0].locator).toHaveLength(200)
+  it('keeps a long locator whole, and cuts only an absurd one', () => {
+    const long = measurement({ candidates: [candidate({ locator: 'x'.repeat(500) })] })
+    expect(readMeasurement(long)?.candidates[0].locator).toHaveLength(500)
+    const absurd = measurement({
+      candidates: [candidate({ locator: 'x'.repeat(MAX_LOCATOR_LENGTH * 2) })]
+    })
+    expect(readMeasurement(absurd)?.candidates[0].locator).toHaveLength(MAX_LOCATOR_LENGTH)
+  })
+
+  it('reads how far a detector that stopped early got', () => {
+    const value = measurement({ stoppedEarly: { visited: 4312 } })
+    expect(readMeasurement(JSON.parse(JSON.stringify(value)))?.stoppedEarly).toEqual({
+      visited: 4312
+    })
+  })
+
+  it.each([
+    ['missing', undefined],
+    ['true', true],
+    ['a negative count', { visited: -1 }],
+    ['a fraction', { visited: 1.5 }],
+    ['a string', { visited: '12' }]
+  ])('refuses a stop that is %s', (_name, stoppedEarly) => {
+    const value = { ...measurement(), stoppedEarly }
+    expect(readMeasurement(value)).toBeNull()
+  })
+})
+
+describe('long locators', () => {
+  const prefix = 'main > ' + 'div.wrapper > '.repeat(30)
+  const first = prefix + 'p.first'
+  const second = prefix + 'p.second'
+
+  it('shows a short locator whole and unflagged', () => {
+    expect(showLocator('.card')).toEqual({ locator: '.card' })
+  })
+
+  it('cuts what is shown, ending in the marker and flagged', () => {
+    const shown = showLocator(first)
+    expect(shown.locatorTruncated).toBe(true)
+    expect(shown.locator).toHaveLength(LOCATOR_DISPLAY_LENGTH)
+    expect(shown.locator.endsWith(LOCATOR_CUT_MARKER)).toBe(true)
+    expect(first.startsWith(shown.locator.slice(0, -1))).toBe(true)
+  })
+
+  it('never cuts a surrogate pair in half', () => {
+    const shown = showLocator('a'.repeat(LOCATOR_DISPLAY_LENGTH - 2) + '😀'.repeat(10))
+    expect(shown.locator).toBe('a'.repeat(LOCATOR_DISPLAY_LENGTH - 2) + LOCATOR_CUT_MARKER)
+  })
+
+  it('gives two locators that differ only past the cut different IDs and groups', () => {
+    expect(showLocator(first)).toEqual(showLocator(second))
+    const clipped = (locator: string): Candidate =>
+      candidate({
+        locator,
+        box: { x: 0, y: 0, width: 200, height: 10 },
+        container: { x: 0, y: 0, width: 100, height: 100 },
+        axes: 'both'
+      })
+    const measured = measurement({ candidates: [clipped(first), clipped(second)] })
+    const mobile = findingsOf('m', measured)
+    expect(mobile).toHaveLength(2)
+    expect(mobile[0].id).not.toBe(mobile[1].id)
+    expect(mobile.every((each) => each.locatorTruncated === true)).toBe(true)
+    expect(mobile[0].locator).toBe(mobile[1].locator)
+    expect(mobile[0].description.length).toBeLessThan(LOCATOR_DISPLAY_LENGTH + 60)
+
+    const tablet = findingsOf('t', measured)
+    const { groups } = groupFindings(
+      [...mobile, ...tablet],
+      [
+        { id: 'm', name: 'Mobile' },
+        { id: 't', name: 'Tablet' }
+      ],
+      20
+    )
+    expect(groups).toHaveLength(2)
+    expect(groups.map((group) => group.panes.map((pane) => pane.pane))).toEqual([
+      ['m', 't'],
+      ['m', 't']
+    ])
+    expect(groups.map((group) => group.panes[0].id)).toEqual([
+      findingId('element-overflow', 'm', first),
+      findingId('element-overflow', 'm', second)
+    ])
+    expect(groups[0]).toMatchObject({ locator: showLocator(first).locator, locatorTruncated: true })
+  })
+
+  it('shows a page overflow’s offenders cut and flagged too', () => {
+    const [page] = findingsOf(
+      'm',
+      measurement({
+        scrollWidth: MOBILE.width + 30,
+        candidates: [candidate({ locator: first, box: { x: 0, y: 0, width: 420, height: 10 } })]
+      })
+    )
+    expect(page.offenders).toEqual([
+      { locator: showLocator(first).locator, locatorTruncated: true, overflow: 30 }
+    ])
+  })
+})
+
+describe('a detector that stopped early', () => {
+  it('is incomplete, saying how far it got', () => {
+    const stopped = measurement({
+      candidates: [candidate(), candidate()],
+      stoppedEarly: { visited: 4312 }
+    })
+    expect(incompleteReason(stopped)).toBe(
+      'the check stopped at its limit of 2 overflowing elements, after 4312 elements; the rest of the page was not checked'
+    )
+    expect(incompleteReason(measurement())).toBeNull()
   })
 })
 

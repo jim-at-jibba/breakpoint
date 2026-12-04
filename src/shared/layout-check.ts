@@ -13,6 +13,7 @@
  *   sub-pixel rounding is not a bug.
  * - only the outermost offender is reported: one bug, one finding.
  * - a finding's identity is kind + pane + locator, hashed into an ID that survives runs.
+ *   The hash is of the whole locator; only what is shown of it is cut.
  *
  * Skipping what is not on screen, `data-breakpoint-ignore` and the project's ignore list
  * are the detector's, because they need the page's DOM to decide.
@@ -59,6 +60,12 @@ export interface Measurement {
   candidates: Candidate[]
   /** Ignore selectors the page could not parse. A config error rather than a finding. */
   invalidSelectors: string[]
+  /**
+   * Null when the detector walked the whole page. Otherwise it reached its limit of
+   * candidates and stopped, after visiting `visited` elements: the candidates are from
+   * that part of the page only, and the rest was not checked.
+   */
+  stoppedEarly: { visited: number } | null
 }
 
 /** Less than this is rounding, not overflow. */
@@ -76,14 +83,33 @@ export const FINDINGS_CAP = 20
 /** How long one pane's page has to answer a check before it is skipped. */
 export const CHECK_PANE_TIMEOUT_MS = 5_000
 
-/** The longest locator the detector reports; past it the path is cut, not the identity. */
-export const MAX_LOCATOR_LENGTH = 200
+/**
+ * The longest locator a finding shows. Past it what is shown is cut, ending in
+ * `LOCATOR_CUT_MARKER` and flagged `locatorTruncated`; the identity is the whole locator.
+ */
+export const LOCATOR_DISPLAY_LENGTH = 200
+
+/** What ends a locator that was cut for display. */
+export const LOCATOR_CUT_MARKER = '…'
+
+/**
+ * The longest locator read from a page at all, which is untrusted (§7.8). Far past any
+ * real CSS path; a longer one is cut to it before anything is hashed, so two locators
+ * alike for their first 8,192 characters are one identity.
+ */
+export const MAX_LOCATOR_LENGTH = 8_192
 
 export const FINDING_KINDS = ['page-overflow', 'element-overflow'] as const
 export type FindingKind = (typeof FINDING_KINDS)[number]
 
-export interface Offender {
+/** A locator as output shows it: cut to `LOCATOR_DISPLAY_LENGTH`, and flagged when it was. */
+export interface ShownLocator {
   locator: string
+  /** Present, and true, only when `locator` was cut and ends in `LOCATOR_CUT_MARKER`. */
+  locatorTruncated?: true
+}
+
+export interface Offender extends ShownLocator {
   /** CSS px past the viewport's right or left edge. */
   overflow: number
 }
@@ -92,13 +118,21 @@ export interface Offender {
  * One layout bug in one pane. Never a judgement of how bad it is: there are no severity
  * levels (#110, decision 11).
  */
-export interface Finding {
-  /** Stable across runs: `findingId(kind, pane, locator)`. */
+export interface Finding extends ShownLocator {
+  /** Stable across runs: `findingId(kind, pane, locator)`, of the whole locator. */
   id: string
   kind: FindingKind
   pane: string
-  /** Built from the page's own ids and classes, so untrusted text (§7.8). */
+  /**
+   * Built from the page's own ids and classes, so untrusted text (§7.8). As shown: cut to
+   * `LOCATOR_DISPLAY_LENGTH`, with `locatorTruncated` when it was.
+   */
   locator: string
+  /**
+   * A hash of the whole locator, which is what groups a finding with the same element's in
+   * other panes. Two locators shown alike because both were cut still group apart.
+   */
+  locatorKey: string
   box: Box
   /** CSS px by which it overflows, rounded. */
   overflow: number
@@ -184,7 +218,10 @@ export function findingsOf(pane: string, measurement: Measurement): Finding[] {
       .filter((index) => candidates[index].container === null)
       .sort((a, b) => overflows[b] - overflows[a])
       .slice(0, PAGE_OFFENDERS)
-      .map((index) => ({ locator: candidates[index].locator, overflow: px(overflows[index]) }))
+      .map((index) => ({
+        ...showLocator(candidates[index].locator),
+        overflow: px(overflows[index])
+      }))
     findings.push(
       finding('page-overflow', pane, PAGE_LOCATOR, {
         box: { x: 0, y: 0, width: measurement.scrollWidth, height: viewport.height },
@@ -199,15 +236,16 @@ export function findingsOf(pane: string, measurement: Measurement): Finding[] {
     const candidate = candidates[index]
     if (candidate.container === null && scrolls) continue
     const overflow = px(overflows[index])
+    const shown = showLocator(candidate.locator).locator
     findings.push(
       finding('element-overflow', pane, candidate.locator, {
         box: roundBox(candidate.box),
         overflow,
-        description: `${candidate.locator} overflows ${candidate.container === null ? 'the viewport' : 'its clipping container'} by ${overflow}px`
+        description: `${shown} overflows ${candidate.container === null ? 'the viewport' : 'its clipping container'} by ${overflow}px`
       })
     )
   }
-  // Two elements the detector could only tell apart by a path it had to cut would be one
+  // Two elements the page could only tell apart past `MAX_LOCATOR_LENGTH` would be one
   // identity twice; the first, the outermost in document order, stands for both.
   const ids = new Set<string>()
   return findings.filter((each) => !ids.has(each.id) && ids.add(each.id))
@@ -217,9 +255,40 @@ function finding(
   kind: FindingKind,
   pane: string,
   locator: string,
-  rest: Omit<Finding, 'id' | 'kind' | 'pane' | 'locator'>
+  rest: Omit<Finding, 'id' | 'kind' | 'pane' | 'locator' | 'locatorKey' | 'locatorTruncated'>
 ): Finding {
-  return { id: findingId(kind, pane, locator), kind, pane, locator, ...rest }
+  return {
+    id: findingId(kind, pane, locator),
+    kind,
+    pane,
+    ...showLocator(locator),
+    locatorKey: locatorKeyOf(locator),
+    ...rest
+  }
+}
+
+/**
+ * A locator as output shows it: whole when it fits in `LOCATOR_DISPLAY_LENGTH`, else its
+ * start and `LOCATOR_CUT_MARKER`, flagged `locatorTruncated` (§7.1). Never cuts a
+ * surrogate pair in half. Only for showing: identity is always the whole locator.
+ */
+export function showLocator(locator: string): ShownLocator {
+  if (locator.length <= LOCATOR_DISPLAY_LENGTH) return { locator }
+  let end = LOCATOR_DISPLAY_LENGTH - LOCATOR_CUT_MARKER.length
+  const last = locator.charCodeAt(end - 1)
+  if (last >= 0xd800 && last <= 0xdbff) end -= 1
+  return { locator: locator.slice(0, end) + LOCATOR_CUT_MARKER, locatorTruncated: true }
+}
+
+/**
+ * Why a pane whose detector stopped early is `incomplete`: how far it got. Its findings
+ * are still reported; what it did not reach was not checked.
+ */
+export function incompleteReason(measurement: Measurement): string | null {
+  if (measurement.stoppedEarly === null) return null
+  const { visited } = measurement.stoppedEarly
+  const found = measurement.candidates.length
+  return `the check stopped at its limit of ${found} overflowing elements, after ${visited} ${visited === 1 ? 'element' : 'elements'}; the rest of the page was not checked`
 }
 
 function describePageOverflow(overflow: number, width: number, offenders: Offender[]): string {
@@ -278,7 +347,15 @@ export function shortestUniquePath(
  * secret, only a name: FNV-1a twice, with two offsets, for 64 bits without `crypto`.
  */
 export function findingId(kind: FindingKind, pane: string, locator: string): string {
-  const text = `${kind}\u0000${pane}\u0000${locator}`
+  return hash64(`${kind}\u0000${pane}\u0000${locator}`)
+}
+
+/** What groups findings of one element across panes: a hash of its whole locator. */
+export function locatorKeyOf(locator: string): string {
+  return hash64(locator)
+}
+
+function hash64(text: string): string {
   return `${fnv1a(text, 0x811c9dc5)}${fnv1a(text, 0x01000193 ^ 0x5bd1e995)}`
 }
 
@@ -328,16 +405,23 @@ export interface FindingInPane {
   offenders?: Offender[]
 }
 
-/** One bug across the panes that show it: kind + locator, with each pane and its px. */
-export interface FindingGroup {
+/**
+ * One bug across the panes that show it: kind + locator, with each pane and its px. The
+ * locator is as shown, with `locatorTruncated` when it was cut.
+ */
+export interface FindingGroup extends ShownLocator {
   kind: FindingKind
-  locator: string
   panes: FindingInPane[]
 }
 
-/** A pane that was checked, or skipped and why. A skipped pane is never a finding. */
+/**
+ * A pane that was checked; checked only in part, with its findings from that part and why;
+ * or skipped and why. Neither an incomplete nor a skipped pane is itself a finding, and
+ * neither changes the exit code: only findings do (#110, decision 14).
+ */
 export type CheckedPane =
   | { pane: string; name: string; outcome: 'checked'; findings: number }
+  | { pane: string; name: string; outcome: 'incomplete'; findings: number; reason: string }
   | { pane: string; name: string; outcome: 'skipped'; reason: string }
 
 export interface CheckResult {
@@ -365,10 +449,15 @@ export function groupFindings(
   const names = new Map(paneOrder.map((pane) => [pane.id, pane.name]))
   const groups = new Map<string, FindingGroup>()
   for (const each of findings) {
-    const key = `${each.kind}\u0000${each.locator}`
+    const key = `${each.kind}\u0000${each.locatorKey}`
     let group = groups.get(key)
     if (!group) {
-      group = { kind: each.kind, locator: each.locator, panes: [] }
+      group = {
+        kind: each.kind,
+        locator: each.locator,
+        ...(each.locatorTruncated ? { locatorTruncated: true as const } : {}),
+        panes: []
+      }
       groups.set(key, group)
     }
     group.panes.push({
@@ -403,8 +492,12 @@ export function groupFindings(
  */
 export function readMeasurement(value: unknown): Measurement | null {
   if (typeof value !== 'object' || value === null) return null
-  const { viewport, scrollWidth, candidates, invalidSelectors } = value as Record<string, unknown>
+  const { viewport, scrollWidth, candidates, invalidSelectors, stoppedEarly } = value as Record<
+    string,
+    unknown
+  >
   if (!isSize(viewport) || !isFiniteNumber(scrollWidth)) return null
+  if (stoppedEarly !== null && !isStop(stoppedEarly)) return null
   if (!Array.isArray(candidates) || !Array.isArray(invalidSelectors)) return null
   if (!invalidSelectors.every((each) => typeof each === 'string')) return null
   const read: Candidate[] = []
@@ -423,7 +516,19 @@ export function readMeasurement(value: unknown): Measurement | null {
       axes
     })
   }
-  return { viewport, scrollWidth, candidates: read, invalidSelectors: invalidSelectors as string[] }
+  return {
+    viewport,
+    scrollWidth,
+    candidates: read,
+    invalidSelectors: invalidSelectors as string[],
+    stoppedEarly: stoppedEarly === null ? null : { visited: stoppedEarly.visited }
+  }
+}
+
+function isStop(value: unknown): value is { visited: number } {
+  if (typeof value !== 'object' || value === null) return false
+  const { visited } = value as Record<string, unknown>
+  return Number.isInteger(visited) && (visited as number) >= 0
 }
 
 function isFiniteNumber(value: unknown): value is number {

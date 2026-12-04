@@ -236,6 +236,8 @@ export type LayoutEntryBody =
       readonly id: string
       readonly kind: FindingKind
       readonly locator: string
+      /** Present, and true, when `locator` was cut for display and ends in `…`. */
+      readonly locatorTruncated?: true
       /** CSS px, rounded. */
       readonly overflow: number
       readonly message: string
@@ -245,6 +247,7 @@ export type LayoutEntryBody =
       readonly id: string
       readonly kind: FindingKind
       readonly locator: string
+      readonly locatorTruncated?: true
     }
 
 /**
@@ -770,11 +773,18 @@ function copyBody(body: EntryBody): EntryBody {
         id: body.id,
         kind: body.kind,
         locator: body.locator,
+        ...(body.locatorTruncated ? { locatorTruncated: true as const } : {}),
         overflow: body.overflow,
         message: body.message
       }
     case 'layout.resolved':
-      return { type: body.type, id: body.id, kind: body.kind, locator: body.locator }
+      return {
+        type: body.type,
+        id: body.id,
+        kind: body.kind,
+        locator: body.locator,
+        ...(body.locatorTruncated ? { locatorTruncated: true as const } : {})
+      }
     case 'console.message':
       return {
         type: body.type,

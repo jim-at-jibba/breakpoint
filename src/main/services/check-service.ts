@@ -7,6 +7,7 @@ import {
   FINDINGS_CAP,
   findingsOf,
   groupFindings,
+  incompleteReason,
   readMeasurement,
   type CheckedPane,
   type CheckResult,
@@ -30,7 +31,9 @@ import { RouteError } from '../route-error'
  *
  * Each run is compared with the previous run of the same pane, so the log says what is
  * new (`layout.found`) and what is gone (`layout.resolved`). A skipped pane keeps its
- * previous findings: not being able to look is not the same as finding nothing.
+ * previous findings: not being able to look is not the same as finding nothing. An
+ * incomplete pane, whose detector stopped at its limit, reports what it found and resolves
+ * nothing, because what it did not reach was not looked at either.
  */
 
 /** What asking a pane's page to evaluate the detector came to. */
@@ -114,8 +117,17 @@ export class CheckService {
     const findings: Finding[] = []
     const panes: CheckedPane[] = runs.map(({ pane: { id, name }, run }) => {
       if (!run.ok) return { pane: id, name, outcome: 'skipped', reason: run.reason }
-      this.record(id, run.findings, runNumber)
+      this.record(id, run.findings, runNumber, run.incomplete !== null)
       findings.push(...run.findings)
+      if (run.incomplete !== null) {
+        return {
+          pane: id,
+          name,
+          outcome: 'incomplete',
+          findings: run.findings.length,
+          reason: run.incomplete
+        }
+      }
       return { pane: id, name, outcome: 'checked', findings: run.findings.length }
     })
     const { groups, truncated } = groupFindings(findings, project.panes, all ? null : FINDINGS_CAP)
@@ -128,17 +140,24 @@ export class CheckService {
     }
   }
 
-  /** Writes what changed in one pane since its last run, and remembers this one. */
-  private record(pane: string, findings: Finding[], run: number): void {
+  /**
+   * Writes what changed in one pane since its last run, and remembers this one. A partial
+   * run resolves nothing and keeps what it did not see, as a skipped one does.
+   */
+  private record(pane: string, findings: Finding[], run: number, partial: boolean): void {
     const previous = this.previous.get(pane)
     if (previous && previous.run > run) return
-    const { found, resolved } = diffFindings(previous?.findings ?? [], findings)
+    const diff = diffFindings(previous?.findings ?? [], findings)
+    const found = diff.found
+    const resolved = partial ? [] : diff.resolved
+    const kept = partial ? [...findings, ...diff.resolved] : findings
     for (const each of resolved) {
       this.dependencies.log.append(pane, {
         type: 'layout.resolved',
         id: each.id,
         kind: each.kind,
-        locator: each.locator
+        locator: each.locator,
+        ...(each.locatorTruncated ? { locatorTruncated: true as const } : {})
       })
     }
     for (const each of found) {
@@ -147,11 +166,12 @@ export class CheckService {
         id: each.id,
         kind: each.kind,
         locator: each.locator,
+        ...(each.locatorTruncated ? { locatorTruncated: true as const } : {}),
         overflow: each.overflow,
         message: each.description
       })
     }
-    this.previous.set(pane, { run, findings })
+    this.previous.set(pane, { run, findings: kept })
   }
 
   private async run(
@@ -159,7 +179,14 @@ export class CheckService {
     snapshot: StateSnapshot,
     expression: string
   ): Promise<
-    { ok: true; findings: Finding[]; invalidSelectors: string[] } | { ok: false; reason: string }
+    | {
+        ok: true
+        findings: Finding[]
+        invalidSelectors: string[]
+        /** Why the check of this pane is incomplete, or null when it is not. */
+        incomplete: string | null
+      }
+    | { ok: false; reason: string }
   > {
     const status = snapshot.panes[pane]
     if (!status || status.load === 'pending') return { ok: false, reason: 'still loading' }
@@ -189,7 +216,8 @@ export class CheckService {
     return {
       ok: true,
       findings: findingsOf(pane, measurement),
-      invalidSelectors: measurement.invalidSelectors
+      invalidSelectors: measurement.invalidSelectors,
+      incomplete: incompleteReason(measurement)
     }
   }
 }

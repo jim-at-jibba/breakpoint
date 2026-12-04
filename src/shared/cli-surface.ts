@@ -380,8 +380,9 @@ const FINDING_LABELS: Readonly<Record<FindingGroup['kind'], string>> = {
 
 /**
  * Findings grouped by kind + locator, with each pane they show in and its px; then what
- * was left out by the cap, and the panes that could not be checked. Locators are the
- * page's text, so they are printed and never interpreted.
+ * was left out by the cap, the panes checked only in part, and the panes that could not be
+ * checked. Locators are the page's text, so they are printed and never interpreted; one
+ * cut for length already ends in `…`.
  */
 function renderCheck(data: unknown): string {
   const result = data as Partial<CheckResult> | undefined
@@ -404,9 +405,12 @@ function renderCheck(data: unknown): string {
     lines.push(`… and ${truncated} more, past the first ${FINDINGS_CAP}: --verbose lists every one`)
   }
   for (const pane of panes) {
+    if (pane.outcome === 'incomplete') {
+      lines.push(`incomplete ${pane.name}: ${pane.reason}`)
+    }
     if (pane.outcome === 'skipped') lines.push(`skipped ${pane.name}: ${pane.reason}`)
   }
-  const checked = panes.filter((pane) => pane.outcome === 'checked').length
+  const checked = panes.filter((pane) => pane.outcome !== 'skipped').length
   const findings = result?.findings ?? 0
   const across = `${checked} ${checked === 1 ? 'pane' : 'panes'}`
   lines.push(

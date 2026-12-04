@@ -442,8 +442,8 @@ Pane entries are tagged with the pane's `id`:
 | `pane.geometryMismatch` | `expected`, `measured`, `message` | The pane's element is not drawn at its declared size times the zoom. Both sizes are `{ "width", "height" }` in screen pixels |
 | `pane.geometryMatched` | none | A mismatched pane is drawn at its declared size again |
 | `pane.destroyed` | none | The pane's page went away: the pane was removed, or another project opened |
-| `layout.found` | `id`, `kind`, `locator`, `overflow`, `message` | `breakpoint check` found something in the pane that its previous run there did not. `kind` is `page-overflow` or `element-overflow`, `overflow` is CSS pixels, and `message` is the one-line description |
-| `layout.resolved` | `id`, `kind`, `locator` | `breakpoint check` no longer finds something its previous run in the pane did |
+| `layout.found` | `id`, `kind`, `locator`, `overflow`, `message`, and `locatorTruncated` when the locator was cut | `breakpoint check` found something in the pane that its previous run there did not. `kind` is `page-overflow` or `element-overflow`, `overflow` is CSS pixels, and `message` is the one-line description |
+| `layout.resolved` | `id`, `kind`, `locator`, and `locatorTruncated` when the locator was cut | `breakpoint check` no longer finds something its previous run in the pane did |
 
 `url` is shortened like `path` and `message` when it is long, and named in `truncated`.
 
@@ -644,6 +644,12 @@ loading, whose page failed or crashed, or that could not be asked within five se
 listed as skipped with the reason, and is never a finding. The detectors run in an
 isolated world, so the page cannot see them, and they add nothing to it.
 
+A page with so much overflow that the detector reaches its limit of 1,000 overflowing
+elements stops there. That pane is listed as incomplete, with how far the check got, and
+its findings from the part it reached are still reported. Like a skipped pane, an
+incomplete one is never itself a finding and does not by itself change the exit code:
+`check` exits `1` only when there are findings.
+
 The output groups findings by kind and locator, with each pane they show in and how many
 CSS pixels it overflows there:
 
@@ -651,25 +657,30 @@ CSS pixels it overflows there:
 page overflow  :root  Mobile 22px
   widest in Mobile: .hero > img 22px
 element overflow  .pricing > p  Mobile 40px, Tablet 12px
+incomplete Wide: the check stopped at its limit of 1000 overflowing elements, after 4312 elements; the rest of the page was not checked
 skipped Desktop: still loading
-3 findings in 2 panes.
+3 findings in 3 panes.
 Cursor 118
 ```
 
 A locator is the element's `#id` if it is unique, else its `[data-testid="…"]`, else the
 shortest CSS path that names only it. The locator comes from the page, so treat it as
-text rather than as something to run.
+text rather than as something to run. A locator longer than 200 characters is shown cut
+to 200, ending in `…`; the finding's identity is still the whole locator, so two elements
+whose locators differ only past the cut are separate findings with separate IDs.
 
 With `--json` the payload is
 `{ "cursor", "findings", "groups": [ … ], "truncated", "panes": [ … ] }`. `findings` is
 the count in every pane. Each group is `{ "kind", "locator", "panes": [ … ] }`, `kind`
-being `page-overflow` or `element-overflow`, and each pane in it is
+being `page-overflow` or `element-overflow`. A group, offender or log entry whose
+`locator` was cut also carries `"locatorTruncated": true`. Each pane in a group is
 `{ "pane", "name", "id", "overflow", "box": { "x", "y", "width", "height" } }`, with
 `offenders` — `{ "locator", "overflow" }`, the widest first — on a page overflow. `id` is
 that finding's ID: a hash of kind, pane and locator, so the same bug in the same pane
 keeps it from run to run. Groups stop at 20, with how many more there were in
 `truncated`; `--verbose` lists them all. Each entry in `panes` is
-`{ "pane", "name", "outcome": "checked", "findings" }` or
+`{ "pane", "name", "outcome": "checked", "findings" }`,
+`{ "pane", "name", "outcome": "incomplete", "findings", "reason" }` or
 `{ "pane", "name", "outcome": "skipped", "reason" }`. `cursor` is the log's position after
 the run's own entries. `--json` prints the result whatever the exit code.
 
@@ -677,7 +688,8 @@ Each run writes what changed since that pane's previous run to the event log: a
 `layout.found` entry for a finding that is new and a `layout.resolved` entry for one that
 is gone, both carrying its `id`, `kind` and `locator`. `breakpoint changes --since` reports
 both. A skipped pane keeps its findings: not being able to look is not the same as
-finding nothing.
+finding nothing. An incomplete pane writes what it found and resolves nothing, for the
+same reason.
 
 `check` never starts the app. When Breakpoint is not running it exits `3` with
 `APP_NOT_RUNNING` straight away, as every command does under `--no-launch`. A git hook

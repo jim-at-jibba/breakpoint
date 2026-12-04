@@ -1151,6 +1151,32 @@ describe('checking the layout from a terminal', () => {
     expect(text).toContain('Cursor 42')
   })
 
+  it('lists an incomplete pane, which by itself never fails the check', () => {
+    const incomplete: CheckResult = {
+      cursor: 7,
+      findings: 0,
+      groups: [],
+      truncated: 0,
+      panes: [
+        {
+          pane: 'm',
+          name: 'Mobile',
+          outcome: 'incomplete',
+          findings: 0,
+          reason: 'the check stopped at its limit of 1000 overflowing elements, after 4312 elements'
+        },
+        { pane: 't', name: 'Tablet', outcome: 'checked', findings: 0 }
+      ]
+    }
+    const text = check.render(incomplete)
+    expect(text).toContain(
+      'incomplete Mobile: the check stopped at its limit of 1000 overflowing elements, after 4312 elements'
+    )
+    expect(text).toContain('No findings in 2 panes.')
+    expect(check.exitCode?.(incomplete)).toBe(0)
+    expect(check.exitCode?.({ ...incomplete, findings: 1 })).toBe(1)
+  })
+
   it('says so when it is clean', () => {
     const clean: CheckResult = { cursor: 1, findings: 0, groups: [], truncated: 0, panes: [] }
     expect(check.render(clean)).toBe('No findings in 0 panes.\nCursor 1')

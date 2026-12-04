@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEFAULT_CONSOLE_DISPLAY } from '../../shared/console-floor'
 import { EventLog, type Entry } from '../../shared/event-log'
-import type { Measurement } from '../../shared/layout-check'
+import { findingId, showLocator, type Measurement } from '../../shared/layout-check'
 import { DEFAULT_PANEL } from '../../shared/panel'
 import { initialPaneStatus, type PaneStatus } from '../../shared/panes'
 import { createProject, type Project } from '../../shared/project'
@@ -50,7 +50,8 @@ function page(width: number, elementWidth: number): Measurement {
             }
           ]
         : [],
-    invalidSelectors: []
+    invalidSelectors: [],
+    stoppedEarly: null
   }
 }
 
@@ -206,6 +207,77 @@ describe('a check', () => {
     expect(changes(before)).toEqual([])
   })
 
+  it('reports a pane whose detector stopped early as incomplete, keeping its findings', async () => {
+    const { service, answer, changes } = harness()
+    answer(mobile.id, { ...page(390, 420), stoppedEarly: { visited: 4312 } })
+    answer(tablet.id, page(820, 820))
+    answer(desktop.id, page(1440, 1440))
+    const result = await service.check()
+    expect(result.panes[0]).toEqual({
+      pane: mobile.id,
+      name: mobile.name,
+      outcome: 'incomplete',
+      findings: 1,
+      reason: expect.stringContaining('after 4312 elements')
+    })
+    expect(result.panes.slice(1).map((pane) => pane.outcome)).toEqual(['checked', 'checked'])
+    expect(result.findings).toBe(1)
+    expect(result.groups.map((group) => group.kind)).toEqual(['page-overflow'])
+    expect(changes().map((entry) => entry.type)).toEqual(['layout.found'])
+  })
+
+  it('counts an incomplete pane with nothing found as no finding', async () => {
+    const { service, answer } = harness()
+    answer(mobile.id, { ...page(390, 390), stoppedEarly: { visited: 9000 } })
+    const result = await service.check({ pane: mobile.id })
+    expect(result.findings).toBe(0)
+    expect(result.panes[0]).toMatchObject({ outcome: 'incomplete', findings: 0 })
+  })
+
+  it('resolves nothing from an incomplete check, since it did not look everywhere', async () => {
+    const { service, answer, changes, log } = harness()
+    answer(mobile.id, page(390, 420))
+    await service.check({ pane: mobile.id })
+    answer(mobile.id, { ...page(390, 390), stoppedEarly: { visited: 9000 } })
+    const partial = log.cursor
+    await service.check({ pane: mobile.id })
+    expect(changes(partial)).toEqual([])
+    answer(mobile.id, page(390, 390))
+    const complete = log.cursor
+    await service.check({ pane: mobile.id })
+    expect(changes(complete).map((entry) => entry.type)).toEqual(['layout.resolved'])
+  })
+
+  it('logs a long locator as shown, flagged, under the whole locator’s ID', async () => {
+    const { service, answers, changes } = harness()
+    const locator = 'main > ' + 'div.wrapper > '.repeat(30) + 'p'
+    const measured: Measurement = {
+      ...page(390, 390),
+      candidates: [
+        {
+          parent: null,
+          locator,
+          box: { x: 0, y: 0, width: 200, height: 10 },
+          container: { x: 0, y: 0, width: 100, height: 100 },
+          axes: 'both'
+        }
+      ]
+    }
+    answers.set(mobile.id, async () => ({ ok: true, value: measured }))
+    const result = await service.check({ pane: mobile.id })
+    expect(result.groups[0]).toMatchObject({
+      locator: showLocator(locator).locator,
+      locatorTruncated: true
+    })
+    expect(result.groups[0].panes[0].id).toBe(findingId('element-overflow', mobile.id, locator))
+    expect(changes()[0]).toMatchObject({
+      type: 'layout.found',
+      id: findingId('element-overflow', mobile.id, locator),
+      locator: showLocator(locator).locator,
+      locatorTruncated: true
+    })
+  })
+
   it('caps the groups unless asked for all', async () => {
     const { service, answers } = harness()
     const many: Measurement = {
@@ -218,7 +290,8 @@ describe('a check', () => {
         container: null,
         axes: 'x' as const
       })),
-      invalidSelectors: []
+      invalidSelectors: [],
+      stoppedEarly: null
     }
     answers.set(mobile.id, async () => ({ ok: true, value: many }))
     const capped = await service.check({ pane: mobile.id })

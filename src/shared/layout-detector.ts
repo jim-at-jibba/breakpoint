@@ -34,7 +34,10 @@ import {
  * written once. Each is self-contained for that reason.
  */
 
-/** The most candidates one page reports. Past it a page is more overflow than layout. */
+/**
+ * The most candidates one page reports. Past it a page is more overflow than layout, and
+ * the detector stops and says how far it got, so the pane is `incomplete` rather than a pass.
+ */
 export const MAX_CANDIDATES = 1_000
 
 /** The isolated world the detector runs in, named so it is recognisable in DevTools. */
@@ -131,8 +134,10 @@ function detect(
     parent: number | null
   }
   const stack: Visit[] = [{ element: root, flow: null, absolute: null, parent: null }]
+  let visited = 0
   while (stack.length > 0 && candidates.length < input.maxCandidates) {
     const { element, flow, absolute, parent } = stack.pop()!
+    visited += 1
     if (ignored(element)) continue
     const style = getComputedStyle(element)
     if (style.display === 'none') continue
@@ -189,7 +194,9 @@ function detect(
   const viewportX = rootX === 'visible' && doc.body ? getComputedStyle(doc.body).overflowX : rootX
   const scrollWidth =
     viewportX === 'hidden' || viewportX === 'clip' ? viewport.width : root.scrollWidth
-  return { viewport, scrollWidth, candidates, invalidSelectors }
+  // Anything left to visit is what the limit kept the detector from checking.
+  const stoppedEarly = stack.length > 0 ? { visited } : null
+  return { viewport, scrollWidth, candidates, invalidSelectors, stoppedEarly }
 }
 
 /**

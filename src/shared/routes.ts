@@ -164,7 +164,9 @@ export interface RouteSignatures {
    * agent loop runs `project.settle` before it — and checks what the panes show now.
    *
    * A pane still loading, whose page failed or crashed, or that could not be asked is
-   * `skipped` with a reason, and is never a finding. Each run writes `layout.found` and
+   * `skipped` with a reason, and is never a finding. A pane whose detector reached its limit
+   * is `incomplete` with how far it got, its findings from that part still reported; that
+   * is not a finding either. Each run writes `layout.found` and
    * `layout.resolved` entries for what changed since the pane's previous run. Groups are
    * capped at `FINDINGS_CAP` with the rest counted in `truncated`, unless `all` is true.
    *
