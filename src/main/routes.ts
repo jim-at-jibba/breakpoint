@@ -18,6 +18,7 @@ import {
 } from '../shared/routes'
 import { MAX_EXPANSION_DEPTH } from '../shared/console'
 import { MAX_SETTLE_TIMEOUT_MS } from '../shared/settle'
+import { MAX_LOCATOR_LENGTH } from '../shared/layout-check'
 import { isThemePreference } from '../shared/theme'
 import { isPanelSide, isPanelSize } from '../shared/panel'
 import { expandUrl } from '../shared/urls'
@@ -651,6 +652,27 @@ function expectCheckRequest(raw: unknown): ParamsOk<'layout.check'> | ParamsBad 
   return { ok: true, params }
 }
 
+const LOCATE_SHAPE = 'this route takes { pane, locator }'
+
+function expectLocateRequest(raw: unknown): ParamsOk<'layout.locate'> | ParamsBad {
+  const request = asParams(raw)
+  if (!request) return { ok: false, message: LOCATE_SHAPE }
+  const unknown = unknownFields(request, ['pane', 'locator'])
+  if (unknown.length > 0)
+    return { ok: false, message: `${LOCATE_SHAPE}, not ${unknown.join(', ')}` }
+  const { pane, locator } = request
+  if (typeof pane !== 'string' || pane.length === 0) {
+    return { ok: false, message: 'pane must be a non-empty string' }
+  }
+  if (typeof locator !== 'string' || locator.length === 0 || locator.length > MAX_LOCATOR_LENGTH) {
+    return {
+      ok: false,
+      message: `locator must be a non-empty string of at most ${MAX_LOCATOR_LENGTH} characters`
+    }
+  }
+  return { ok: true, params: { pane, locator } }
+}
+
 export interface DispatchResult {
   response: RouteResponse
   afterRespond?: () => void
@@ -666,7 +688,10 @@ export type Dispatch = (request: RouteRequest, context: RouteContext) => Promise
 export interface Services {
   app: AppService
   certificates: CertificateService
-  /** What `layout.check` runs. Its own service: a check reads the panes, the repo and the log. */
+  /**
+   * What `layout.check` and `layout.locate` run. Its own service: a check reads the panes,
+   * the repo and the log.
+   */
   check: CheckService
   log: EventLog
   panes: PaneService
@@ -730,6 +755,10 @@ export function createRouteTable(services: Services): RouteTable {
     'layout.check': {
       parseParams: expectCheckRequest,
       handle: async (request) => ({ payload: await services.check.check(request) })
+    },
+    'layout.locate': {
+      parseParams: expectLocateRequest,
+      handle: async (request) => ({ payload: await services.check.locate(request) })
     },
     'log.read': {
       parseParams: expectLogRead,

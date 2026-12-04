@@ -8,19 +8,21 @@ import {
   findingsOf,
   groupFindings,
   incompleteReason,
+  readBox,
   readMeasurement,
+  type Box,
   type CheckedPane,
   type CheckResult,
   type Finding
 } from '../../shared/layout-check'
-import { detectorExpression } from '../../shared/layout-detector'
+import { detectorExpression, locateExpression } from '../../shared/layout-detector'
 import {
   EMPTY_REPO_CONFIG,
   parseRepoConfig,
   REPO_CONFIG_FILE,
   type RepoConfig
 } from '../../shared/repo-config'
-import type { CheckRequest } from '../../shared/routes'
+import type { CheckRequest, LocateRequest } from '../../shared/routes'
 import type { StateSnapshot } from '../../shared/state'
 import { RouteError } from '../route-error'
 
@@ -78,6 +80,22 @@ export class CheckService {
   private nextRun = 0
 
   constructor(private readonly dependencies: CheckDependencies) {}
+
+  /**
+   * Where the element a finding names is now in one pane (#114), or null when it names no
+   * one element or the pane could not be asked. Writes nothing: locating is not a check.
+   */
+  async locate({ pane, locator }: LocateRequest): Promise<{ box: Box | null }> {
+    const snapshot = this.dependencies.snapshot()
+    const { project } = snapshot
+    if (!project)
+      throw new RouteError('PROJECT_NOT_OPEN', 'no project is open, so nothing can be located')
+    if (!project.panes.some((each) => each.id === pane)) {
+      throw new RouteError('PANE_NOT_FOUND', `the open project has no pane ${pane}`)
+    }
+    const probed = await this.ask(pane, snapshot, locateExpression(locator))
+    return { box: probed.ok ? readBox(probed.value) : null }
+  }
 
   async check({ pane, all }: CheckRequest = {}): Promise<CheckResult> {
     const snapshot = this.dependencies.snapshot()
@@ -188,6 +206,28 @@ export class CheckService {
       }
     | { ok: false; reason: string }
   > {
+    const probed = await this.ask(pane, snapshot, expression)
+    if (!probed.ok) return probed
+    const measurement = readMeasurement(probed.value)
+    if (!measurement)
+      return { ok: false, reason: 'the check answered with something it could not read' }
+    return {
+      ok: true,
+      findings: findingsOf(pane, measurement),
+      invalidSelectors: measurement.invalidSelectors,
+      incomplete: incompleteReason(measurement)
+    }
+  }
+
+  /**
+   * Evaluates `expression` in one pane's isolated world, within the pane timeout. A pane
+   * still loading, whose page failed, that threw or that did not answer in time answers why.
+   */
+  private async ask(
+    pane: string,
+    snapshot: StateSnapshot,
+    expression: string
+  ): Promise<ProbeResult> {
     const status = snapshot.panes[pane]
     if (!status || status.load === 'pending') return { ok: false, reason: 'still loading' }
     if (status.load === 'failed') return { ok: false, reason: 'its page failed to load' }
@@ -200,24 +240,13 @@ export class CheckService {
         timeout
       )
     })
-    let probed: ProbeResult
     try {
-      probed = await Promise.race([this.dependencies.probe(pane, expression), deadline])
+      return await Promise.race([this.dependencies.probe(pane, expression), deadline])
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      probed = { ok: false, reason: `the check could not run: ${message}` }
+      return { ok: false, reason: `the check could not run: ${message}` }
     } finally {
       clearTimeout(timer)
-    }
-    if (!probed.ok) return probed
-    const measurement = readMeasurement(probed.value)
-    if (!measurement)
-      return { ok: false, reason: 'the check answered with something it could not read' }
-    return {
-      ok: true,
-      findings: findingsOf(pane, measurement),
-      invalidSelectors: measurement.invalidSelectors,
-      incomplete: incompleteReason(measurement)
     }
   }
 }

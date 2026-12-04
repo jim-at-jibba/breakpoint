@@ -707,6 +707,12 @@ exit "$status"
 With nothing open it exits `1` with `PROJECT_NOT_OPEN`, and `--pane` naming a pane the
 project does not have exits `1` with `PANE_NOT_FOUND`.
 
+In the app, the panel's **Layout** tab runs the same check when you press Refresh, and
+lists the same groups `check --json` prints, each with a chip per pane in that pane's
+colour; the tab's badge is the number of findings. It never checks by itself. Clicking a
+finding briefly outlines the element in each pane it shows in, at wherever it is now —
+for a page overflow, its widest offenders — and the outline goes away on its own.
+
 ### `breakpoint quit`
 
 Shuts the app down cleanly, releasing the single-instance lock.
@@ -892,6 +898,7 @@ Every route is reachable from every surface; there is no window-only behaviour.
 | `certificates.forget` | `{ "host": "staging.example.com", "fingerprint": "sha256/…" }` | the same | the window, the socket |
 | `certificates.list` | none | the same | the socket |
 | `layout.check` | `{ "pane": id, "all": true }`, each optional: `pane` checks that pane alone, `all` lifts the cap of 20 groups | `{ "cursor", "findings", "groups": [ … ], "truncated", "panes": [ … ] }`, as `breakpoint check` describes. Writes `layout.found` and `layout.resolved` entries; nothing open is `PROJECT_NOT_OPEN`, a pane the project does not have is `PANE_NOT_FOUND`, and a `.breakpoint.json` it will not use is `CONFIG_UNREADABLE` | `breakpoint check` |
+| `layout.locate` | `{ "pane": id, "locator": "#banner" }`: a locator a finding named | `{ "box": { "x", "y", "width", "height" } }`: where that element is now in the pane's viewport, in CSS pixels. `box` is `null` when the locator names nothing, more than one element or one with no size, or when the pane could not be asked; none of those fails the call. Asked in an isolated world, adds nothing to the page and writes nothing to the log. It is where the Layout tab draws its highlight when you click a finding. No command reaches it | the window, the socket |
 | `log.read` | `{ "since": 12, "within": 300000, "pane": id, "level": "warn", "errors": true, "changes": true }`, each optional; none for the whole log. `within` is milliseconds; `errors` refuses `level` beside it; `changes` reads only changes, and narrows the others rather than replacing them | `{ "entries": [], "cursor": n, "droppedBefore"? }` | `breakpoint logs`, `breakpoint changes` |
 | `panes.add` | `{ "preset": "mobile" }`, or `{ "width": 390, "height": 844 }` | `{ "pane": { … }, "index": n }`: the pane with its `status`, and where it was put | the window, the socket |
 | `panes.evaluate` | `{ "expression": "innerWidth", "pane": id }`; `pane` is optional, and without it every pane is asked. Top-level `await` resolves | `{ "results": [{ "pane", "outcome", "text" }] }`: one per pane asked, in the project's order. `outcome` is `value`, `thrown` when the expression threw, or `failed` when the pane could not be asked, such as with no attachment or no answer within 10 seconds; none of them fails the call. `text` is the answer as the console prints it. Nothing is written to the log. No command reaches it yet: `breakpoint eval` arrives with the Evaluate tier | the window, the socket |

@@ -155,6 +155,7 @@
   --bp-dur-instant: 70ms;   /* hover, press                               */
   --bp-dur-fast: 130ms;     /* popover in, tab change                     */
   --bp-dur-flash: 600ms;    /* error-count flash decay                    */
+  --bp-dur-highlight: 1600ms; /* inspect highlight: held, then gone         */
   --bp-ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
@@ -376,6 +377,13 @@ a:hover { color: var(--bp-accent); }
    nothing over --bp-dur-flash. */
 @keyframes bp-flash {
   0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* The transient inspect highlight: held for most of --bp-dur-highlight, then faded, and
+   removed when the animation ends, so it goes away on its own. */
+@keyframes bp-highlight {
+  0%, 75% { opacity: 1; }
   100% { opacity: 0; }
 }
 

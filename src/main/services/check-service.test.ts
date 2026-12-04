@@ -363,3 +363,39 @@ describe('the repo config on disk', () => {
     })
   })
 })
+
+describe('locating an element', () => {
+  it('answers where the element is now, asked with the locator as data', async () => {
+    const { service, answers, expressions, changes } = harness()
+    const box = { x: 0, y: 12, width: 600, height: 40 }
+    answers.set(mobile.id, async () => ({ ok: true, value: box }))
+    expect(await service.locate({ pane: mobile.id, locator: '#banner' })).toEqual({ box })
+    expect(expressions[0]).toContain(JSON.stringify('#banner'))
+    expect(changes()).toEqual([])
+  })
+
+  it('answers null for nothing found, an unreadable answer, or a pane it cannot ask', async () => {
+    const statuses = {
+      [mobile.id]: LOADED,
+      [tablet.id]: { ...LOADED, load: 'pending' as const },
+      [desktop.id]: LOADED
+    }
+    const { service, answers } = harness({ statuses })
+    answers.set(mobile.id, async () => ({ ok: true, value: null }))
+    answers.set(desktop.id, async () => ({ ok: true, value: { x: 'no' } }))
+    for (const pane of [mobile.id, tablet.id, desktop.id]) {
+      expect(await service.locate({ pane, locator: '.a' })).toEqual({ box: null })
+    }
+    answers.set(mobile.id, () => new Promise(() => {}))
+    expect(await service.locate({ pane: mobile.id, locator: '.a' })).toEqual({ box: null })
+  })
+
+  it('refuses with nothing open, or a pane the project does not have', async () => {
+    await expect(
+      harness({ project: null }).service.locate({ pane: mobile.id, locator: '.a' })
+    ).rejects.toMatchObject({ code: 'PROJECT_NOT_OPEN' })
+    await expect(harness().service.locate({ pane: 'nope', locator: '.a' })).rejects.toMatchObject({
+      code: 'PANE_NOT_FOUND'
+    })
+  })
+})

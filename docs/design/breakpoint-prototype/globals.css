@@ -95,6 +95,7 @@
   --bp-dur-instant: 70ms;   /* hover, press                               */
   --bp-dur-fast: 130ms;     /* popover in, tab change                     */
   --bp-dur-flash: 600ms;    /* error-count flash decay                    */
+  --bp-dur-highlight: 1600ms; /* inspect highlight: held, then gone         */
   --bp-ease: cubic-bezier(0.2, 0, 0, 1);
 }
 

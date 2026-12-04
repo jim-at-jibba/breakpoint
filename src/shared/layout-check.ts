@@ -546,3 +546,10 @@ function isBox(value: unknown): value is Box {
   const { x, y } = value as unknown as Record<string, unknown>
   return isFiniteNumber(x) && isFiniteNumber(y)
 }
+
+/** A box read from a page, or null when what came back is not one. */
+export function readBox(value: unknown): Box | null {
+  if (!isBox(value)) return null
+  const { x, y, width, height } = value
+  return { x, y, width, height }
+}
