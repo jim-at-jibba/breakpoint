@@ -291,7 +291,7 @@ and briefly show “Copied · Reveal” in the toolbar.
 1. **Optional.** With agent access off (the default), the app has no open sockets beyond the CLI's launch channel, no Agent tab, no toolbar chips and no agent wording in menus. Layout checks, composite screenshots and context packets are still there, because they are useful to a human too: "Send to agent" simply becomes "Copy as Markdown".
 2. **Parity.** UI actions and agent tools call the same main-process service layer. A feature is not done until it has a tool.
 3. **Text before pixels.** Structured answers first. Images are opt-in, downscaled and composited.
-4. **Cursor-based.** Every log entry, request, navigation and layout finding has a monotonic ID. Agents poll with `since` and get only what is new.
+4. **Cursor-based.** Every log entry has a monotonic cursor. A finding keeps its stable ID; the entries that report it found or resolved each get their own cursor. Agents poll with `since` and get only what is new.
 5. **Compact by default.** Deduped across panes, truncated with explicit markers, source-mapped to repo paths. Verbose is a flag.
 6. **Shared view.** The agent uses the developer's panes and sessions, visibly.
 7. **Scoped.** The agent can only reach the project's allowed origins. Page content is always treated as untrusted data.
@@ -436,7 +436,7 @@ Each finding carries pane, locator, box, a one-line description and a stable ID 
 The rules the P0 pair follow:
 
 - **What counts** ([ADR-0034](adr/0034-off-screen-and-descendants-are-not-findings.md)). Against the viewport, only horizontal overflow; a page overflow names up to 3 of the widest offenders. Against an ancestor, both axes, but only when it clips (`overflow: hidden | clip`); `scroll` and `auto` are deliberate scroll areas. An element with no overlap with the viewport, `display: none`, `visibility: hidden` or zero size is skipped. Only the outermost offender is reported. `data-breakpoint-ignore` on an element, or a selector in `layout.ignore` in `.breakpoint.json`, skips it and everything inside it. There are no severity levels.
-- **Identity** ([ADR-0033](adr/0033-a-finding-is-known-by-kind-pane-and-locator.md)). Kind + pane + locator, where the locator is `#id`, else `[data-testid=…]`, else the shortest unique CSS path. The stable ID is a hash of the three.
+- **Identity** ([ADR-0033](adr/0033-a-finding-is-known-by-kind-pane-and-locator.md)). Kind + pane + locator. Use the first selector that uniquely identifies the element in its pane: `#id`, then `[data-testid=…]`, then the shortest unique CSS path. The stable ID is a hash of the three.
 - **When** ([ADR-0032](adr/0032-checks-run-on-demand-and-resolved-is-worked-out-between-runs.md)). On demand only: `check`, `assert-clean` and the Layout tab's refresh, never on load or HMR, and without settling first. Each run writes `layout.found` and `layout.resolved` worked out against the previous run. A crashed or still-loading pane is reported `skipped` with a reason.
 - **Size** (§10). Output groups by kind and locator with the panes affected and each pane's overflow in px, capped at 20 with an explicit `truncated: n`; `--verbose` lifts the cap.
 

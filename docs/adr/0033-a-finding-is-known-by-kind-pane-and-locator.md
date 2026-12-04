@@ -12,8 +12,8 @@ across restarts. The box, the overflow in px and the description are what the fi
 not what it *is*: they are reported and may change from run to run without making it a new
 finding.
 
-The locator is the element's `#id` when it has one, otherwise its `[data-testid=…]`, otherwise
-the shortest CSS path that is unique in that pane's document. An id or test id is the author
+The locator is the first selector that matches only that element in the pane's document:
+its `#id`, then its `[data-testid=…]`, then the shortest unique CSS path. An id or test id is the author
 naming the element, and survives markup changes around it; a structural path is the fallback,
 and the shortest one moves the least when unrelated markup does.
 
