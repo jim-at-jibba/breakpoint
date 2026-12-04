@@ -42,6 +42,11 @@ jobs:
     # See issue #47. Deliberately NOT solved with `retries`, which would turn the
     # board green and hide exactly the launch and socket timing the agent story
     # depends on.
+    #
+    # The harness now kills any app a test leaves running (CLI-launched apps are
+    # detached, and a failed launch was never closed) and names it as a warning,
+    # and a failed launch reports the app's exit, stderr and the process table.
+    # Flip this off once runs are clean; until then those reports are the lead.
     continue-on-error: true
     runs-on: macos-latest
     # The suite launches real Electron processes, and #47 is about launches that

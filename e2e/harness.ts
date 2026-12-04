@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdtempSync, readlinkSync, rmSync } from 'node:fs'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -41,7 +41,16 @@ export class Sandbox {
     }
   }
 
-  dispose(): void {
+  /**
+   * An app the CLI started is
+   * detached and outlives the test that started it, so `closeApp` never sees it, and a
+   * launch that timed out was never handed to the test to close. Each one keeps its
+   * renderers and GPU process alive and slows every launch after it, until one
+   * misses its deadline (#47). They are killed here and named on stderr, so a leak
+   * shows up as the cause rather than as a timeout three tests later.
+   */
+  async dispose(): Promise<void> {
+    await reapStrays(this)
     // A just-quit app is still flushing its caches into here, so removal races it.
     rmSync(this.userDataDir, {
       recursive: true,
@@ -82,23 +91,79 @@ export async function launchApp(
   sandbox: Sandbox,
   switches: readonly string[] = []
 ): Promise<LaunchedApp> {
-  const app = await electron.launch({ args: [MAIN_ENTRY, ...switches], env: sandbox.env })
+  let app: ElectronApplication
+  try {
+    app = await electron.launch({
+      args: [MAIN_ENTRY, `--user-data-dir=${sandbox.userDataDir}`, ...switches],
+      env: sandbox.env
+    })
+  } catch (error) {
+    throw new Error(
+      `launch failed: ${error instanceof Error ? error.message : String(error)}\n` +
+        `${describeSocket(sandbox)}\nprocesses:\n${describeProcesses()}`,
+      { cause: error }
+    )
+  }
+  const child = app.process()
 
   let output = ''
-  app.process().stdout?.on('data', (chunk: Buffer) => {
+  let errors = ''
+  child.stdout?.on('data', (chunk: Buffer) => {
     output += chunk.toString()
   })
+  child.stderr?.on('data', (chunk: Buffer) => {
+    errors += chunk.toString()
+  })
 
-  await waitFor(() => existsSync(sandbox.socketPath), 'the app to open its socket')
-  await app.firstWindow()
-  await waitFor(
-    () =>
-      app.evaluate(({ BrowserWindow }) =>
+  /** An app that has already exited will not open a socket however long it is given. */
+  const stillRunning = (what: string): void => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(`the app exited (${describeExit(child)}) before ${what}`)
+    }
+  }
+
+  try {
+    await waitFor(() => {
+      stillRunning('opening its socket')
+      return existsSync(sandbox.socketPath)
+    }, 'the app to open its socket')
+    await app.firstWindow({ timeout: 20_000 * PATIENCE })
+    await waitFor(() => {
+      stillRunning('showing its window')
+      return app.evaluate(({ BrowserWindow }) =>
         BrowserWindow.getAllWindows().some((window) => window.isVisible())
-      ),
-    'the initial window to be shown'
-  )
+      )
+    }, 'the initial window to be shown')
+  } catch (error) {
+    // The test never gets a handle on an app whose launch failed, so nothing else would
+    // close it. The diagnosis is taken first, while the app is still there to describe.
+    const diagnosis = [
+      `launch failed: ${error instanceof Error ? error.message : String(error)}`,
+      `app process ${child.pid ?? '(no pid)'}: ${describeExit(child)}`,
+      describeSocket(sandbox),
+      `stderr:\n${tail(errors)}`,
+      `stdout:\n${tail(output)}`,
+      `processes:\n${describeProcesses()}`
+    ].join('\n')
+    await kill(child)
+    throw new Error(diagnosis, { cause: error })
+  }
   return { app, output: () => output }
+}
+
+function describeSocket(sandbox: Sandbox): string {
+  return `socket ${sandbox.socketPath}: ${existsSync(sandbox.socketPath) ? 'present' : 'absent'}`
+}
+
+function describeExit(child: ChildProcess): string {
+  if (child.signalCode !== null) return `killed by ${child.signalCode}`
+  if (child.exitCode !== null) return `exited with code ${child.exitCode}`
+  return 'still running'
+}
+
+function tail(text: string, lines = 40): string {
+  const kept = text.trimEnd().split('\n').slice(-lines).join('\n')
+  return kept === '' ? '  (nothing)' : kept
 }
 
 /**
@@ -107,19 +172,17 @@ export async function launchApp(
  * `SingletonLock` as `<host>-<pid>`, which is the only handle a test has on it.
  */
 export function isRunning(sandbox: Sandbox): boolean {
+  const pid = lockHolder(sandbox)
+  return pid !== undefined && alive(pid)
+}
+
+function lockHolder(sandbox: Sandbox): number | undefined {
   const lock = join(sandbox.userDataDir, 'SingletonLock')
-  let pid: number
   try {
-    pid = Number(readlinkSync(lock).split('-').pop())
+    const pid = Number(readlinkSync(lock).split('-').pop())
+    return Number.isInteger(pid) && pid > 0 ? pid : undefined
   } catch {
-    return false
-  }
-  if (!Number.isInteger(pid) || pid <= 0) return false
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
+    return undefined
   }
 }
 
@@ -145,14 +208,15 @@ export function waitForExit(launched: LaunchedApp, timeoutMs = 15_000 * PATIENCE
  * windows and waits for the process to exit — and on macOS closing the last window is
  * deliberately not a quit.
  */
-export async function closeApp(launched: LaunchedApp): Promise<void> {
+export async function closeApp(launched: LaunchedApp, timeoutMs?: number): Promise<void> {
   const child = launched.app.process()
-  const exited = waitForExit(launched)
+  const exited = waitForExit(launched, timeoutMs)
 
-  await launched.app.evaluate(({ app }) => app.quit()).catch(() => undefined)
-  await exited.catch(() => {
-    child.kill('SIGKILL')
-  })
+  // A suspended main process cannot acknowledge quit; its exit deadline still applies.
+  void launched.app.evaluate(({ app }) => app.quit()).catch(() => undefined)
+  // Killed, it still has to be gone before this returns: the sandbox is removed next,
+  // and the next test's launch should not have to share the machine with it.
+  await exited.catch(() => kill(child))
   // Deliberately no `app.close()`: the process is gone, and Playwright's close waits on
   // a protocol connection that went with it.
 }
@@ -214,4 +278,97 @@ export async function waitFor(
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
   throw new Error(`timed out after ${timeoutMs}ms waiting for ${what}`)
+}
+
+/**
+ * Kills an app and its helpers and waits until it is gone. Both Playwright and the CLI
+ * start the app as the leader of its own process group, so the group goes with it; a
+ * process that is not a leader falls back to being killed alone.
+ */
+async function kill(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return
+  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
+  signal(child.pid)
+  await exited
+}
+
+function signal(pid: number): void {
+  try {
+    process.kill(-pid, 'SIGKILL')
+  } catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error
+    }
+  }
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+interface ProcessRow {
+  pid: number
+  command: string
+}
+
+function processes(): ProcessRow[] {
+  const listing = execFileSync('ps', ['-Aww', '-o', 'pid=,command='], {
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024
+  })
+  return listing.split('\n').flatMap((line) => {
+    const match = /^\s*(\d+)\s+(.*)$/.exec(line)
+    return match ? [{ pid: Number(match[1]), command: match[2] }] : []
+  })
+}
+
+/**
+ * The main processes of this checkout's app: Playwright and the CLI both start it with
+ * the built entry as its script. Helpers name their `--type` and go with their main.
+ */
+function appProcesses(): ProcessRow[] {
+  return processes().filter(
+    (row) => row.command.includes(MAIN_ENTRY) && !row.command.includes('--type=')
+  )
+}
+
+/** What every app of this checkout and every Electron process is doing, for a failure report. */
+function describeProcesses(): string {
+  try {
+    const rows = processes().filter(
+      (row) => row.command.includes(MAIN_ENTRY) || /electron/i.test(row.command)
+    )
+    return rows.length === 0
+      ? '  (none)'
+      : rows.map((row) => `  ${row.pid} ${row.command.slice(0, 400)}`).join('\n')
+  } catch (error) {
+    return `  process listing unavailable: ${error instanceof Error ? error.message : String(error)}`
+  }
+}
+
+async function reapStrays(sandbox: Sandbox): Promise<void> {
+  const pid = lockHolder(sandbox)
+  const marker = ` --user-data-dir=${sandbox.userDataDir} `
+  const strays = appProcesses().filter(
+    (row) => row.pid === pid || `${row.command} `.includes(marker)
+  )
+  if (strays.length === 0) return
+
+  console.warn(
+    `e2e: ${strays.length} app(s) still running after the test that owned ${sandbox.userDataDir}, killing them:\n` +
+      strays.map((row) => `  ${row.pid} ${row.command.slice(0, 400)}`).join('\n')
+  )
+  for (const stray of strays) signal(stray.pid)
+  await waitFor(
+    () => strays.every((stray) => !alive(stray.pid)),
+    `killed apps ${strays.map((stray) => stray.pid).join(', ')} to exit`
+  )
 }
