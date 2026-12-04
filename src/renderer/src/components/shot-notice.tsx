@@ -17,7 +17,7 @@ export function ShotNoticeView({
   notice: ShotNotice | null
 }): React.JSX.Element | null {
   const [seen, setSeen] = useState(() => notice?.id ?? 0)
-  const [missing, setMissing] = useState<number | null>(null)
+  const [revealError, setRevealError] = useState<{ id: number; message: string } | null>(null)
   const showing = notice !== null && notice.id > seen
 
   useEffect(() => {
@@ -45,8 +45,17 @@ export function ShotNoticeView({
   }
 
   const reveal = async (): Promise<void> => {
-    const response = await window.breakpoint.invoke('shot.reveal', undefined)
-    setMissing(response.ok && response.data.revealed ? null : notice.id)
+    try {
+      const response = await window.breakpoint.invoke('shot.reveal', undefined)
+      if (!response.ok) throw new Error(response.error.message)
+      if (!response.data.revealed) {
+        const message = response.data.path === null ? 'no screenshot to reveal' : 'file is gone'
+        setRevealError({ id: notice.id, message })
+      }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      setRevealError({ id: notice.id, message: `could not reveal: ${reason}` })
+    }
   }
 
   return (
@@ -57,14 +66,14 @@ export function ShotNoticeView({
       title={notice.path}
       className="flex flex-none items-center gap-[var(--bp-space-2)] text-[length:var(--bp-text-sm)] whitespace-nowrap text-[color:var(--bp-ink-muted)]"
     >
-      {missing === notice.id ? 'Copied · file is gone' : 'Copied'}
-      {missing !== notice.id && (
+      {revealError?.id === notice.id ? `Copied · ${revealError.message}` : 'Copied'}
+      {revealError?.id !== notice.id && (
         <>
           <span aria-hidden>·</span>
           <button
             type="button"
             data-testid="shot-reveal"
-            onClick={() => void reveal().catch(() => setMissing(notice.id))}
+            onClick={() => void reveal()}
             className="rounded-[var(--bp-radius-xs)] text-[color:var(--bp-accent-ink)] hover:underline"
           >
             Reveal

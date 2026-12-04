@@ -373,6 +373,26 @@ test('the pane header copies a pane to the clipboard, and Reveal shows its file'
   }
 })
 
+test('Reveal reports a file manager failure even when the PNG exists', async () => {
+  const { page } = await openFixture()
+  await launched!.app.evaluate(({ shell }) => {
+    shell.showItemInFolder = () => {
+      throw new Error('file manager unavailable')
+    }
+  })
+  await page.getByTestId('pane-screenshot').first().click()
+  const notice = page.getByTestId('shot-notice')
+  const reveal = page.getByTestId('shot-reveal')
+  await expect(reveal).toBeVisible()
+  const path = await notice.getAttribute('title')
+  try {
+    await reveal.click()
+    await expect(notice).toContainText('could not reveal: file manager unavailable')
+  } finally {
+    if (path) rmSync(path, { force: true })
+  }
+})
+
 test('⌘⇧S copies the composite to the clipboard through the menu', async () => {
   const { page } = await openFixture()
   await launched!.app.evaluate(async ({ clipboard }) => clipboard.writeText('before'))

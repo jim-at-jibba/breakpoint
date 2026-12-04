@@ -313,12 +313,20 @@ if (!hasSingleInstanceLock) {
       notice: () => appService.shotNotice(),
       reveal: async (path) => {
         // Asked first: the file manager given a path that is gone opens somewhere else.
-        const exists = await access(path).then(
-          () => true,
-          () => false
-        )
-        if (exists) shell.showItemInFolder(path)
-        return exists
+        try {
+          await access(path)
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            'code' in error &&
+            (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+          ) {
+            return false
+          }
+          throw error
+        }
+        shell.showItemInFolder(path)
+        return true
       }
     })
     const check = new CheckService({
