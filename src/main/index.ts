@@ -24,6 +24,7 @@ import { CertificateStore } from './services/certificate-store'
 import { CertificateHost } from './certificate-host'
 import { PaneService } from './services/pane-service'
 import { SettleService } from './services/settle-service'
+import { AssertCleanService } from './services/assert-clean-service'
 import { CheckService, loadRepoConfig } from './services/check-service'
 import { RequestTracker } from './request-tracker'
 import { PresetService } from './services/preset-service'
@@ -270,6 +271,10 @@ if (!hasSingleInstanceLock) {
     dispatch = createDispatch(
       createRouteTable({
         app: appService,
+        assertClean: new AssertCleanService({
+          check: (request) => check.check(request),
+          log
+        }),
         certificates,
         check,
         log,

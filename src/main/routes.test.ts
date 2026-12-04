@@ -925,3 +925,47 @@ describe('layout.check', () => {
     }
   )
 })
+
+describe('project.assertClean', () => {
+  function assertDispatcher(): { dispatch: Dispatch; assertClean: ReturnType<typeof vi.fn> } {
+    const assertClean = vi.fn().mockResolvedValue({ clean: true })
+    return {
+      dispatch: createDispatch(
+        createRouteTable({ assertClean: { assertClean } } as unknown as Services)
+      ),
+      assertClean
+    }
+  }
+
+  it.each([
+    [undefined, {}],
+    [{}, {}],
+    [{ since: 12 }, { since: 12 }],
+    [{ within: 60000 }, { within: 60000 }],
+    [
+      { since: 0, all: true },
+      { since: 0, all: true }
+    ]
+  ])('hands %j to the service as %j', async (params, request) => {
+    const { dispatch, assertClean } = assertDispatcher()
+    const { response } = await dispatch(
+      { id: '1', route: 'project.assertClean', params },
+      { surface: 'cli' }
+    )
+    expect(response).toEqual({ id: '1', ok: true, data: { clean: true } })
+    expect(assertClean).toHaveBeenCalledWith(request)
+  })
+
+  it.each([{ since: -1 }, { since: 1.5 }, { within: 0 }, { all: 'yes' }, { pane: 'p' }, [12]])(
+    'refuses %j without reaching the service',
+    async (params) => {
+      const { dispatch, assertClean } = assertDispatcher()
+      const { response } = await dispatch(
+        { id: '1', route: 'project.assertClean', params },
+        { surface: 'cli' }
+      )
+      expect(response).toMatchObject({ ok: false, error: { code: 'INVALID_PARAMS' } })
+      expect(assertClean).not.toHaveBeenCalled()
+    }
+  )
+})

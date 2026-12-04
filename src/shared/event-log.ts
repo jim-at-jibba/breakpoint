@@ -597,7 +597,7 @@ export class EventLog {
     return () => this.listeners.delete(listener)
   }
 
-  read({ since = 0, within, pane, level, errors, changes }: ReadParams = {}): LogRead {
+  matchingEntries({ since = 0, within, pane, level, errors, changes }: ReadParams = {}): LogRead {
     const from = within === undefined ? -Infinity : this.now() - within
     const minSeverity = CONSOLE_LEVELS.indexOf(errors ? 'error' : (level ?? 'debug'))
     const matches = (entry: Entry): boolean => {
@@ -623,8 +623,13 @@ export class EventLog {
     entries.sort((left, right) => left.cursor - right.cursor)
 
     const dropped = since < evictedThrough ? { droppedBefore: evictedThrough + 1 } : {}
+    return { entries, cursor: this.position, ...dropped }
+  }
+
+  read(params: ReadParams = {}): LogRead {
+    const { entries, cursor: head, ...dropped } = this.matchingEntries(params)
     const carried: Entry[] = []
-    let bytes = jsonByteLength({ entries: [], cursor: this.position, ...dropped })
+    let bytes = jsonByteLength({ entries: [], cursor: head, ...dropped })
     for (const entry of entries) {
       if (carried.length === ENTRIES_PER_READ) break
       const readable = entryForRead(entry)
@@ -637,7 +642,7 @@ export class EventLog {
       bytes += addedBytes
     }
     const last = carried.at(-1)
-    const cursor = carried.length < entries.length && last ? last.cursor : this.position
+    const cursor = carried.length < entries.length && last ? last.cursor : head
 
     return Object.freeze({ entries: Object.freeze(carried), cursor, ...dropped })
   }
