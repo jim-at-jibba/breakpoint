@@ -1,5 +1,6 @@
 import {
   chooseLocator,
+  OVERFLOW_TOLERANCE_PX,
   overflowPast,
   shortestUniquePath,
   type Axes,
@@ -50,6 +51,7 @@ export const LAYOUT_WORLD = '__breakpoint_layout'
 interface DetectorInput {
   ignore: readonly string[]
   maxCandidates: number
+  tolerance: number
 }
 
 /** What bounds descendants outside scroll areas: the viewport (null) or a clipping box. */
@@ -136,14 +138,24 @@ function detect(
     flow: Bound
     absolute: Bound
     parent: number | null
-    /** Whether an ancestor is fixed: nothing inside it widens the document. */
-    fixed: boolean
+    canWiden: boolean
   }
-  const rtl = getComputedStyle(root).direction === 'rtl'
-  const stack: Visit[] = [{ element: root, flow: null, absolute: null, parent: null, fixed: false }]
+  const rootStyle = getComputedStyle(root)
+  const rtl = rootStyle.direction === 'rtl'
+  // The viewport takes body's overflow only when the root's is visible.
+  const viewportX =
+    rootStyle.overflowX === 'visible' && doc.body
+      ? getComputedStyle(doc.body).overflowX
+      : rootStyle.overflowX
+  const scrollWidth =
+    viewportX === 'hidden' || viewportX === 'clip' ? viewport.width : root.scrollWidth
+  const pageOverflows = scrollWidth - viewport.width > input.tolerance
+  const stack: Visit[] = [
+    { element: root, flow: null, absolute: null, parent: null, canWiden: pageOverflows }
+  ]
   let visited = 0
   while (stack.length > 0 && candidates.length < input.maxCandidates) {
-    const { element, flow, absolute, parent, fixed } = stack.pop()!
+    const { element, flow, absolute, parent, canWiden } = stack.pop()!
     visited += 1
     if (ignored(element)) continue
     const style = getComputedStyle(element)
@@ -151,7 +163,7 @@ function detect(
     const position = style.position
     const bound: Bound = position === 'fixed' ? null : position === 'absolute' ? absolute : flow
     let nearest = parent
-    const inFixed = fixed || position === 'fixed'
+    const canWidenPage = canWiden && position !== 'fixed'
     const rect = element.getBoundingClientRect()
     const drawn =
       style.display !== 'contents' &&
@@ -163,7 +175,10 @@ function detect(
     const across = rect.right > 0 && rect.left < viewport.width
     // Wholly past the edge the document scrolls towards, and able to widen it.
     const offscreen =
-      !across && bound === null && !inFixed && (rtl ? rect.right <= 0 : rect.left >= viewport.width)
+      canWidenPage &&
+      !across &&
+      bound === null &&
+      (rtl ? rect.right <= 0 : rect.left >= viewport.width)
     if (drawn && (across || offscreen) && element !== root && element !== doc.body) {
       const box = { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
       const overflow =
@@ -190,22 +205,17 @@ function detect(
     // block, so a clip that is not one passes it by.
     const childAbsolute = contains ? childFlow : absolute
     const children = Array.from(element.children)
+    const childrenCanWiden = canWidenPage && !/\b(paint|strict|content)\b/.test(style.contain)
     for (let index = children.length - 1; index >= 0; index -= 1) {
       stack.push({
         element: children[index],
         flow: childFlow,
         absolute: childAbsolute,
         parent: nearest,
-        fixed: inFixed
+        canWiden: childrenCanWiden
       })
     }
   }
-  // A page that hides its horizontal overflow does not scroll sideways, however wide its
-  // content: the viewport takes `html`'s overflow, or `body`'s when `html`'s is visible.
-  const rootX = getComputedStyle(root).overflowX
-  const viewportX = rootX === 'visible' && doc.body ? getComputedStyle(doc.body).overflowX : rootX
-  const scrollWidth =
-    viewportX === 'hidden' || viewportX === 'clip' ? viewport.width : root.scrollWidth
   // Anything left to visit is what the limit kept the detector from checking.
   const stoppedEarly = stack.length > 0 ? { visited } : null
   return { viewport, scrollWidth, candidates, invalidSelectors, stoppedEarly }
@@ -216,7 +226,11 @@ function detect(
  * project's ignore list and the helpers it shares with the pure module.
  */
 export function detectorExpression(ignore: readonly string[]): string {
-  const input: DetectorInput = { ignore, maxCandidates: MAX_CANDIDATES }
+  const input: DetectorInput = {
+    ignore,
+    maxCandidates: MAX_CANDIDATES,
+    tolerance: OVERFLOW_TOLERANCE_PX
+  }
   return `(${detect.toString()})(${JSON.stringify(input)}, ${chooseLocator.toString()}, ${shortestUniquePath.toString()}, ${overflowPast.toString()})`
 }
 

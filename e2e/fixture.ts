@@ -280,6 +280,7 @@ const LAYOUT_CASES: Readonly<Record<string, string>> = {
   }
 </style>
 <div class="row"><span class="label">Coupon</span><span class="code"></span><button class="apply">Apply</button></div>
+<div style="contain: paint; height: 20px"><span style="position: absolute; left: 200vw">Clipped</span></div>
 <nav class="drawer" style="position: fixed; top: 0; right: 0; width: 280px; height: 100vh;
   transform: translateX(100%); background: #333"><a href="#">Home</a></nav>`,
   clipped: `<style>
@@ -303,7 +304,8 @@ const LAYOUT_CASES: Readonly<Record<string, string>> = {
   body { overflow-x: hidden }
   .marquee { width: 2000px; height: 30px; background: #fc3 }
 </style>
-<div class="marquee" data-breakpoint-ignore></div>`
+<div class="marquee" data-breakpoint-ignore></div>
+<div style="position: absolute; left: 200vw; white-space: nowrap">${'<span>Hidden</span>'.repeat(1001)}</div>`
 }
 
 export const LAYOUT_PAGES: Readonly<Record<string, string>> = Object.fromEntries(
