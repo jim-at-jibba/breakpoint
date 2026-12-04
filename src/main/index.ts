@@ -26,6 +26,8 @@ import { PaneService } from './services/pane-service'
 import { SettleService } from './services/settle-service'
 import { ShotService } from './services/shot-service'
 import { writeShot } from './shot-file'
+import { AssertCleanService } from './services/assert-clean-service'
+import { CheckService, loadRepoConfig } from './services/check-service'
 import { RequestTracker } from './request-tracker'
 import { PresetService } from './services/preset-service'
 import { PresetStore } from './services/preset-store'
@@ -290,10 +292,21 @@ if (!hasSingleInstanceLock) {
           .toPNG(),
       write: writeShot
     })
+    const check = new CheckService({
+      snapshot: () => projects.snapshot(),
+      probe: (pane, expression) => host.probe(pane, expression),
+      config: () => loadRepoConfig(projects.repoPath()),
+      log
+    })
     dispatch = createDispatch(
       createRouteTable({
         app: appService,
+        assertClean: new AssertCleanService({
+          check: (request) => check.check(request),
+          log
+        }),
         certificates,
+        check,
         log,
         panes,
         presets,

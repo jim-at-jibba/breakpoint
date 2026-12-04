@@ -112,7 +112,7 @@ async function run(
       return await call(command.route, params, patience)
     } catch (error) {
       if (!(error instanceof CliError) || error.code !== 'APP_NOT_RUNNING') throw error
-      if (options.noLaunch) throw error
+      if (options.noLaunch || command.launches === false) throw error
 
       diagnose('no socket — starting the app')
       await launchApp(options)
@@ -185,9 +185,11 @@ async function waitForPanes(
 /** Writes the payload, and only the payload, to stdout. Returns the exit code. */
 function report(command: CliCommandSpec, response: RouteResponse, options: CliOptions): number {
   if (response.ok) {
-    const text = options.json ? JSON.stringify(response.data) : command.render(response.data)
+    const text = options.json
+      ? JSON.stringify(response.data)
+      : command.render(response.data, options)
     process.stdout.write(`${text}\n`)
-    return 0
+    return command.exitCode?.(response.data) ?? 0
   }
 
   // A failure has no payload, so stdout stays empty in both modes rather than carrying

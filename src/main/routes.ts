@@ -26,6 +26,8 @@ import { expandUrl } from '../shared/urls'
 import { RouteError } from './route-error'
 import { AppService } from './services/app-service'
 import { CertificateService } from './services/certificate-service'
+import { AssertCleanService } from './services/assert-clean-service'
+import { CheckService } from './services/check-service'
 import { PaneService } from './services/pane-service'
 import { PresetService } from './services/preset-service'
 import { ProjectService } from './services/project-service'
@@ -666,6 +668,60 @@ function expectShotRequest(raw: unknown): ParamsOk<'shot.take'> | ParamsBad {
   return { ok: true, params }
 }
 
+const CHECK_SHAPE = 'this route takes { pane, all }, each optional'
+
+function expectCheckRequest(raw: unknown): ParamsOk<'layout.check'> | ParamsBad {
+  if (raw === undefined || raw === null) return { ok: true, params: {} }
+  const request = asParams(raw)
+  if (!request) return { ok: false, message: CHECK_SHAPE }
+  const unknown = unknownFields(request, ['pane', 'all'])
+  if (unknown.length > 0) return { ok: false, message: `${CHECK_SHAPE}, not ${unknown.join(', ')}` }
+  const { pane, all } = request
+  const params: RouteParams<'layout.check'> = {}
+  if (pane !== undefined) {
+    if (typeof pane !== 'string' || pane.length === 0) {
+      return { ok: false, message: 'pane must be a non-empty string' }
+    }
+    params.pane = pane
+  }
+  if (all !== undefined) {
+    if (typeof all !== 'boolean') return { ok: false, message: 'all must be true or false' }
+    params.all = all
+  }
+  return { ok: true, params }
+}
+
+const ASSERT_CLEAN_SHAPE = 'this route takes { since, within, all }, each optional'
+
+function expectAssertCleanRequest(raw: unknown): ParamsOk<'project.assertClean'> | ParamsBad {
+  if (raw === undefined || raw === null) return { ok: true, params: {} }
+  const request = asParams(raw)
+  if (!request) return { ok: false, message: ASSERT_CLEAN_SHAPE }
+  const unknown = unknownFields(request, ['since', 'within', 'all'])
+  if (unknown.length > 0) {
+    return { ok: false, message: `${ASSERT_CLEAN_SHAPE}, not ${unknown.join(', ')}` }
+  }
+  const { since, within, all } = request
+  const params: RouteParams<'project.assertClean'> = {}
+  if (since !== undefined) {
+    if (!isCursorPosition(since)) {
+      return { ok: false, message: 'since must be a cursor position: an integer of 0 or more' }
+    }
+    params.since = since
+  }
+  if (within !== undefined) {
+    if (typeof within !== 'number' || !Number.isSafeInteger(within) || within <= 0) {
+      return { ok: false, message: 'within must be a whole number of milliseconds above 0' }
+    }
+    params.within = within
+  }
+  if (all !== undefined) {
+    if (typeof all !== 'boolean') return { ok: false, message: 'all must be true or false' }
+    params.all = all
+  }
+  return { ok: true, params }
+}
+
 export interface DispatchResult {
   response: RouteResponse
   afterRespond?: () => void
@@ -680,7 +736,11 @@ export type Dispatch = (request: RouteRequest, context: RouteContext) => Promise
  */
 export interface Services {
   app: AppService
+  /** What `project.assertClean` runs: a fresh check, and the log after a cursor. */
+  assertClean: AssertCleanService
   certificates: CertificateService
+  /** What `layout.check` runs. Its own service: a check reads the panes, the repo and the log. */
+  check: CheckService
   log: EventLog
   panes: PaneService
   presets: PresetService
@@ -742,6 +802,10 @@ export function createRouteTable(services: Services): RouteTable {
       parseParams: expectNoParams,
       handle: () => ({ payload: services.certificates.list() })
     },
+    'layout.check': {
+      parseParams: expectCheckRequest,
+      handle: async (request) => ({ payload: await services.check.check(request) })
+    },
     'log.read': {
       parseParams: expectLogRead,
       handle: (params) => ({ payload: services.log.read(params) })
@@ -789,6 +853,10 @@ export function createRouteTable(services: Services): RouteTable {
     'presets.list': {
       parseParams: expectNoParams,
       handle: async () => ({ payload: await services.presets.list() })
+    },
+    'project.assertClean': {
+      parseParams: expectAssertCleanRequest,
+      handle: async (request) => ({ payload: await services.assertClean.assertClean(request) })
     },
     'project.back': {
       parseParams: expectNoParams,

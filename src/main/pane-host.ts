@@ -25,6 +25,7 @@ import {
   type Lead,
   type LeadMove
 } from '../shared/following'
+import { LAYOUT_WORLD } from '../shared/layout-detector'
 import { PANE_PREFERENCE, paneIdFromPreferences, type Step } from '../shared/panes'
 import {
   applyExpression,
@@ -38,6 +39,7 @@ import {
 } from '../shared/scroll-sync'
 import { isWebUrl } from '../shared/urls'
 import type { PageRequests, RequestTracker } from './request-tracker'
+import type { ProbeResult } from './services/check-service'
 import {
   fetchTextWith,
   type LiveHandles,
@@ -336,6 +338,51 @@ export class PaneHost {
     const guest = this.guests.get(pane)
     if (!guest || guest.isDestroyed()) return undefined
     return this.requests?.watch(guest.session).requestsOf(guest.id, guest.getURL())
+  }
+
+  /**
+   * Evaluates `expression` in an isolated world of the pane's current page, over our
+   * attachment, and answers with its value. What the layout checks run in (#111): the
+   * page cannot see the world, and nothing is added to the page. A pane with no page, a
+   * crashed page or no attachment of ours answers why it could not be asked.
+   */
+  async probe(pane: string, expression: string): Promise<ProbeResult> {
+    const guest = this.guests.get(pane)
+    if (!guest || guest.isDestroyed()) return { ok: false, reason: 'it has no page' }
+    if (guest.isCrashed()) return { ok: false, reason: 'its page crashed' }
+    if (!this.attachments.has(guest)) {
+      return { ok: false, reason: 'it has no attachment to check over' }
+    }
+    const tree = (await guest.debugger.sendCommand('Page.getFrameTree')) as {
+      frameTree?: { frame?: { id?: unknown } }
+    }
+    const frameId = tree?.frameTree?.frame?.id
+    if (typeof frameId !== 'string') return { ok: false, reason: 'its page has no main frame' }
+    const world = (await guest.debugger.sendCommand('Page.createIsolatedWorld', {
+      frameId,
+      worldName: LAYOUT_WORLD
+    })) as { executionContextId?: unknown }
+    if (typeof world?.executionContextId !== 'number') {
+      return { ok: false, reason: 'no isolated world could be made in its page' }
+    }
+    const answer = (await guest.debugger.sendCommand(EVALUATE_COMMAND, {
+      expression,
+      contextId: world.executionContextId,
+      returnByValue: true
+    })) as {
+      result?: { value?: unknown }
+      exceptionDetails?: { text?: string; exception?: { description?: string } }
+    }
+    if (answer?.exceptionDetails) {
+      const { exception, text } = answer.exceptionDetails
+      return {
+        ok: false,
+        reason: `the check threw: ${exception?.description ?? text ?? 'unknown'}`
+      }
+    }
+    if (!this.isCurrent(pane, guest))
+      return { ok: false, reason: 'its page was replaced while it was checked' }
+    return { ok: true, value: answer?.result?.value }
   }
 
   /**
