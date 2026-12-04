@@ -185,6 +185,31 @@ describe('AssertCleanService', () => {
     expect(result.errors.groups[0].panes).toEqual([{ pane: 'm', name: 'Mobile', count: many }])
   })
 
+  it('counts one duration window across more errors than fit in a wire response', async () => {
+    let time = 0
+    const log = new EventLog({ now: () => (time > 0 ? time++ : 0) })
+    const count = ENTRIES_PER_READ + 5
+    for (let index = 0; index < count; index++) log.append('m', exception('same'))
+    const service = new AssertCleanService({ log, check: async () => checkResult(log) })
+    // All entries expire together between successive reads.
+    time = 2 * count
+    const result = await service.assertClean({ within: 2 * count })
+    expect(result.errors.count).toBe(count)
+  })
+
+  it('returns the cursor through which it counted errors', async () => {
+    const log = new EventLog()
+    const check = async (): Promise<CheckResult> => {
+      const checked = checkResult(log)
+      queueMicrotask(() => log.append('m', exception('after the check')))
+      return checked
+    }
+    const result = await new AssertCleanService({ check, log }).assertClean()
+    expect(result.errors.count).toBe(1)
+    expect(result.cursor).toBe(1)
+    expect(result.check.cursor).toBe(0)
+  })
+
   it('cuts long page text and keeps only its first line', async () => {
     const { log, service } = harness()
     log.append('m', exception(`Uncaught Error: ${'x'.repeat(500)}\n    at somewhere`))

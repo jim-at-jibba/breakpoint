@@ -19,7 +19,7 @@ import type { AssertCleanRequest, CheckRequest } from '../../shared/routes'
  */
 export interface AssertCleanDependencies {
   check(request: CheckRequest): Promise<CheckResult>
-  log: Pick<EventLog, 'read' | 'cursor'>
+  log: Pick<EventLog, 'matchingEntries'>
 }
 
 export class AssertCleanService {
@@ -28,27 +28,12 @@ export class AssertCleanService {
   async assertClean({ since, within, all }: AssertCleanRequest = {}): Promise<AssertCleanResult> {
     const check = await this.dependencies.check(all ? { all: true } : {})
     const { log } = this.dependencies
-    const head = log.cursor
+    const { entries, cursor, droppedBefore } = log.matchingEntries({ since, within, errors: true })
     const collector = new ProblemCollector(
       new Map(check.panes.map((pane) => [pane.pane, pane.name]))
     )
 
-    // A read stops at its own entry and byte limits, so it is repeated until it has caught
-    // up with where the log was once the check had written its entries. Counting only the
-    // first read would pass a page with more errors than one read can carry.
-    let from = since ?? 0
-    let droppedBefore: number | undefined
-    for (let first = true; ; first = false) {
-      const read = log.read({
-        since: from,
-        ...(within === undefined ? {} : { within }),
-        errors: true
-      })
-      if (first && read.droppedBefore !== undefined) droppedBefore = read.droppedBefore
-      for (const entry of read.entries) if (entry.cursor <= head) collector.add(entry)
-      if (read.entries.length === 0 || read.cursor >= head || read.cursor <= from) break
-      from = read.cursor
-    }
+    for (const entry of entries) collector.add(entry)
 
     const cap = all ? null : LOG_GROUPS_CAP
     const errors = collector.summary('error', cap)
@@ -56,7 +41,7 @@ export class AssertCleanService {
     return {
       clean: isClean(check, errors, failedRequests),
       since: since ?? (within === undefined ? 0 : null),
-      cursor: check.cursor,
+      cursor,
       check,
       errors,
       failedRequests,
