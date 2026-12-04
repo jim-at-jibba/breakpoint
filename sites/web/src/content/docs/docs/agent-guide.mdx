@@ -1,0 +1,66 @@
+---
+title: Agent guide
+description: The loop an agent runs against Breakpoint, and how to gate a commit on it.
+---
+
+import { Code } from '@astrojs/starlight/components'
+import { AGENT_GUIDE } from '../../../../../../src/shared/agent-guide'
+
+An agent with no MCP learns Breakpoint from one command:
+
+```sh
+breakpoint agent-guide
+```
+
+It prints the guide below, under 60 lines, and needs nothing else: it works with the app
+closed and always exits `0`. With `--json` it prints `{ "guide": "…" }`. Hand it to your
+agent once, or point the agent at it from your repo's `AGENTS.md`. The page and the
+command print the same text, from the same source.
+
+<Code code={AGENT_GUIDE} lang="text" title="breakpoint agent-guide" />
+
+## Use it in a git hook
+
+`breakpoint check` exits `1` when any pane has a layout finding, so a pre-commit hook can
+block a commit that leaves one. It never starts the app: with Breakpoint closed it exits
+`3`, and the hook treats that as a pass, so a closed Breakpoint never blocks a commit.
+
+```sh
+#!/bin/sh
+# .git/hooks/pre-commit
+breakpoint check
+status=$?
+[ "$status" -eq 3 ] && exit 0
+exit "$status"
+```
+
+Save it as `.git/hooks/pre-commit` and make it executable:
+
+```sh
+chmod +x .git/hooks/pre-commit
+```
+
+What each exit does to the commit:
+
+| `breakpoint check` exits | Because | The commit |
+| --- | --- | --- |
+| `0` | every pane is clean | goes ahead |
+| `1` | a finding, printed above it, or nothing open | is blocked |
+| `2` | the hook's arguments are wrong | is blocked |
+| `3` | Breakpoint is not running | goes ahead |
+
+The hook checks what the panes show at the moment you commit, and does not settle first.
+`breakpoint` has to be on the `PATH` the hook runs with, which for a GUI git client may
+not be your shell's. To skip it once, `git commit --no-verify`.
+
+To also block on errors and failed requests, gate on `assert-clean` instead, with a window
+of time in place of a cursor:
+
+```sh
+#!/bin/sh
+# .git/hooks/pre-commit
+breakpoint assert-clean --since 10m
+status=$?
+[ "$status" -eq 3 ] && exit 0
+exit "$status"
+```

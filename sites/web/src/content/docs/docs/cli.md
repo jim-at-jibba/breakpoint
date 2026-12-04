@@ -9,7 +9,7 @@ the same state.
 
 :::note[Only what exists]
 Every command, flag, exit code, error code and route on this page is one the binary
-accepts today. Commands from later phases — `nav`, `agent-guide`, and the rest — are
+accepts today. Commands from later phases — `nav` and the rest — are
 deliberately absent until they ship, and this page grows in the same change that ships
 them.
 :::
@@ -853,6 +853,20 @@ than the launch:
 breakpoint quit --no-launch   # exits 3 if the app is not running, and starts nothing
 ```
 
+### `breakpoint agent-guide`
+
+Prints a short guide to the loop an agent runs against Breakpoint, under 60 lines. It
+answers by itself, with no route: it never connects or starts the app, works with
+Breakpoint closed, and exits `0`.
+
+```sh
+breakpoint agent-guide          # the guide, as text
+breakpoint agent-guide --json   # { "guide": "…" }
+```
+
+It takes no argument and no command flag. The [agent guide](/docs/agent-guide/) page
+shows the same text, and how to gate a commit on `check` in a git hook.
+
 ## Waiting for the panes
 
 `breakpoint . --wait --json` is the first command an agent should run. It blocks until
@@ -1168,7 +1182,8 @@ and a failure carries the code instead:
 The socket lives in Breakpoint's own data directory with owner-only permissions, and it
 is on by default — there is no configuration step and no first command that fails.
 
-The shape a harness wants is already here: `breakpoint . --wait --json` to know the app
+`breakpoint agent-guide` prints this loop for an agent to read; the
+[agent guide](/docs/agent-guide/) page shows the same text. The shape a harness wants is already here: `breakpoint . --wait --json` to know the app
 is ready and see what the developer is looking at, take `cursor` from that payload, do
 the work, `breakpoint settle --json` to let the page stop moving, then
 `breakpoint changes --since <cursor> --json` to learn whether it fixed

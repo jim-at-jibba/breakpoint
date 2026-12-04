@@ -1,4 +1,5 @@
 import { resolve } from 'node:path'
+import { AGENT_GUIDE } from './agent-guide'
 import type { AssertCleanResult, ProblemSummary } from './assert-clean'
 import { focusedPaneOf } from './canvas'
 import { describeCertificateTrustReason, type CertificateState } from './certificates'
@@ -871,6 +872,25 @@ function isTerminalControl(code: number): boolean {
   )
 }
 
+/**
+ * A command the CLI answers by itself, with no route and no app: it never connects, so it
+ * works with Breakpoint closed and exits 0. It takes no argument and no command flag.
+ */
+export interface LocalCommandSpec {
+  name: string
+  summary: string
+  /** What it prints on stdout: text, or with `--json` one JSON object. */
+  print(options: Pick<CliOptions, 'json'>): string
+}
+
+export const LOCAL_COMMANDS: readonly LocalCommandSpec[] = [
+  {
+    name: 'agent-guide',
+    summary: 'Print a short guide to the agent loop; works without the app running',
+    print: ({ json }) => (json ? JSON.stringify({ guide: AGENT_GUIDE }) : AGENT_GUIDE.trimEnd())
+  }
+]
+
 export interface CliOptions {
   json: boolean
   noLaunch: boolean
@@ -972,6 +992,7 @@ export type ArgvParse =
       params: RouteParams<RouteName>
     }
   | { kind: 'help'; options: CliOptions }
+  | { kind: 'local'; command: LocalCommandSpec; options: CliOptions }
   | { kind: 'error'; message: string; options: CliOptions }
 
 const FLAGS_BY_NAME: ReadonlyMap<string, CliFlagSpec> = new Map(
@@ -1070,6 +1091,24 @@ export function parseArgv(argv: readonly string[], cwd: string): ArgvParse {
     return { kind: 'error', message: 'no command or path given', options }
   }
 
+  const local = LOCAL_COMMANDS.find((candidate) => candidate.name === positional)
+  if (local) {
+    if (argument !== undefined) {
+      return { kind: 'error', message: `unexpected argument ${argument}`, options }
+    }
+    if (given.length > 0) {
+      return {
+        kind: 'error',
+        message: `${given[0].flag.name} is not a flag of ${local.name}`,
+        options
+      }
+    }
+    if (options.wait) {
+      return { kind: 'error', message: `--wait is not a flag of ${local.name}`, options }
+    }
+    return { kind: 'local', command: local, options }
+  }
+
   const command = looksLikePath(positional)
     ? PATH_COMMAND
     : CLI_COMMANDS.find((candidate) => candidate.name === positional)
@@ -1128,7 +1167,11 @@ export function helpText(): string {
       ...(command.waits ? ['[--wait]'] : [])
     ].join(' ')
 
-  const labels = [...CLI_COMMANDS.map(commandLabel), ...CLI_FLAGS.map(flagLabel)]
+  const labels = [
+    ...CLI_COMMANDS.map(commandLabel),
+    ...LOCAL_COMMANDS.map((command) => command.name),
+    ...CLI_FLAGS.map(flagLabel)
+  ]
   const width = Math.max(...labels.map((label) => label.length)) + 2
   const pad = (text: string): string => text.padEnd(width)
 
@@ -1140,6 +1183,7 @@ export function helpText(): string {
     '',
     'Commands:',
     ...CLI_COMMANDS.map((command) => `  ${pad(commandLabel(command))}${command.summary}`),
+    ...LOCAL_COMMANDS.map((command) => `  ${pad(command.name)}${command.summary}`),
     '',
     'Flags:',
     ...CLI_FLAGS.map((flag) => `  ${pad(flagLabel(flag))}${flag.summary}`),
@@ -1164,6 +1208,7 @@ export function helpText(): string {
     '  breakpoint shot --all',
     '  breakpoint shot --pane <pane> -o mobile.png --json',
     '  breakpoint quit',
+    '  breakpoint agent-guide',
     ''
   ].join('\n')
 }
