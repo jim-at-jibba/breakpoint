@@ -16,6 +16,7 @@ import type { EmulationChanges } from './emulation'
 import type { LogRead, ReadParams } from './event-log'
 import type { PanelSetting, PanelState } from './panel'
 import type { ScrollSyncState } from './scroll-sync'
+import type { ShotRequest, ShotResult } from './shot'
 import type { PaneStatus, Size, Step } from './panes'
 import type { Preset } from './presets'
 import type { Layout, Pane, Zoom } from './project'
@@ -61,6 +62,7 @@ export const ROUTE_NAMES = [
   'project.setZoom',
   'project.settle',
   'project.state',
+  'shot.take',
   'sources.open'
 ] as const
 
@@ -308,6 +310,17 @@ export interface RouteSignatures {
   'project.settle': { params: SettleRequest; payload: StateSnapshot }
   /** The snapshot every surface renders from. `project` is null until one is opened. */
   'project.state': { params: undefined; payload: StateSnapshot }
+  /**
+   * Captures one pane, or every pane as the composite, one image px per CSS px whatever
+   * the pane's DPR ([ADR-0031]), and writes a PNG. The composite is scaled down to `max`
+   * on its long side, 1,280 px when it is left out; a single pane only when `max` is
+   * given. Without `path` the file goes to the temp directory, never the repo. The payload
+   * says where it went and what it shows.
+   *
+   * A pane not drawn whole in the window, or with no page, is `SHOT_FAILED` and is never
+   * stretched or left out. Nothing is written to the log: a screenshot is not a change.
+   */
+  'shot.take': { params: ShotRequest; payload: ShotResult }
   /**
    * Opens the file a console entry's location names, at its line, in the developer's
    * editor or else with the system's default handler ([ADR-0027]). Named by the entry's

@@ -1,6 +1,7 @@
-import { app, shell, BrowserWindow } from 'electron'
-import { homedir } from 'node:os'
-import { join } from 'path'
+import { app, nativeImage, shell, BrowserWindow } from 'electron'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import {
@@ -24,6 +25,7 @@ import { CertificateStore } from './services/certificate-store'
 import { CertificateHost } from './certificate-host'
 import { PaneService } from './services/pane-service'
 import { SettleService } from './services/settle-service'
+import { ShotService } from './services/shot-service'
 import { RequestTracker } from './request-tracker'
 import { PresetService } from './services/preset-service'
 import { PresetStore } from './services/preset-store'
@@ -260,6 +262,38 @@ if (!hasSingleInstanceLock) {
       requestsOf: (pane) => host.requestsOf(pane),
       log
     })
+    const shot = new ShotService({
+      project: () => projects.snapshot().project,
+      guestOf: (pane) => {
+        const guest = host.webContentsFor(pane)
+        const window = guest?.hostWebContents
+        if (!guest || guest.isDestroyed() || !window || window.isDestroyed()) return undefined
+        return {
+          capturePage: () => guest.capturePage(),
+          // The host renderer's, because that is the scale the guest is rastered at
+          // whatever it emulates ([ADR-0031]). Asked per shot: a window can change displays.
+          displayScale: async () => Number(await window.executeJavaScript('devicePixelRatio'))
+        }
+      },
+      theme: () => appService.theme().active,
+      tmpdir,
+      now: () => new Date(),
+      encode: (raster) =>
+        nativeImage
+          .createFromBitmap(
+            Buffer.from(raster.data.buffer, raster.data.byteOffset, raster.data.byteLength),
+            {
+              width: raster.width,
+              height: raster.height
+            }
+          )
+          .toPNG(),
+      // Owner-only: the temp directory is shared, and a page may show what it should not.
+      write: async (path, data) => {
+        await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+        await writeFile(path, data, { mode: 0o600 })
+      }
+    })
     dispatch = createDispatch(
       createRouteTable({
         app: appService,
@@ -269,6 +303,7 @@ if (!hasSingleInstanceLock) {
         presets,
         project: projects,
         settle,
+        shot,
         sources: new SourceService(log, () => projects.repoPath(), openInEditor)
       })
     )

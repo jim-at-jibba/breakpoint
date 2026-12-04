@@ -9,7 +9,7 @@ the same state.
 
 :::note[Only what exists]
 Every command, flag, exit code, error code and route on this page is one the binary
-accepts today. Commands from later phases — `nav`, `shot`, `check`, and the rest — are
+accepts today. Commands from later phases — `nav`, `check`, and the rest — are
 deliberately absent until they ship, and this page grows in the same change that ships
 them.
 :::
@@ -594,6 +594,50 @@ breakpoint settle --timeout 2000 --json
 
 With nothing open it exits `1` with `PROJECT_NOT_OPEN` at once.
 
+### `breakpoint shot`
+
+Takes a screenshot and prints the path of the PNG it wrote. Without a flag, or with
+`--all`, that is the **composite**: every pane side by side, top-aligned, each labelled
+with its name, size and DPR in its pane colour and framed in it, scaled down so the
+long side is at most 1,280 px. `--pane <pane>` takes one pane, by its id, at its full
+CSS size.
+
+```sh
+breakpoint shot --all                      # one small picture of every width
+breakpoint shot --all --max 2000 --json    # a larger composite, and its path as JSON
+breakpoint shot --pane mobile -o mobile.png
+```
+
+An image has one px per CSS px, whatever the pane's DPR. A pane emulating @3x on a 2×
+display is rastered at 2×, so a 390×844 pane gives a 390×844 image, never a tiled or
+upscaled one. A screenshot confirms layout. It does not settle pixel-level questions
+about high-DPR images.
+
+`--max <px>` sets the longest side, from `320` to `16384`. On the composite it replaces
+the 1,280 default; on a single pane it scales the pane down to fit and leaves it alone
+if it already does. Labels, frames and margins keep their size, and only the panes
+scale, all by the same factor, so their widths still compare.
+
+Without `-o` the file goes to `$TMPDIR/breakpoint/<project>/<timestamp>-<pane|all>.png`,
+never into your repo, readable only by you. `-o <file.png>` (or `--output`) writes it
+where you say instead, relative to your working directory. The path is printed on its own,
+so `open "$(breakpoint shot)"` works. With `--json` it is `path`, beside `target`, the
+image's `width` and `height`, the `scale` it was drawn at, and the `panes` it shows:
+
+```sh
+breakpoint shot --json
+# {"path":"/tmp/breakpoint/shop/2026-12-04T10-15-30-123Z-all.png","target":"all","width":1280,"height":322,"scale":0.44,"panes":[ … ]}
+```
+
+A pane can only be captured while it is drawn whole in the window. A pane partly off the
+window, a window that is hidden, or a pane with no page is `SHOT_FAILED`, naming each pane
+and why; nothing is stretched and no pane is left out of a composite. Fit always draws
+every pane whole. Nothing open is `PROJECT_NOT_OPEN`.
+
+`shot` exits `0`, `2` or `3`, never `1`: a failure to take the shot exits `2`, and an app
+that is not running or does not answer exits `3`. A screenshot is not a change, so
+nothing is written to the event log.
+
 ### `breakpoint quit`
 
 Shuts the app down cleanly, releasing the single-instance lock.
@@ -684,11 +728,14 @@ asking for it, and `--background` has nothing to say about it.
 | --- | --- |
 | `--json` | Prints the route's payload object on stdout and nothing else |
 | `--since <cursor>`, `--since <duration>` | `logs` and `changes` only. Reads what followed that cursor position, or with a unit — `30s`, `5m`, `2h`, `250ms` — what arrived within that long of now. `--since=12` is the same flag |
-| `--pane <pane>` | `logs` and `changes` only. Reads one pane's entries, by its id |
+| `--pane <pane>` | `logs`, `changes` and `shot` only. Reads one pane's entries, or screenshots one pane, by its id |
 | `--level <level>` | `logs` only. Reads entries at that level or more severe: `debug`, `log`, `info`, `warn` or `error` |
 | `--timeout <ms>` | `settle` only. How long to wait for the panes to settle, in milliseconds: from `1` to `600000`, `10000` if left out |
 | `--errors` | `logs` only. Reads only errors: the same as `--level error`, and a usage error beside it |
 | `--hard` | `reload` only. Bypasses the cache |
+| `--all` | `shot` only. Takes the composite of every pane, which is also what `shot` takes without it. A usage error beside `--pane` |
+| `--output <file.png>`, `-o <file.png>` | `shot` only. Writes the PNG there, relative to the working directory, rather than to the temp directory |
+| `--max <px>` | `shot` only. The image's longest side, from `320` to `16384`: `1280` for the composite if left out, and the pane's own size for a single pane |
 | `--wait` | `breakpoint .`, `open`, `back`, `forward`, `reload` and `state` only. Blocks until every pane has loaded and is drawn at its declared size, for up to 30s. A usage error on any other command |
 | `--background` | Starts or hands off without bringing the window forward |
 | `--no-launch` | Exits 3 rather than starting the app if it is not running |
@@ -726,7 +773,7 @@ breakpoint quit --json --verbose | jq .quitting
 | --- | --- |
 | `0` | The command succeeded |
 | `1` | An unexpected error |
-| `2` | The arguments could not be parsed |
+| `2` | The arguments could not be parsed, or `shot` could not take what they asked for |
 | `3` | The app is not running or is unreachable |
 | `4` | Reserved. Denied by a permission tier, from Phase 6 |
 | `5` | Reserved. Paused by the user, from Phase 6 |
@@ -734,7 +781,7 @@ breakpoint quit --json --verbose | jq .quitting
 ## Error codes
 
 Stable strings, so a script can branch on the failure rather than on its wording. The
-first fourteen come back from the app; the rest are raised by the command itself.
+first fifteen come back from the app; the rest are raised by the command itself.
 `TIMEOUT` is both: the app raises it when `settle` gives up, and the command when the
 app does not answer or `--wait` gives up.
 
@@ -754,7 +801,8 @@ app does not answer or `--wait` gives up.
 | `CERTIFICATE_NOT_FOUND` | `1` | No certificate is waiting on that host and fingerprint, and none is stored for it. `details.host` and `details.fingerprint` are what was named |
 | `SETTINGS_UNREADABLE` | `1` | The app's settings file is on disk but this build will not read it. `details.file` is the path. `app.setTheme`, `app.setPanel`, `app.setPreserveLog` and `app.setScrollSync` refuse rather than overwrite it |
 | `TIMEOUT` | `1` | What was waited for did not happen in time: `settle` gave up before every pane was settled, and `details.panes` names each unsettled pane and why; the app accepted the connection but did not answer in time; or `--wait` gave up before the panes were ready. The message names what it was still waiting on |
-| `INVALID_USAGE` | `2` | The arguments could not be parsed |
+| `SHOT_FAILED` | `2` | `shot` could not capture or write what it was asked for: a pane not drawn whole in the window, a hidden window, a pane with no page, a temp directory inside the repo, or a file it could not write. `details.panes` names each pane and why, or `details.path` the file |
+| `INVALID_USAGE` | `2` | The arguments could not be parsed, or `shot` could not take what they asked for |
 | `APP_NOT_RUNNING` | `3` | Nothing is listening, and `--no-launch` was passed |
 | `LAUNCH_FAILED` | `1` | The app could not be started, or never opened its socket |
 | `TRANSPORT_ERROR` | `1` | The connection failed, or the reply could not be read |
@@ -800,6 +848,7 @@ Every route is reachable from every surface; there is no window-only behaviour.
 | `project.setZoom` | `{ "zoom": 50 }`, or `"fit"` | `{ "zoom": 50 }` | the window, the socket |
 | `project.settle` | `{ "timeout": 10000 }`, optional: milliseconds, from `1` to `600000` | the state snapshot, once every pane is settled. Blocks until then; giving up is `TIMEOUT` with `details.panes`, and nothing open is `PROJECT_NOT_OPEN` | `breakpoint settle` |
 | `project.state` | none | the state snapshot | `breakpoint state` |
+| `shot.take` | `{ "pane": id, "path": "/abs/out.png", "max": 1280 }`, each optional. No `pane` is the composite of every pane; `path` is absolute; `max` is from `320` to `16384` | `{ "path", "target", "width", "height", "scale", "panes": [{ "pane", "name", "width", "height", "dpr" }] }`. `target` is `all` or the pane's id. Nothing is written to the log | `breakpoint shot` |
 | `sources.open` | `{ "cursor": 12 }`: the entry whose location to open | `{ "opened": true, "path": "src/App.tsx" }`. Opens the file the entry's resolved `location` names, in the open project's repo, at its line: in your editor if one can be found, otherwise with the system's default app for the file. It finds your editor from `LAUNCH_EDITOR`, then from the editors already running, then from `VISUAL` and `EDITOR`. `opened` is `false` when there is nothing to open: the entry is gone, its location did not resolve, the project has no repo, or the file is no longer there, in which case `path` still names it. No command reaches it | the window, the socket |
 
 The state snapshot is

@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path'
 import {
   CONSOLE_LEVELS,
   isConsoleLevel,
@@ -18,6 +19,7 @@ import {
 } from '../shared/routes'
 import { MAX_EXPANSION_DEPTH } from '../shared/console'
 import { MAX_SETTLE_TIMEOUT_MS } from '../shared/settle'
+import { isShotMax, SHOT_MAX_RANGE, type ShotRequest } from '../shared/shot'
 import { isThemePreference } from '../shared/theme'
 import { isPanelSide, isPanelSize } from '../shared/panel'
 import { expandUrl } from '../shared/urls'
@@ -28,6 +30,7 @@ import { PaneService } from './services/pane-service'
 import { PresetService } from './services/preset-service'
 import { ProjectService } from './services/project-service'
 import { SettleService } from './services/settle-service'
+import { ShotService } from './services/shot-service'
 import { SourceService } from './services/source-service'
 
 /**
@@ -627,6 +630,42 @@ function expectSettleRequest(raw: unknown): ParamsOk<'project.settle'> | ParamsB
   return { ok: true, params: { timeout } }
 }
 
+const SHOT_SHAPE = 'this route takes { pane, path, max }, each optional'
+
+function expectShotRequest(raw: unknown): ParamsOk<'shot.take'> | ParamsBad {
+  if (raw === undefined || raw === null) return { ok: true, params: {} }
+  const request = asParams(raw)
+  if (!request) return { ok: false, message: SHOT_SHAPE }
+  const unknown = unknownFields(request, ['pane', 'path', 'max'])
+  if (unknown.length > 0) return { ok: false, message: `${SHOT_SHAPE}, not ${unknown.join(', ')}` }
+
+  const { pane, path, max } = request
+  const params: ShotRequest = {}
+  if (pane !== undefined) {
+    if (typeof pane !== 'string' || pane.length === 0) {
+      return { ok: false, message: 'pane must be a non-empty string' }
+    }
+    params.pane = pane
+  }
+  if (path !== undefined) {
+    // The caller resolves it against its own working directory, which the app cannot know.
+    if (typeof path !== 'string' || !isAbsolute(path)) {
+      return { ok: false, message: 'path must be an absolute path' }
+    }
+    params.path = path
+  }
+  if (max !== undefined) {
+    if (!isShotMax(max)) {
+      return {
+        ok: false,
+        message: `max must be a whole number of px from ${SHOT_MAX_RANGE.min} to ${SHOT_MAX_RANGE.max}`
+      }
+    }
+    params.max = max
+  }
+  return { ok: true, params }
+}
+
 export interface DispatchResult {
   response: RouteResponse
   afterRespond?: () => void
@@ -648,6 +687,8 @@ export interface Services {
   project: ProjectService
   /** What `project.settle` waits on. Its own service: settling reads the panes and the log. */
   settle: SettleService
+  /** What `shot.take` captures and composites with. */
+  shot: ShotService
   sources: SourceService
 }
 
@@ -802,6 +843,10 @@ export function createRouteTable(services: Services): RouteTable {
     'project.state': {
       parseParams: expectNoParams,
       handle: () => ({ payload: services.project.snapshot() })
+    },
+    'shot.take': {
+      parseParams: expectShotRequest,
+      handle: async (request) => ({ payload: (await services.shot.take(request)).result })
     },
     'sources.open': {
       parseParams: expectCursorOnly,

@@ -7,7 +7,8 @@ import {
   paneColor,
   paneColorIndex,
   paneColorToken,
-  paneColorVar
+  paneColorVar,
+  paneRgb
 } from './pane-palette'
 import type { AppTheme } from './theme'
 
@@ -90,5 +91,33 @@ describe('the generated palette and the design tokens', () => {
       expect(declared, `${token} is declared in the ${theme} block`).not.toBeNull()
       expect(declared![1].trim()).toBe(paneColor(index, theme))
     }
+  })
+})
+
+describe('paneRgb', () => {
+  test('gives each pane a distinct sRGB colour in the gamut', () => {
+    for (const theme of ['dark', 'light'] as const) {
+      const colours = Array.from({ length: PANE_PALETTE_SIZE }, (_, index) => paneRgb(index, theme))
+      expect(new Set(colours.map((colour) => colour.join())).size).toBe(PANE_PALETTE_SIZE)
+      for (const colour of colours) {
+        for (const channel of colour) {
+          expect(Number.isInteger(channel)).toBe(true)
+          expect(channel).toBeGreaterThanOrEqual(0)
+          expect(channel).toBeLessThanOrEqual(255)
+        }
+      }
+    }
+  })
+
+  test('is the hue the token names: blue is blue, rust is red', () => {
+    const [blueR, , blueB] = paneRgb(0, 'dark')
+    const [rustR, , rustB] = paneRgb(4, 'dark')
+    expect(blueB).toBeGreaterThan(blueR)
+    expect(rustR).toBeGreaterThan(rustB)
+  })
+
+  test('is lighter on dark chrome than on light', () => {
+    const sum = (colour: readonly number[]): number => colour.reduce((a, b) => a + b, 0)
+    expect(sum(paneRgb(0, 'dark'))).toBeGreaterThan(sum(paneRgb(0, 'light')))
   })
 })

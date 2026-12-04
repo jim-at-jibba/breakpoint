@@ -16,6 +16,8 @@ import { looksLikePath } from './paths'
 import type { Project, Zoom } from './project'
 import { MAX_SETTLE_TIMEOUT_MS, SETTLE_QUIET_MS, SETTLE_TIMEOUT_MS } from './settle'
 import type { Navigation, RouteName, RouteParams, Stepped } from './routes'
+import type { ErrorCode } from './protocol'
+import { isShotMax, SHOT_MAX_RANGE, type ShotResult } from './shot'
 import type { StateSnapshot } from './state'
 
 /**
@@ -70,6 +72,11 @@ interface CommandSpec<N extends RouteName> {
    * route's own timeout is the one that is reported rather than the connection's.
    */
   blocksFor?(params: RouteParams<N>): number
+  /**
+   * The exit code for a failure, for a command whose failures do not follow
+   * `exitCodeFor`. Only `shot`: its exits are 0, 2 or 3 and never 1 (#110 decision 18).
+   */
+  exitFor?(code: ErrorCode): number
   parseParams(input: CliCommandInput): ParsedValue<RouteParams<N>>
   /** How the route's payload reads on a terminal, when `--json` was not asked for. */
   render(data: unknown): string
@@ -83,6 +90,8 @@ export type ParsedValue<T> = { ok: true; value: T } | { ok: false; message: stri
 
 export interface CliCommandFlagSpec {
   name: string
+  /** Other spellings of the same flag: `-o` for `--output`. */
+  aliases?: readonly string[]
   /**
    * How the value reads in the help text: `--since <cursor|duration>`. Absent, the flag
    * takes no value — `--errors` — and is never followed by one.
@@ -108,6 +117,38 @@ const LEVEL_FLAG: CliCommandFlagSpec = { name: '--level', placeholder: '<level>'
 const ERRORS_FLAG: CliCommandFlagSpec = { name: '--errors' }
 const TIMEOUT_FLAG: CliCommandFlagSpec = { name: '--timeout', placeholder: '<ms>' }
 const HARD_FLAG: CliCommandFlagSpec = { name: '--hard' }
+const ALL_FLAG: CliCommandFlagSpec = { name: '--all' }
+const OUTPUT_FLAG: CliCommandFlagSpec = {
+  name: '--output',
+  aliases: ['-o'],
+  placeholder: '<file.png>'
+}
+const MAX_FLAG: CliCommandFlagSpec = { name: '--max', placeholder: '<px>' }
+
+/**
+ * What cannot be reached is 3, as everywhere; everything else `shot` fails with is 2,
+ * because 1 is what a finding exits and a screenshot never finds anything.
+ */
+const UNREACHABLE: ReadonlySet<ErrorCode> = new Set([
+  'APP_NOT_RUNNING',
+  'LAUNCH_FAILED',
+  'TRANSPORT_ERROR',
+  'TIMEOUT'
+])
+
+/**
+ * A screenshot, one image px per CSS px. The composite unless `--pane` names one: an agent
+ * that wants to see whether a fix holds at every width wants every width.
+ */
+const SHOT_COMMAND: CliCommandSpec<'shot.take'> = {
+  name: 'shot',
+  route: 'shot.take',
+  summary: 'Screenshot every pane as one labelled composite, or one pane, and print the PNG path',
+  flags: [ALL_FLAG, PANE_FLAG, OUTPUT_FLAG, MAX_FLAG],
+  exitFor: (code) => (UNREACHABLE.has(code) ? 3 : 2),
+  parseParams: parseShotParams,
+  render: (data) => (data as Partial<ShotResult> | undefined)?.path ?? ''
+}
 
 /**
  * The command a path invokes. `breakpoint .` and `breakpoint <path>` are both this.
@@ -231,6 +272,7 @@ export const CLI_COMMANDS: readonly CliCommandSpec[] = [
     parseParams: parseSettleParams,
     render: (data) => renderSnapshot(data, 'Settled')
   },
+  SHOT_COMMAND,
   {
     name: 'quit',
     route: 'app.quit',
@@ -293,6 +335,37 @@ function parseSettleParams({
     }
   }
   return { ok: true, value: { timeout } }
+}
+
+function parseShotParams({ cwd, values }: CliCommandInput): ParsedValue<RouteParams<'shot.take'>> {
+  const params: RouteParams<'shot.take'> = {}
+  const pane = values.get(PANE_FLAG.name)?.at(-1)
+  if (pane !== undefined) {
+    if (values.has(ALL_FLAG.name)) {
+      return { ok: false, message: '--all and --pane ask for different shots: give one' }
+    }
+    if (pane.trim() === '') return { ok: false, message: `--pane needs ${PANE_FLAG.placeholder}` }
+    params.pane = pane
+  }
+  const output = values.get(OUTPUT_FLAG.name)?.at(-1)
+  if (output !== undefined) {
+    if (output.trim() === '')
+      return { ok: false, message: `--output needs ${OUTPUT_FLAG.placeholder}` }
+    // Against the terminal's directory, which the app cannot know.
+    params.path = resolve(cwd, output)
+  }
+  const raw = values.get(MAX_FLAG.name)?.at(-1)
+  if (raw !== undefined) {
+    const max = /^\d+$/.test(raw) ? Number(raw) : NaN
+    if (!isShotMax(max)) {
+      return {
+        ok: false,
+        message: `--max takes a whole number of px from ${SHOT_MAX_RANGE.min} to ${SHOT_MAX_RANGE.max}, not ${raw}`
+      }
+    }
+    params.max = max
+  }
+  return { ok: true, value: params }
 }
 
 const DURATION_UNITS: Readonly<Record<string, number>> = {
@@ -650,7 +723,12 @@ export interface ExitCodeSpec {
 export const EXIT_CODES: readonly ExitCodeSpec[] = [
   { code: 0, name: 'success', summary: 'The command succeeded', status: 'used' },
   { code: 1, name: 'error', summary: 'An unexpected error', status: 'used' },
-  { code: 2, name: 'usage', summary: 'The arguments could not be parsed', status: 'used' },
+  {
+    code: 2,
+    name: 'usage',
+    summary: 'The arguments could not be parsed, or shot could not take what they asked for',
+    status: 'used'
+  },
   {
     code: 3,
     name: 'not running',
@@ -686,7 +764,11 @@ const FLAGS_BY_NAME: ReadonlyMap<string, CliFlagSpec> = new Map(
  * allowed on either side of the command name.
  */
 const COMMAND_FLAGS_BY_NAME: ReadonlyMap<string, CliCommandFlagSpec> = new Map(
-  CLI_COMMANDS.flatMap((command) => (command.flags ?? []).map((flag) => [flag.name, flag]))
+  CLI_COMMANDS.flatMap((command) =>
+    (command.flags ?? []).flatMap((flag) =>
+      [flag.name, ...(flag.aliases ?? [])].map((name) => [name, flag] as const)
+    )
+  )
 )
 
 interface GivenCommandFlag {
@@ -849,6 +931,8 @@ export function helpText(): string {
     '  breakpoint changes --since 30s',
     '  breakpoint settle --json',
     '  breakpoint settle --timeout 30000',
+    '  breakpoint shot --all',
+    '  breakpoint shot --pane <pane> -o mobile.png --json',
     '  breakpoint quit',
     ''
   ].join('\n')

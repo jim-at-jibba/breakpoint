@@ -1062,3 +1062,53 @@ describe('certificate trust on the terminal', () => {
     )
   })
 })
+
+describe('breakpoint shot', () => {
+  function params(argv: string[]): unknown {
+    const result = parseArgv(['shot', ...argv], '/work/shop')
+    if (result.kind !== 'command') return result
+    expect(result.command.route).toBe('shot.take')
+    return result.params
+  }
+
+  it('takes the composite with no flag, or with --all', () => {
+    expect(params([])).toEqual({})
+    expect(params(['--all'])).toEqual({})
+  })
+
+  it('takes one pane by --pane, a path against the terminal, and a max', () => {
+    expect(params(['--pane', 'mobile', '-o', 'out/m.png', '--max', '800'])).toEqual({
+      pane: 'mobile',
+      path: '/work/shop/out/m.png',
+      max: 800
+    })
+    expect(params(['--output=/tmp/a.png'])).toEqual({ path: '/tmp/a.png' })
+  })
+
+  it.each([
+    [['--all', '--pane', 'mobile'], '--all and --pane'],
+    [['--max', '10'], '--max takes'],
+    [['--max', 'big'], '--max takes'],
+    [['--wait'], '--wait is not a flag of shot'],
+    [['-o'], '--output needs']
+  ])('refuses %j', (argv, message) => {
+    const result = parseArgv(['shot', ...argv], '/work/shop')
+    expect(result.kind).toBe('error')
+    expect(result.kind === 'error' && result.message).toContain(message)
+  })
+
+  it('prints the path alone, and exits 0, 2 or 3 but never 1', () => {
+    const shot = CLI_COMMANDS.find((command) => command.name === 'shot')!
+    expect(shot.render({ path: '/tmp/a.png', width: 1 })).toBe('/tmp/a.png')
+    expect(shot.exitFor?.('APP_NOT_RUNNING')).toBe(3)
+    expect(shot.exitFor?.('TIMEOUT')).toBe(3)
+    for (const code of [
+      'SHOT_FAILED',
+      'PANE_NOT_FOUND',
+      'PROJECT_NOT_OPEN',
+      'INTERNAL_ERROR'
+    ] as const) {
+      expect(shot.exitFor?.(code)).toBe(2)
+    }
+  })
+})

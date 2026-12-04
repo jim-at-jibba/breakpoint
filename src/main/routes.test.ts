@@ -887,3 +887,45 @@ describe('project.settle', () => {
     })
   })
 })
+
+describe('shot.take', () => {
+  function shotDispatcher(): { dispatch: Dispatch; take: ReturnType<typeof vi.fn> } {
+    const take = vi.fn(async () => ({ result: { path: '/tmp/a.png' }, png: Buffer.from('') }))
+    return {
+      dispatch: createDispatch(createRouteTable({ shot: { take } } as unknown as Services)),
+      take
+    }
+  }
+
+  it('answers with the result, never the image', async () => {
+    const { dispatch, take } = shotDispatcher()
+
+    const { response } = await dispatch(
+      { id: '1', route: 'shot.take', params: { pane: 'mobile', path: '/tmp/a.png', max: 800 } },
+      { surface: 'cli' }
+    )
+
+    expect(response).toEqual({ id: '1', ok: true, data: { path: '/tmp/a.png' } })
+    expect(take).toHaveBeenCalledWith({ pane: 'mobile', path: '/tmp/a.png', max: 800 })
+  })
+
+  it('takes no params as the composite', async () => {
+    const { dispatch, take } = shotDispatcher()
+    await dispatch({ id: '1', route: 'shot.take' }, { surface: 'cli' })
+    expect(take).toHaveBeenCalledWith({})
+  })
+
+  it.each([
+    [{ path: 'relative.png' }, 'absolute'],
+    [{ max: 10 }, 'max'],
+    [{ pane: '' }, 'pane'],
+    [{ all: true }, 'not all']
+  ])('refuses %j', async (params, message) => {
+    const { dispatch, take } = shotDispatcher()
+    const { response } = await dispatch({ id: '1', route: 'shot.take', params }, { surface: 'cli' })
+    expect(response.ok).toBe(false)
+    expect(!response.ok && response.error.code).toBe('INVALID_PARAMS')
+    expect(!response.ok && response.error.message).toContain(message)
+    expect(take).not.toHaveBeenCalled()
+  })
+})
