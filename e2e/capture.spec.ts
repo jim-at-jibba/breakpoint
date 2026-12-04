@@ -1,6 +1,10 @@
+import { rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { capturePane, type Viewport } from '../src/main/capture'
 import type { Pane } from '../src/shared/project'
+import type { ShotResult } from '../src/shared/shot'
 import type { StateSnapshot } from '../src/shared/state'
 import { HIT_TARGET, startFixture, type Fixture } from './fixture'
 import {
@@ -150,6 +154,46 @@ const near =
 const isRed = near([0xdd, 0x33, 0x33])
 const isBlue = near([0x33, 0x33, 0xdd])
 
+/**
+ * Each corner target exactly where the page puts it, and nowhere else: a tiled capture
+ * draws one of them again somewhere it does not belong.
+ */
+function expectUntiled(captured: Captured, pane: Pane): void {
+  const at = pixels(captured)
+  const { width, height } = pane
+  const inset = 6
+  expect(isRed(at(inset, height - inset)), `${pane.name}: red bottom-left`).toBe(true)
+  expect(isBlue(at(width - inset, height - inset)), `${pane.name}: blue bottom-right`).toBe(true)
+  // A solid block of a target's colour, which anti-aliased text never makes.
+  const BLOCK = 6
+  const solid = (x: number, y: number, colour: (pixel: Rgb) => boolean): boolean => {
+    for (let dy = 0; dy < BLOCK; dy++) {
+      for (let dx = 0; dx < BLOCK; dx++) if (!colour(at(x + dx, y + dy))) return false
+    }
+    return true
+  }
+  const strays: string[] = []
+  const margin = HIT_TARGET + 2 // the resize blurs an edge by a px or so
+  for (let y = 0; y <= height - BLOCK; y += 4) {
+    for (let x = 0; x <= width - BLOCK; x += 4) {
+      const nearBottom = y >= height - margin
+      const red = solid(x, y, isRed) && !(nearBottom && x < margin)
+      const blue = solid(x, y, isBlue) && !(nearBottom && x >= width - margin - BLOCK)
+      if (red || blue) strays.push(`${red ? 'red' : 'blue'} at ${x},${y}`)
+    }
+  }
+  expect(strays.slice(0, 5), `${pane.name}: a corner target drawn elsewhere (tiled)`).toEqual([])
+}
+
+/** A PNG the app wrote, read back in the app's main process as a bitmap. */
+function readPng(path: string): Promise<Captured> {
+  return launched!.app.evaluate(({ nativeImage }, path) => {
+    const image = nativeImage.createFromPath(path)
+    const { width, height } = image.getSize()
+    return { ok: !image.isEmpty(), width, height, bitmap: image.toBitmap().toString('base64') }
+  }, path)
+}
+
 test('a pane captures as its CSS viewport, untiled, at @3x, @2x and @1x', async () => {
   const { page, panes } = await openFixture()
   const hostScale = await page.evaluate(() => devicePixelRatio)
@@ -177,31 +221,7 @@ test('a pane captures as its CSS viewport, untiled, at @3x, @2x and @1x', async 
     // Rastered at the display's scale, whatever the pane emulates.
     expect(captured.scale, `${pane.name}'s raster scale`).toBeCloseTo(hostScale, 1)
 
-    // Each corner target exactly where the page puts it, and nowhere else.
-    const at = pixels(captured)
-    const { width, height } = pane
-    const inset = 6
-    expect(isRed(at(inset, height - inset)), `${pane.name}: red bottom-left`).toBe(true)
-    expect(isBlue(at(width - inset, height - inset)), `${pane.name}: blue bottom-right`).toBe(true)
-    // A solid block of a target's colour, which anti-aliased text never makes.
-    const BLOCK = 6
-    const solid = (x: number, y: number, colour: (pixel: Rgb) => boolean): boolean => {
-      for (let dy = 0; dy < BLOCK; dy++) {
-        for (let dx = 0; dx < BLOCK; dx++) if (!colour(at(x + dx, y + dy))) return false
-      }
-      return true
-    }
-    const strays: string[] = []
-    const margin = HIT_TARGET + 2 // the resize blurs an edge by a px or so
-    for (let y = 0; y <= height - BLOCK; y += 4) {
-      for (let x = 0; x <= width - BLOCK; x += 4) {
-        const nearBottom = y >= height - margin
-        const red = solid(x, y, isRed) && !(nearBottom && x < margin)
-        const blue = solid(x, y, isBlue) && !(nearBottom && x >= width - margin - BLOCK)
-        if (red || blue) strays.push(`${red ? 'red' : 'blue'} at ${x},${y}`)
-      }
-    }
-    expect(strays.slice(0, 5), `${pane.name}: a corner target drawn elsewhere (tiled)`).toEqual([])
+    expectUntiled(captured, pane)
 
     // Capturing left the page alone: no resize, no change of resolution.
     await page.waitForTimeout(200)
@@ -223,4 +243,73 @@ test('a pane not wholly in the window is refused, not stretched', async () => {
   )
 
   expect(captured).toMatchObject({ ok: false, reason: 'partial' })
+})
+
+/**
+ * `breakpoint shot` end to end (#113): the command, the route and the service, on the
+ * same 2× display. A @3x pane is the case #2 tiled on.
+ */
+test('breakpoint shot writes a @3x pane at its CSS viewport, untiled', async () => {
+  const { panes } = await openFixture()
+  const mobile = panes.find((pane) => pane.dpr === 3)!
+  const out = join(sandbox.userDataDir, 'mobile.png')
+
+  const shot = await runCli(sandbox, ['shot', '--pane', mobile.id, '-o', out, '--json'])
+
+  expect(shot.stderr).toBe('')
+  expect(shot.code).toBe(0)
+  const result = JSON.parse(shot.stdout) as ShotResult
+  expect(result).toMatchObject({ path: out, target: mobile.id, width: 390, height: 844, scale: 1 })
+  const captured = await readPng(out)
+  expect({ width: captured.width, height: captured.height }).toEqual({
+    width: mobile.width,
+    height: mobile.height
+  })
+  expectUntiled(captured, mobile)
+})
+
+test('breakpoint shot --all writes a labelled composite to the temp directory', async () => {
+  const { panes } = await openFixture()
+  const before = await runCli(sandbox, ['logs', '--json'])
+
+  const started = Date.now()
+  const shot = await runCli(sandbox, ['shot', '--all', '--json'])
+  const elapsed = Date.now() - started
+
+  expect(shot.stderr).toBe('')
+  expect(shot.code).toBe(0)
+  const result = JSON.parse(shot.stdout) as ShotResult
+  try {
+    test.info().annotations.push({
+      type: 'shot --all, 3 panes, CLI round trip',
+      description: `${elapsed} ms`
+    })
+    expect(result.path.startsWith(join(tmpdir(), 'breakpoint'))).toBe(true)
+    expect(result.path.endsWith('-all.png')).toBe(true)
+    expect(result.panes.map((pane) => pane.pane)).toEqual(panes.map((pane) => pane.id))
+    expect(Math.max(result.width, result.height)).toBeLessThanOrEqual(1280)
+    const captured = await readPng(result.path)
+    expect({ width: captured.width, height: captured.height }).toEqual({
+      width: result.width,
+      height: result.height
+    })
+    // A screenshot is not a change: nothing reached the log.
+    const after = await runCli(sandbox, ['logs', '--json'])
+    expect(JSON.parse(after.stdout).cursor).toBe(JSON.parse(before.stdout).cursor)
+  } finally {
+    rmSync(result.path, { force: true })
+  }
+})
+
+test('breakpoint shot refuses a pane not wholly in the window, exiting 2', async () => {
+  const { page, panes } = await openFixture()
+  await sendRaw(sandbox.socketPath, requestLine('project.setZoom', { zoom: 100 }))
+  const desktop = panes.find((pane) => pane.dpr === 1)!
+  await expect.poll(() => wholeInWindow(page, desktop.id)).toBe(false)
+
+  const shot = await runCli(sandbox, ['shot', '--pane', desktop.id, '--json'])
+
+  expect(shot.code).toBe(2)
+  expect(shot.stdout).toBe('')
+  expect(JSON.parse(shot.stderr).error.code).toBe('SHOT_FAILED')
 })

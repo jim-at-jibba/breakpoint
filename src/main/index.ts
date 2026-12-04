@@ -1,5 +1,5 @@
-import { app, shell, BrowserWindow } from 'electron'
-import { homedir } from 'node:os'
+import { app, nativeImage, shell, BrowserWindow } from 'electron'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -24,6 +24,9 @@ import { CertificateStore } from './services/certificate-store'
 import { CertificateHost } from './certificate-host'
 import { PaneService } from './services/pane-service'
 import { SettleService } from './services/settle-service'
+import { ShotService } from './services/shot-service'
+import { writeShot } from './shot-file'
+import { AssertCleanService } from './services/assert-clean-service'
 import { CheckService, loadRepoConfig } from './services/check-service'
 import { RequestTracker } from './request-tracker'
 import { PresetService } from './services/preset-service'
@@ -261,6 +264,34 @@ if (!hasSingleInstanceLock) {
       requestsOf: (pane) => host.requestsOf(pane),
       log
     })
+    const shot = new ShotService({
+      project: () => projects.snapshot().project,
+      guestOf: (pane) => {
+        const guest = host.webContentsFor(pane)
+        const window = guest?.hostWebContents
+        if (!guest || guest.isDestroyed() || !window || window.isDestroyed()) return undefined
+        return {
+          capturePage: () => guest.capturePage(),
+          // The host renderer's, because that is the scale the guest is rastered at
+          // whatever it emulates ([ADR-0031]). Asked per shot: a window can change displays.
+          displayScale: async () => Number(await window.executeJavaScript('devicePixelRatio'))
+        }
+      },
+      theme: () => appService.theme().active,
+      tmpdir,
+      now: () => new Date(),
+      encode: (raster) =>
+        nativeImage
+          .createFromBitmap(
+            Buffer.from(raster.data.buffer, raster.data.byteOffset, raster.data.byteLength),
+            {
+              width: raster.width,
+              height: raster.height
+            }
+          )
+          .toPNG(),
+      write: writeShot
+    })
     const check = new CheckService({
       snapshot: () => projects.snapshot(),
       probe: (pane, expression) => host.probe(pane, expression),
@@ -270,6 +301,10 @@ if (!hasSingleInstanceLock) {
     dispatch = createDispatch(
       createRouteTable({
         app: appService,
+        assertClean: new AssertCleanService({
+          check: (request) => check.check(request),
+          log
+        }),
         certificates,
         check,
         log,
@@ -277,6 +312,7 @@ if (!hasSingleInstanceLock) {
         presets,
         project: projects,
         settle,
+        shot,
         sources: new SourceService(log, () => projects.repoPath(), openInEditor)
       })
     )

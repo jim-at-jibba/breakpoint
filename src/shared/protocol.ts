@@ -46,7 +46,13 @@ export const WIRE_ERROR_CODES = [
    * What was waited for did not happen in time. Raised by the app when `project.settle`
    * gives up, and by a surface when the app does not answer or `--wait` gives up.
    */
-  'TIMEOUT'
+  'TIMEOUT',
+  /**
+   * `shot.take` could not capture or write what it was asked for: a pane not drawn whole
+   * in the window or with no page, a temp directory inside the repo, or a file it could
+   * not write. `details` names the panes or the path.
+   */
+  'SHOT_FAILED'
 ] as const
 
 /** Codes a surface raises on its own side, before or instead of a route call. */

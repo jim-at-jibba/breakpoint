@@ -78,7 +78,7 @@ function main(): void {
     .catch((error: unknown) => {
       const code: ErrorCode = error instanceof CliError ? error.code : 'INTERNAL_ERROR'
       const message = error instanceof Error ? error.message : String(error)
-      process.exitCode = reportError({ error: { code, message }, options })
+      process.exitCode = reportError({ error: { code, message }, options, command })
     })
 }
 
@@ -185,22 +185,32 @@ async function waitForPanes(
 /** Writes the payload, and only the payload, to stdout. Returns the exit code. */
 function report(command: CliCommandSpec, response: RouteResponse, options: CliOptions): number {
   if (response.ok) {
-    const text = options.json ? JSON.stringify(response.data) : command.render(response.data)
+    const text = options.json
+      ? JSON.stringify(response.data)
+      : command.render(response.data, options)
     process.stdout.write(`${text}\n`)
     return command.exitCode?.(response.data) ?? 0
   }
 
   // A failure has no payload, so stdout stays empty in both modes rather than carrying
   // something a `jq` pipe would choke on.
-  return reportError({ error: response.error, options })
+  return reportError({ error: response.error, options, command })
 }
 
-function reportError({ error, options }: { error: RouteError; options: CliOptions }): number {
+function reportError({
+  error,
+  options,
+  command
+}: {
+  error: RouteError
+  options: CliOptions
+  command?: CliCommandSpec
+}): number {
   const text = options.json
     ? JSON.stringify({ error })
     : `breakpoint: ${error.code}: ${error.message}`
   process.stderr.write(`${text}\n`)
-  return exitCodeFor(error.code)
+  return command?.exitFor?.(error.code) ?? exitCodeFor(error.code)
 }
 
 function request(

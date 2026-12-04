@@ -15,6 +15,7 @@ import {
 } from './cli-surface'
 import type { LogRead, ReadParams } from './event-log'
 import type { CheckResult } from './layout-check'
+import { LOG_GROUPS_CAP, PROBLEM_TEXT_LENGTH, type AssertCleanResult } from './assert-clean'
 import { foldPaneStatus } from './panes'
 import { createAdHocProject, createProject } from './project'
 import { paneStatusesFor, type StateSnapshot } from './state'
@@ -474,6 +475,13 @@ describe('reading changes from a terminal', () => {
       expect(result.kind === 'error' && result.message).toMatch(/is not a flag of changes/)
     }
   )
+
+  it('keeps the empty log label when the CLI passes rendering options', () => {
+    const logs = CLI_COMMANDS.find((command) => command.name === 'logs')
+    expect(logs?.render({ entries: [], cursor: 7 }, { verbose: true })).toBe(
+      'Nothing after cursor 7.'
+    )
+  })
 
   it('says there were no changes rather than printing nothing', () => {
     const changes = CLI_COMMANDS.find((command) => command.name === 'changes')
@@ -997,6 +1005,8 @@ describe('starting or handing off in the background', () => {
       // A path stands in for the one command that has no name of its own.
       const name = command === PATH_COMMAND ? '.' : command.name
       const argv = command.argument ? [name, '3000'] : [name]
+      // The one command with a required flag is given it.
+      if (command.name === 'assert-clean') argv.push('--since', '0')
       const result = parseArgv([...argv, '--background'], '/repos/shop')
       expect(result.kind, command.name).toBe('command')
       expect(result.kind === 'command' && result.options.background).toBe(true)
@@ -1061,6 +1071,56 @@ describe('certificate trust on the terminal', () => {
     expect(state?.render(snapshot)).toBe(
       'No project is open. Run `breakpoint .` in a repo, or `breakpoint open <url>`.\nCursor 9'
     )
+  })
+})
+
+describe('breakpoint shot', () => {
+  function params(argv: string[]): unknown {
+    const result = parseArgv(['shot', ...argv], '/work/shop')
+    if (result.kind !== 'command') return result
+    expect(result.command.route).toBe('shot.take')
+    return result.params
+  }
+
+  it('takes the composite with no flag, or with --all', () => {
+    expect(params([])).toEqual({})
+    expect(params(['--all'])).toEqual({})
+  })
+
+  it('takes one pane by --pane, a path against the terminal, and a max', () => {
+    expect(params(['--pane', 'mobile', '-o', 'out/m.png', '--max', '800'])).toEqual({
+      pane: 'mobile',
+      path: '/work/shop/out/m.png',
+      max: 800
+    })
+    expect(params(['--output=/tmp/a.png'])).toEqual({ path: '/tmp/a.png' })
+  })
+
+  it.each([
+    [['--all', '--pane', 'mobile'], '--all and --pane'],
+    [['--max', '10'], '--max takes'],
+    [['--max', 'big'], '--max takes'],
+    [['--wait'], '--wait is not a flag of shot'],
+    [['-o'], '--output needs']
+  ])('refuses %j', (argv, message) => {
+    const result = parseArgv(['shot', ...argv], '/work/shop')
+    expect(result.kind).toBe('error')
+    expect(result.kind === 'error' && result.message).toContain(message)
+  })
+
+  it('prints the path alone, and exits 0, 2 or 3 but never 1', () => {
+    const shot = CLI_COMMANDS.find((command) => command.name === 'shot')!
+    expect(shot.render({ path: '/tmp/a.png', width: 1 })).toBe('/tmp/a.png')
+    expect(shot.exitFor?.('APP_NOT_RUNNING')).toBe(3)
+    expect(shot.exitFor?.('TIMEOUT')).toBe(3)
+    for (const code of [
+      'SHOT_FAILED',
+      'PANE_NOT_FOUND',
+      'PROJECT_NOT_OPEN',
+      'INTERNAL_ERROR'
+    ] as const) {
+      expect(shot.exitFor?.(code)).toBe(2)
+    }
   })
 })
 
@@ -1185,5 +1245,175 @@ describe('checking the layout from a terminal', () => {
   it('never prints the page’s text as terminal control', () => {
     const hostile = { ...result, groups: [{ ...result.groups[1], locator: '.a\u001b[2J' }] }
     expect(check.render(hostile)).toContain('.a\\u001b[2J')
+  })
+})
+
+describe('asserting a clean slate from a terminal', () => {
+  const assertClean = CLI_COMMANDS.find(
+    (command): command is CliCommandSpec<'project.assertClean'> => command.name === 'assert-clean'
+  )!
+
+  const clean: AssertCleanResult = {
+    clean: true,
+    since: 12,
+    cursor: 40,
+    check: {
+      cursor: 40,
+      findings: 0,
+      groups: [],
+      truncated: 0,
+      panes: [
+        { pane: 'm', name: 'Mobile', outcome: 'checked', findings: 0 },
+        { pane: 't', name: 'Tablet', outcome: 'checked', findings: 0 }
+      ]
+    },
+    errors: { count: 0, groups: [], truncated: 0 },
+    failedRequests: { count: 0, groups: [], truncated: 0 }
+  }
+
+  const dirty: AssertCleanResult = {
+    ...clean,
+    clean: false,
+    check: {
+      ...clean.check,
+      findings: 1,
+      groups: [
+        {
+          kind: 'page-overflow',
+          locator: ':root',
+          panes: [
+            {
+              pane: 'm',
+              name: 'Mobile',
+              id: 'aaaa',
+              overflow: 22,
+              box: { x: 0, y: 0, width: 412, height: 844 }
+            }
+          ]
+        }
+      ]
+    },
+    errors: {
+      count: 3,
+      groups: [
+        {
+          text: 'Uncaught TypeError: x is undefined',
+          url: null,
+          count: 3,
+          cursor: 14,
+          panes: [
+            { pane: 'm', name: 'Mobile', count: 2 },
+            { pane: 't', name: 'Tablet', count: 1 }
+          ]
+        }
+      ],
+      truncated: 0
+    },
+    failedRequests: {
+      count: 1,
+      groups: [
+        {
+          text: 'Failed to load resource: the server responded with a status of 404 (Not Found)',
+          url: 'http://localhost:3000/missing.png',
+          count: 1,
+          cursor: 15,
+          panes: [{ pane: 'm', name: 'Mobile', count: 1 }]
+        }
+      ],
+      truncated: 4
+    }
+  }
+
+  it('reads assert-clean as its route, from a cursor or a window, capped unless --verbose', () => {
+    const cursor = parseArgv(['assert-clean', '--since', '12'], '/cwd')
+    expect(cursor.kind === 'command' && cursor.command.route).toBe('project.assertClean')
+    expect(cursor.kind === 'command' && cursor.params).toEqual({ since: 12 })
+    const window = parseArgv(['assert-clean', '--since', '10m', '--verbose'], '/cwd')
+    expect(window.kind === 'command' && window.params).toEqual({ within: 600_000, all: true })
+  })
+
+  it('needs --since, and refuses what is not a cursor or a duration', () => {
+    const missing = parseArgv(['assert-clean'], '/cwd')
+    expect(missing.kind === 'error' && missing.message).toBe(
+      'assert-clean needs --since <cursor|duration>'
+    )
+    expect(parseArgv(['assert-clean', '--since', 'soon'], '/cwd').kind).toBe('error')
+    expect(parseArgv(['assert-clean', '--since', '1', '--pane', 'm'], '/cwd').kind).toBe('error')
+    expect(parseArgv(['assert-clean', '--since', '1', '--wait'], '/cwd').kind).toBe('error')
+  })
+
+  it('never launches the app, and exits 1 unless the answer is clean', () => {
+    expect(assertClean.launches).toBe(false)
+    expect(assertClean.exitCode?.(clean)).toBe(0)
+    expect(assertClean.exitCode?.(dirty)).toBe(1)
+    expect(assertClean.exitCode?.(undefined)).toBe(1)
+  })
+
+  it('says it is clean, and where to read from next', () => {
+    expect(assertClean.render(clean)).toBe(
+      'Clean: no findings in 2 panes, and no errors or failed requests since cursor 12.\nCursor 40'
+    )
+    expect(assertClean.render({ ...clean, since: null })).toContain(
+      'no errors or failed requests in that window.'
+    )
+  })
+
+  it('names what failed, grouped, with each pane and how often', () => {
+    expect(assertClean.render(dirty)).toBe(
+      [
+        'page overflow  :root  Mobile 22px',
+        'Errors since cursor 12:',
+        '  Uncaught TypeError: x is undefined  Mobile ×2, Tablet  [14]',
+        'Failed requests since cursor 12:',
+        '  Failed to load resource: the server responded with a status of 404 (Not Found)  http://localhost:3000/missing.png  Mobile  [15]',
+        '  … and 4 more: --verbose lists every one',
+        'Not clean: 1 finding, 3 errors, 1 failed request.',
+        'Cursor 40'
+      ].join('\n')
+    )
+  })
+
+  it('stays within the ~2 KB budget at its caps', () => {
+    const long = 'x'.repeat(PROBLEM_TEXT_LENGTH)
+    const group = (cursor: number): AssertCleanResult['errors']['groups'][number] => ({
+      text: long,
+      url: 'y'.repeat(PROBLEM_TEXT_LENGTH),
+      count: 1,
+      cursor,
+      panes: [{ pane: 'm', name: 'Mobile', count: 1 }]
+    })
+    const full: AssertCleanResult = {
+      ...dirty,
+      check: { ...clean.check },
+      errors: {
+        count: 9,
+        groups: Array.from({ length: LOG_GROUPS_CAP }, (_, index) => group(index)),
+        truncated: 9 - LOG_GROUPS_CAP
+      },
+      failedRequests: {
+        count: 9,
+        groups: Array.from({ length: LOG_GROUPS_CAP }, (_, index) => group(index + 10)),
+        truncated: 9 - LOG_GROUPS_CAP
+      }
+    }
+    expect(new TextEncoder().encode(assertClean.render(full)).length).toBeLessThan(2_048)
+    full.check = dirty.check
+    full.errors.groups[0].text = '界'.repeat(PROBLEM_TEXT_LENGTH)
+    const capped = assertClean.render(full)
+    expect(Buffer.byteLength(capped) + 1).toBeLessThanOrEqual(2048)
+    expect(capped).toContain('Not clean: 1 finding, 9 errors, 9 failed requests.\nCursor 40')
+    expect(capped).toContain('more details omitted')
+    expect(assertClean.render(full, { verbose: true })).not.toContain('more details omitted')
+  })
+
+  it('never prints the page’s text as terminal control', () => {
+    const hostile = {
+      ...dirty,
+      errors: { ...dirty.errors, groups: [{ ...dirty.errors.groups[0], text: 'a\u001b[2J' }] }
+    }
+    hostile.errors.groups[0].panes = [{ pane: 'm', name: 'Mobile\nextra line', count: 1 }]
+    const text = assertClean.render(hostile)
+    expect(text).toContain('a\\u001b[2J')
+    expect(text).toContain('Mobile\\u000aextra line')
   })
 })

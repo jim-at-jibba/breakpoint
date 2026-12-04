@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path'
 import {
   CONSOLE_LEVELS,
   isConsoleLevel,
@@ -19,17 +20,20 @@ import {
 import { MAX_EXPANSION_DEPTH } from '../shared/console'
 import { MAX_SETTLE_TIMEOUT_MS } from '../shared/settle'
 import { MAX_LOCATOR_LENGTH } from '../shared/layout-check'
+import { isShotMax, SHOT_MAX_RANGE, type ShotRequest } from '../shared/shot'
 import { isThemePreference } from '../shared/theme'
 import { isPanelSide, isPanelSize } from '../shared/panel'
 import { expandUrl } from '../shared/urls'
 import { RouteError } from './route-error'
 import { AppService } from './services/app-service'
 import { CertificateService } from './services/certificate-service'
+import { AssertCleanService } from './services/assert-clean-service'
 import { CheckService } from './services/check-service'
 import { PaneService } from './services/pane-service'
 import { PresetService } from './services/preset-service'
 import { ProjectService } from './services/project-service'
 import { SettleService } from './services/settle-service'
+import { ShotService } from './services/shot-service'
 import { SourceService } from './services/source-service'
 
 /**
@@ -629,6 +633,42 @@ function expectSettleRequest(raw: unknown): ParamsOk<'project.settle'> | ParamsB
   return { ok: true, params: { timeout } }
 }
 
+const SHOT_SHAPE = 'this route takes { pane, path, max }, each optional'
+
+function expectShotRequest(raw: unknown): ParamsOk<'shot.take'> | ParamsBad {
+  if (raw === undefined || raw === null) return { ok: true, params: {} }
+  const request = asParams(raw)
+  if (!request) return { ok: false, message: SHOT_SHAPE }
+  const unknown = unknownFields(request, ['pane', 'path', 'max'])
+  if (unknown.length > 0) return { ok: false, message: `${SHOT_SHAPE}, not ${unknown.join(', ')}` }
+
+  const { pane, path, max } = request
+  const params: ShotRequest = {}
+  if (pane !== undefined) {
+    if (typeof pane !== 'string' || pane.length === 0) {
+      return { ok: false, message: 'pane must be a non-empty string' }
+    }
+    params.pane = pane
+  }
+  if (path !== undefined) {
+    // The caller resolves it against its own working directory, which the app cannot know.
+    if (typeof path !== 'string' || !isAbsolute(path)) {
+      return { ok: false, message: 'path must be an absolute path' }
+    }
+    params.path = path
+  }
+  if (max !== undefined) {
+    if (!isShotMax(max)) {
+      return {
+        ok: false,
+        message: `max must be a whole number of px from ${SHOT_MAX_RANGE.min} to ${SHOT_MAX_RANGE.max}`
+      }
+    }
+    params.max = max
+  }
+  return { ok: true, params }
+}
+
 const CHECK_SHAPE = 'this route takes { pane, all }, each optional'
 
 function expectCheckRequest(raw: unknown): ParamsOk<'layout.check'> | ParamsBad {
@@ -673,6 +713,37 @@ function expectLocateRequest(raw: unknown): ParamsOk<'layout.locate'> | ParamsBa
   return { ok: true, params: { pane, locator } }
 }
 
+const ASSERT_CLEAN_SHAPE = 'this route takes { since, within, all }, each optional'
+
+function expectAssertCleanRequest(raw: unknown): ParamsOk<'project.assertClean'> | ParamsBad {
+  if (raw === undefined || raw === null) return { ok: true, params: {} }
+  const request = asParams(raw)
+  if (!request) return { ok: false, message: ASSERT_CLEAN_SHAPE }
+  const unknown = unknownFields(request, ['since', 'within', 'all'])
+  if (unknown.length > 0) {
+    return { ok: false, message: `${ASSERT_CLEAN_SHAPE}, not ${unknown.join(', ')}` }
+  }
+  const { since, within, all } = request
+  const params: RouteParams<'project.assertClean'> = {}
+  if (since !== undefined) {
+    if (!isCursorPosition(since)) {
+      return { ok: false, message: 'since must be a cursor position: an integer of 0 or more' }
+    }
+    params.since = since
+  }
+  if (within !== undefined) {
+    if (typeof within !== 'number' || !Number.isSafeInteger(within) || within <= 0) {
+      return { ok: false, message: 'within must be a whole number of milliseconds above 0' }
+    }
+    params.within = within
+  }
+  if (all !== undefined) {
+    if (typeof all !== 'boolean') return { ok: false, message: 'all must be true or false' }
+    params.all = all
+  }
+  return { ok: true, params }
+}
+
 export interface DispatchResult {
   response: RouteResponse
   afterRespond?: () => void
@@ -687,6 +758,8 @@ export type Dispatch = (request: RouteRequest, context: RouteContext) => Promise
  */
 export interface Services {
   app: AppService
+  /** What `project.assertClean` runs: a fresh check, and the log after a cursor. */
+  assertClean: AssertCleanService
   certificates: CertificateService
   /**
    * What `layout.check` and `layout.locate` run. Its own service: a check reads the panes,
@@ -699,6 +772,8 @@ export interface Services {
   project: ProjectService
   /** What `project.settle` waits on. Its own service: settling reads the panes and the log. */
   settle: SettleService
+  /** What `shot.take` captures and composites with. */
+  shot: ShotService
   sources: SourceService
 }
 
@@ -808,6 +883,10 @@ export function createRouteTable(services: Services): RouteTable {
       parseParams: expectNoParams,
       handle: async () => ({ payload: await services.presets.list() })
     },
+    'project.assertClean': {
+      parseParams: expectAssertCleanRequest,
+      handle: async (request) => ({ payload: await services.assertClean.assertClean(request) })
+    },
     'project.back': {
       parseParams: expectNoParams,
       handle: async (_params, { surface }) => ({
@@ -861,6 +940,10 @@ export function createRouteTable(services: Services): RouteTable {
     'project.state': {
       parseParams: expectNoParams,
       handle: () => ({ payload: services.project.snapshot() })
+    },
+    'shot.take': {
+      parseParams: expectShotRequest,
+      handle: async (request) => ({ payload: (await services.shot.take(request)).result })
     },
     'sources.open': {
       parseParams: expectCursorOnly,

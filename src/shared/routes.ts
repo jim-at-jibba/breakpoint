@@ -10,6 +10,7 @@
  */
 
 import type { CertificateKey, CertificateState } from './certificates'
+import type { AssertCleanResult } from './assert-clean'
 import type { Evaluation, Expansion } from './console'
 import type { ConsoleDisplay } from './console-floor'
 import type { EmulationChanges } from './emulation'
@@ -17,6 +18,7 @@ import type { LogRead, ReadParams } from './event-log'
 import type { Box, CheckResult } from './layout-check'
 import type { PanelSetting, PanelState } from './panel'
 import type { ScrollSyncState } from './scroll-sync'
+import type { ShotRequest, ShotResult } from './shot'
 import type { PaneStatus, Size, Step } from './panes'
 import type { Preset } from './presets'
 import type { Layout, Pane, Zoom } from './project'
@@ -53,6 +55,7 @@ export const ROUTE_NAMES = [
   'panes.rotate',
   'panes.setEmulation',
   'presets.list',
+  'project.assertClean',
   'project.back',
   'project.forward',
   'project.list',
@@ -64,6 +67,7 @@ export const ROUTE_NAMES = [
   'project.setZoom',
   'project.settle',
   'project.state',
+  'shot.take',
   'sources.open'
 ] as const
 
@@ -266,6 +270,19 @@ export interface RouteSignatures {
    */
   'presets.list': { params: undefined; payload: { presets: Preset[] } }
   /**
+   * The agent's single "done?" gate (#112). Runs a fresh `layout.check` in every pane, then
+   * reads the log after `since` — or within `within` ms of now — for errors and failed
+   * requests, and answers `clean: true` only when there is none of the three. "Since"
+   * narrows the log alone: a finding is what the panes show now, so one older than the
+   * cursor still fails, and an error older than it does not (#110, decision 17).
+   *
+   * Errors and failed requests are grouped by what was said, capped at `LOG_GROUPS_CAP`
+   * groups each with the rest counted in `truncated`, unless `all` is true, which lifts the
+   * check's cap too. Writes what the check writes. Nothing open is `PROJECT_NOT_OPEN`, and a
+   * `.breakpoint.json` this build will not use is `CONFIG_UNREADABLE`.
+   */
+  'project.assertClean': { params: AssertCleanRequest; payload: AssertCleanResult }
+  /**
    * Steps every pane of the open project back one entry through its own history. There
    * is no project history: each pane takes its own step, and a pane with nothing behind
    * it stays where it is while the others move. Nothing open is `PROJECT_NOT_OPEN`.
@@ -341,6 +358,17 @@ export interface RouteSignatures {
   /** The snapshot every surface renders from. `project` is null until one is opened. */
   'project.state': { params: undefined; payload: StateSnapshot }
   /**
+   * Captures one pane, or every pane as the composite, one image px per CSS px whatever
+   * the pane's DPR ([ADR-0031]), and writes a PNG. The composite is scaled down to `max`
+   * on its long side, 1,280 px when it is left out; a single pane only when `max` is
+   * given. Without `path` the file goes to the temp directory, never the repo. The payload
+   * says where it went and what it shows.
+   *
+   * A pane not drawn whole in the window, or with no page, is `SHOT_FAILED` and is never
+   * stretched or left out. Nothing is written to the log: a screenshot is not a change.
+   */
+  'shot.take': { params: ShotRequest; payload: ShotResult }
+  /**
    * Opens the file a console entry's location names, at its line, in the developer's
    * editor or else with the system's default handler ([ADR-0027]). Named by the entry's
    * cursor, so it opens only what the log says happened, in the open project's repo.
@@ -408,6 +436,16 @@ export interface CheckRequest {
 export interface LocateRequest {
   pane: string
   locator: string
+}
+
+/**
+ * Where the log is read from, as `log.read` takes it; the whole log when neither is given.
+ * And whether to lift the caps on findings, errors and failed requests.
+ */
+export interface AssertCleanRequest {
+  since?: number
+  within?: number
+  all?: boolean
 }
 
 /** How long `project.settle` may wait, in milliseconds. */
