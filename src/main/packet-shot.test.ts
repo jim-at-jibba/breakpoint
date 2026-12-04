@@ -97,6 +97,7 @@ describe('the screenshot path in a packet', () => {
     const box = { x: 0, y: 0, width: 400, height: 10 }
     const markdown = await copied({
       kind: 'finding',
+      checked: [],
       group: {
         kind: 'element-overflow',
         locator: '.hero',

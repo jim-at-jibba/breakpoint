@@ -1,6 +1,6 @@
 import type { ConsoleEntry } from './console-feed'
 import type { StackFrame, SourceLocation } from './event-log'
-import type { FindingGroup } from './layout-check'
+import type { CheckedPane, FindingGroup } from './layout-check'
 import { describeGroup } from './layout-tab'
 import { describeErrors } from './pane-header'
 import { describeDegradation, type PaneStatus } from './panes'
@@ -31,7 +31,7 @@ import type { ShotRequest, ShotResult } from './shot'
 export type PacketSource =
   /** One console row: its entries, at most one per pane, the first one's text as shown. */
   | { kind: 'console'; entries: readonly ConsoleEntry[] }
-  | { kind: 'finding'; group: FindingGroup }
+  | { kind: 'finding'; group: FindingGroup; checked: readonly CheckedPane[] }
   /** A pane header. `status` is what is observed of it now, when anything is. */
   | { kind: 'pane'; pane: string; status: PaneStatus | undefined }
 
@@ -95,7 +95,7 @@ export function buildPacket(input: PacketInput): string {
     '## What',
     ...what.body,
     '## Where',
-    ...where(input.url, packetAffected(source), input.panes),
+    ...where(input),
     ...(source.kind === 'finding' ? ['## Boxes', ...boxes(source.group)] : []),
     '## Evidence',
     evidence(input.screenshot, input.panes)
@@ -209,7 +209,8 @@ function describeLoad(status: PaneStatus): string {
   return 'loaded'
 }
 
-function where(url: string, affected: readonly string[], panes: readonly PacketPane[]): string[] {
+function where({ url, source, panes }: PacketInput): string[] {
+  const affected = packetAffected(source)
   const hit = new Set(affected)
   const listed = (each: readonly PacketPane[]): string =>
     each.length === 0 ? 'none' : `\n\n${each.map((pane) => `- ${describePane(pane)}`).join('\n')}`
@@ -221,7 +222,17 @@ function where(url: string, affected: readonly string[], panes: readonly PacketP
   if (gone.length > 0) {
     lines.push(`Affected, no longer in the project: ${gone.map(inlineCode).join(', ')}`)
   }
-  lines.push(`Not affected: ${listed(panes.filter((pane) => !hit.has(pane.id)))}`)
+  const others = panes.filter((pane) => !hit.has(pane.id))
+  if (source.kind === 'finding') {
+    const checked = new Set(
+      source.checked.filter((pane) => pane.outcome === 'checked').map((pane) => pane.pane)
+    )
+    lines.push(`Not affected: ${listed(others.filter((pane) => checked.has(pane.id)))}`)
+    const unknown = others.filter((pane) => !checked.has(pane.id))
+    if (unknown.length > 0) lines.push(`Not fully checked: ${listed(unknown)}`)
+  } else {
+    lines.push(`Not affected: ${listed(others)}`)
+  }
   return lines
 }
 

@@ -119,7 +119,7 @@ export function LayoutView({
           return (
             <CopyAsMarkdown
               key={key}
-              source={() => ({ kind: 'finding', group })}
+              source={() => ({ kind: 'finding', group, checked: result.panes })}
               onCopied={setCopied}
             >
               <GroupRow

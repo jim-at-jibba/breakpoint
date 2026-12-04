@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ConsoleEntry } from './console-feed'
-import type { FindingGroup } from './layout-check'
+import type { CheckedPane, FindingGroup } from './layout-check'
 import { initialPaneStatus } from './panes'
 import {
   buildPacket,
@@ -24,6 +24,13 @@ const PANES: PacketPane[] = [
 ]
 
 const SHOT = { path: '/tmp/breakpoint/shop/2026-12-04T10-15-30-123Z-mobile.png', target: 'mobile' }
+
+const checked: CheckedPane[] = PANES.map(({ id, name }) => ({
+  pane: id,
+  name,
+  outcome: 'checked',
+  findings: id === 'desktop' ? 0 : 1
+}))
 
 function input(source: PacketSource, rest: Partial<PacketInput> = {}): PacketInput {
   return {
@@ -182,7 +189,7 @@ describe('a packet from a console entry', () => {
 
 describe('a packet from a finding', () => {
   it('describes the finding and fences its locator and offenders as untrusted', () => {
-    const markdown = buildPacket(input({ kind: 'finding', group: OVERFLOW }))
+    const markdown = buildPacket(input({ kind: 'finding', group: OVERFLOW, checked }))
 
     expect(markdown).toMatch(/^# Layout finding: Page scrolls sideways by up to 24px\n/)
     expect(markdown).toContain('a `page-overflow` finding')
@@ -192,7 +199,7 @@ describe('a packet from a finding', () => {
   })
 
   it("carries each affected pane's box", () => {
-    const markdown = buildPacket(input({ kind: 'finding', group: OVERFLOW }))
+    const markdown = buildPacket(input({ kind: 'finding', group: OVERFLOW, checked }))
 
     expect(markdown).toContain(
       [
@@ -214,9 +221,24 @@ describe('a packet from a finding', () => {
       locatorTruncated: true,
       panes: [OVERFLOW.panes[1]]
     }
-    expect(untrusted(buildPacket(input({ kind: 'finding', group })))).toEqual([
+    expect(untrusted(buildPacket(input({ kind: 'finding', group, checked })))).toEqual([
       'Locator: div > div…\n(the locator was cut for display)'
     ])
+  })
+
+  it('only rules out a finding in panes that were fully checked', () => {
+    const markdown = buildPacket(
+      input({
+        kind: 'finding',
+        group: { ...OVERFLOW, panes: [OVERFLOW.panes[0]] },
+        checked: [
+          { pane: 'tablet', name: 'Tablet', outcome: 'incomplete', findings: 0, reason: 'timeout' },
+          { pane: 'desktop', name: 'Desktop', outcome: 'skipped', reason: 'not loaded' }
+        ]
+      })
+    )
+    expect(markdown).toContain('Not affected: none')
+    expect(markdown).toMatch(/Not fully checked:[\s\S]*- Tablet:[^\n]*\n- Desktop:/)
   })
 })
 
@@ -244,7 +266,7 @@ describe('the screenshot a packet points to', () => {
     expect(packetShotRequest({ kind: 'pane', pane: 'tablet', status: undefined }, PANES)).toEqual({
       pane: 'tablet'
     })
-    expect(packetShotRequest({ kind: 'finding', group: OVERFLOW }, PANES)).toEqual({})
+    expect(packetShotRequest({ kind: 'finding', group: OVERFLOW, checked }, PANES)).toEqual({})
     expect(packetShotRequest({ kind: 'console', entries: [exception('mobile')] }, PANES)).toEqual({
       pane: 'mobile'
     })
@@ -254,7 +276,7 @@ describe('the screenshot a packet points to', () => {
   })
 
   it('names the composite as the composite, and says why there is none', () => {
-    const source: PacketSource = { kind: 'finding', group: OVERFLOW }
+    const source: PacketSource = { kind: 'finding', group: OVERFLOW, checked }
     expect(
       buildPacket(input(source, { screenshot: { path: '/tmp/x-all.png', target: 'all' } }))
     ).toContain('Composite screenshot of every pane: `/tmp/x-all.png`')
