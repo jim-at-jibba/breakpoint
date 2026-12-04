@@ -125,6 +125,15 @@ test('the mobile overflow is listed as check finds it, and its highlight lands o
   await expect(rows.first().getByTestId('layout-pane-chip')).toHaveCount(narrow.length)
   await expect(page.getByTestId('panel-tab-count')).toHaveText(String(cli.findings))
 
+  // The token as the built app has it, which its CSS minifier may have rewritten in seconds.
+  const hold = await page.evaluate(() => {
+    const value = getComputedStyle(document.documentElement)
+      .getPropertyValue('--bp-dur-highlight')
+      .trim()
+    return Number.parseFloat(value) * (value.endsWith('ms') ? 1 : 1000)
+  })
+  expect(hold).toBeGreaterThan(0)
+  const clicked = Date.now()
   await rows.first().click()
   // The highlight is transient, so everything drawn is measured at once, before the page is asked.
   await expect(page.getByTestId('pane-highlight')).toHaveCount(narrow.length)
@@ -157,8 +166,9 @@ test('the mobile overflow is listed as check finds it, and its highlight lands o
     expect(box.width).toBeCloseTo(element.width, 0)
     expect(box.height).toBeCloseTo(element.height, 0)
   }
-  // And it goes away on its own.
+  // And it goes away on its own, but only once it has been held long enough to be seen.
   await expect(page.getByTestId('pane-highlight')).toHaveCount(0, { timeout: 10_000 })
+  expect(Date.now() - clicked).toBeGreaterThanOrEqual(hold)
 })
 
 test('a clean page says so, and a pane that could not be checked says why', async () => {

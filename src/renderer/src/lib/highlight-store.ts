@@ -38,9 +38,20 @@ export function showHighlights(
   timer = setTimeout(() => publish({ token: current.token + 1, panes: NONE.panes }), duration)
 }
 
+/**
+ * A CSS `<time>` in milliseconds, or 0 if it is not one. Both units count: the build's CSS
+ * minifier rewrites `1600ms` as `1.6s`, so a bare `parseFloat` would read seconds as ms.
+ */
+export function parseCssTime(value: string): number {
+  const match = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(ms|s)\s*$/i.exec(value)
+  if (!match) return 0
+  const amount = Number(match[1]) * (match[2].toLowerCase() === 's' ? 1000 : 1)
+  return Number.isFinite(amount) && amount > 0 ? amount : 0
+}
+
 /** How long a highlight stays, read off `--bp-dur-highlight` rather than written down here. */
 export function readHighlightDuration(element: Element): number {
-  return Number.parseFloat(getComputedStyle(element).getPropertyValue('--bp-dur-highlight')) || 0
+  return parseCssTime(getComputedStyle(element).getPropertyValue('--bp-dur-highlight'))
 }
 
 function subscribe(listener: () => void): () => void {
