@@ -72,7 +72,7 @@ test.afterEach(async () => {
   sandbox.dispose()
 })
 
-async function openFixture(path = '/'): Promise<{ page: Page; panes: Pane[] }> {
+async function openFixture(): Promise<{ page: Page; panes: Pane[] }> {
   launched = await launchApp(sandbox, [`--force-device-scale-factor=${DISPLAY_SCALE}`])
   let page = await launched.app.firstWindow()
   const measured = await page.evaluate(() => devicePixelRatio)
@@ -85,6 +85,10 @@ async function openFixture(path = '/'): Promise<{ page: Page; panes: Pane[] }> {
     page = await launched.app.firstWindow()
   }
   expect(await page.evaluate(() => devicePixelRatio)).toBeCloseTo(DISPLAY_SCALE, 3)
+  return { page, panes: await openPanes('/') }
+}
+
+async function openPanes(path: string): Promise<Pane[]> {
   const open = await runCli(sandbox, ['open', `${fixture.a}${path}`, '--wait', '--json'])
   expect(open.stderr).toBe('')
   expect(open.code).toBe(0)
@@ -92,7 +96,7 @@ async function openFixture(path = '/'): Promise<{ page: Page; panes: Pane[] }> {
   const panes = (JSON.parse(state.stdout) as StateSnapshot).project!.panes
   // Mobile @3x, Tablet @2x, Desktop @1x: above, at and below the display's scale.
   expect(panes.map((pane) => pane.dpr)).toEqual([3, 2, 1])
-  return { page, panes }
+  return panes
 }
 
 function guestId(page: Page, pane: string): Promise<number> {
@@ -435,11 +439,9 @@ function hasText(at: (x: number, y: number) => Rgb, left: number, top: number): 
   return false
 }
 
-const isWhite = near([255, 255, 255])
-const isDarkCanvas = near([18, 18, 18])
-
 test('a page with no background shoots opaque and white, single and composite', async () => {
-  const { panes } = await openFixture(BARE.light)
+  launched = await launchApp(sandbox)
+  const panes = await openPanes(BARE.light)
   const mobile = panes.find((pane) => pane.dpr === 3)!
   const out = join(sandbox.userDataDir, 'bare.png')
 
@@ -449,8 +451,8 @@ test('a page with no background shoots opaque and white, single and composite', 
   const at = pixels(captured)
   expect(hasText(at, 0, 0), 'the text is drawn').toBe(true)
   // Behind the text, and on the bare page below it.
-  expect(isWhite(at(4, 4)), `behind the text: ${at(4, 4)}`).toBe(true)
-  expect(isWhite(at(mobile.width / 2, mobile.height / 2))).toBe(true)
+  expect(at(4, 4), 'behind the text').toEqual([255, 255, 255])
+  expect(at(mobile.width / 2, mobile.height / 2)).toEqual([255, 255, 255])
   for (const [x, y] of [
     [0, 0],
     [mobile.width / 2, mobile.height / 2],
@@ -471,7 +473,7 @@ test('a page with no background shoots opaque and white, single and composite', 
         image.x + Math.floor(image.width / 2),
         image.y + Math.floor(image.height / 2)
       )
-      expect(isWhite(middle), `${panes[index].name} in the composite: ${middle}`).toBe(true)
+      expect(middle, `${panes[index].name} in the composite`).toEqual([255, 255, 255])
     }
   } finally {
     rmSync(result.path, { force: true })
@@ -479,7 +481,8 @@ test('a page with no background shoots opaque and white, single and composite', 
 })
 
 test('a page declaring color-scheme: dark with no background shoots on the dark canvas', async () => {
-  const { panes } = await openFixture(BARE.dark)
+  launched = await launchApp(sandbox)
+  const panes = await openPanes(BARE.dark)
   const mobile = panes.find((pane) => pane.dpr === 3)!
   const out = join(sandbox.userDataDir, 'bare-dark.png')
 
@@ -488,6 +491,6 @@ test('a page declaring color-scheme: dark with no background shoots on the dark 
   expect(shot.code).toBe(0)
   const captured = await readPng(out)
   const middle = pixels(captured)(mobile.width / 2, mobile.height / 2)
-  expect(isDarkCanvas(middle), `the dark canvas: ${middle}`).toBe(true)
+  expect(middle, 'the dark canvas').toEqual([18, 18, 18])
   expect(alphaAt(captured, mobile.width / 2, mobile.height / 2)).toBe(255)
 })
