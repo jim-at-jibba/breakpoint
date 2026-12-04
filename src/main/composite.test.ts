@@ -74,6 +74,17 @@ describe('compositeLayout', () => {
     expect(layout.panes[0].image).toMatchObject({ width: 200, height: 300 })
   })
 
+  it('fits a wide pane beside narrow ones even at the smallest possible width', () => {
+    const panes = Array.from({ length: 15 }, (_, index) => ({
+      ...DEFAULTS[0],
+      width: index === 0 ? 4000 : 100
+    }))
+    const layout = compositeLayout(panes, 331)
+    expect(layout.width).toBe(331)
+    expect(layout.scale).toBeGreaterThan(0)
+    expect(layout.panes.every((pane) => pane.image.width === 1)).toBe(true)
+  })
+
   it('takes a larger max, and scales a tall pane by its height', () => {
     const tall = [{ name: 'Long', width: 400, height: 4000, dpr: 1 }]
 

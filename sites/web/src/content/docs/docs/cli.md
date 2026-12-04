@@ -616,7 +616,9 @@ about high-DPR images.
 `--max <px>` sets the longest side, from `320` to `16384`. On the composite it replaces
 the 1,280 default; on a single pane it scales the pane down to fit and leaves it alone
 if it already does. Labels, frames and margins keep their size, and only the panes
-scale, all by the same factor, so their widths still compare.
+scale, all by the same factor, so their widths still compare. If the fixed frames,
+spacing and a single pixel per pane cannot fit, `shot` exits `2` with `SHOT_FAILED`
+and writes no file. Increase `--max` or capture a single pane.
 
 Without `-o` the file goes to `$TMPDIR/breakpoint/<project>/<timestamp>-<pane|all>.png`,
 never into your repo, readable only by you. `-o <file.png>` (or `--output`) writes it

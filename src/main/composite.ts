@@ -109,7 +109,7 @@ export function labelText(pane: CompositePane): [string, string] {
  * The margins, gaps, borders and labels hold their size; only the panes scale. So the
  * scale is what is left of `max` once those are taken out, shared across the panes'
  * combined CSS width and their tallest height. Each pane's scaled size is floored and is
- * at least 1 px, so rounding can only make the composite smaller than `max`. Too many
+ * at least 1 px. If that minimum pushes the row over budget, reduce its scale. Too many
  * panes for `max` to hold even at 1 px each is the one case it can exceed it.
  */
 export function compositeLayout(panes: readonly CompositePane[], max: number): CompositeLayout {
@@ -120,10 +120,24 @@ export function compositeLayout(panes: readonly CompositePane[], max: number): C
   const cssWidth = panes.reduce((total, pane) => total + pane.width, 0)
   const cssHeight = panes.reduce((tallest, pane) => Math.max(tallest, pane.height), 0)
 
-  const scale =
+  let scale =
     count === 0
       ? 1
       : Math.max(0, Math.min(1, (max - fixedWidth) / cssWidth, (max - fixedHeight) / cssHeight))
+
+  const available = max - fixedWidth
+  const rowWidth = (factor: number): number =>
+    panes.reduce((sum, pane) => sum + Math.max(1, Math.floor(pane.width * factor)), 0)
+  if (available >= count && rowWidth(scale) > available) {
+    let low = 0
+    let high = scale
+    for (let i = 0; i < 32; i++) {
+      const mid = (low + high) / 2
+      if (rowWidth(mid) <= available) low = mid
+      else high = mid
+    }
+    scale = low
+  }
 
   let x = margin
   const placed = panes.map((pane): PlacedPane => {

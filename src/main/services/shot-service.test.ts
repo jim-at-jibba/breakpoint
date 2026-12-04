@@ -150,6 +150,18 @@ describe('ShotService', () => {
     expect([...written.keys()]).toEqual(['/work/shop/out.png'])
   })
 
+  it('refuses an impossible composite max before capturing or writing', async () => {
+    const panes = Array.from({ length: 15 }, (_, index) => ({ ...PANES[0], id: String(index) }))
+    const guestOf = vi.fn()
+    const { shots, written } = service({ project: () => project({ panes }), guestOf })
+    expect(await refusal(shots.take({ max: 320 }))).toMatchObject({
+      code: 'SHOT_FAILED',
+      message: expect.stringContaining('15 panes within 320 px')
+    })
+    expect(guestOf).not.toHaveBeenCalled()
+    expect(written.size).toBe(0)
+  })
+
   it('never writes inside the repo unasked, even when the temp directory is there', async () => {
     const write = vi.fn()
     const { shots } = service({ tmpdir: () => '/work/shop/.tmp', write })

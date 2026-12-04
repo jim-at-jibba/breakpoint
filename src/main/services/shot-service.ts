@@ -71,11 +71,10 @@ export class ShotService {
     const target = request.pane ?? 'all'
     const path = this.pathFor(project, target, request.path)
 
-    const images = await this.captureAll(panes)
     const { png, width, height, scale } =
       request.pane === undefined
-        ? this.composite(panes, images, request.max ?? COMPOSITE_MAX_DEFAULT)
-        : this.single(panes[0], images[0], request.max)
+        ? await this.composite(panes, request.max ?? COMPOSITE_MAX_DEFAULT)
+        : this.single(panes[0], (await this.captureAll(panes))[0], request.max)
 
     try {
       await this.dependencies.write(
@@ -179,12 +178,18 @@ export class ShotService {
     return { png: scaled.toPNG(), width, height, scale }
   }
 
-  private composite(
+  private async composite(
     panes: readonly Pane[],
-    images: readonly NativeImage[],
     max: number
-  ): { png: Buffer; width: number; height: number; scale: number } {
+  ): Promise<{ png: Buffer; width: number; height: number; scale: number }> {
     const layout = compositeLayout(panes, max)
+    if (layout.width > max || layout.height > max) {
+      throw new RouteError(
+        'SHOT_FAILED',
+        `cannot fit ${panes.length} panes within ${max} px; increase --max or capture fewer panes`
+      )
+    }
+    const images = await this.captureAll(panes)
     const rasters = layout.panes.map(({ image: box }, index): Raster => {
       const image = images[index]
       const size = image.getSize()
