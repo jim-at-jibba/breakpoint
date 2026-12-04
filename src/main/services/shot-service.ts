@@ -285,7 +285,7 @@ function rasterOf(image: NativeImage, size: { width: number; height: number }): 
       : image.resize({ ...size, quality: 'best' })
   // Its own size, not the asked one: a resize a px out must not be read at the wrong stride.
   const { width, height } = scaled.getSize()
-  return { width, height, data: new Uint8Array(scaled.toBitmap()) }
+  return { width, height, data: scaled.toBitmap() }
 }
 
 /**
