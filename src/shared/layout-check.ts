@@ -46,6 +46,13 @@ export interface Candidate {
   box: Box
   container: Box | null
   axes: Axes
+  /**
+   * True when the element is wholly past the viewport's scrolling edge yet widens the
+   * document: in flow, not fixed or inside something fixed, and held to the viewport
+   * (#131). Only ever an offender of a page overflow, never a finding of its own, so an
+   * off-canvas drawer stays quiet (#110, decision 9). Absent otherwise.
+   */
+  offscreen?: true
 }
 
 /** What the detector answers with from one pane's page. */
@@ -204,17 +211,22 @@ export function outermost(
  * naming its widest offenders, and those offenders are not reported again on their own.
  * An element held to the viewport is a finding of its own only when the page does not
  * scroll, which is content cut off by a page that hides its horizontal overflow.
+ *
+ * An `offscreen` candidate, wholly past the edge but widening the document, can be named
+ * as an offender of a page overflow and is never a finding of its own (#131).
  */
 export function findingsOf(pane: string, measurement: Measurement): Finding[] {
   const { viewport, candidates } = measurement
   const overflows = candidates.map((candidate) => candidateOverflow(candidate, viewport))
-  const kept = outermost(candidates, (index) => overflows[index] > OVERFLOW_TOLERANCE_PX)
+  const offends = (index: number): boolean => overflows[index] > OVERFLOW_TOLERANCE_PX
+  const widening = outermost(candidates, offends)
+  const kept = outermost(candidates, (index) => offends(index) && !candidates[index].offscreen)
   const pageOverflow = measurement.scrollWidth - viewport.width
   const scrolls = pageOverflow > OVERFLOW_TOLERANCE_PX
   const findings: Finding[] = []
 
   if (scrolls) {
-    const offenders = kept
+    const offenders = widening
       .filter((index) => candidates[index].container === null)
       .sort((a, b) => overflows[b] - overflows[a])
       .slice(0, PAGE_OFFENDERS)
@@ -503,17 +515,20 @@ export function readMeasurement(value: unknown): Measurement | null {
   const read: Candidate[] = []
   for (const [index, raw] of candidates.entries()) {
     if (typeof raw !== 'object' || raw === null) return null
-    const { parent, locator, box, container, axes } = raw as Record<string, unknown>
+    const { parent, locator, box, container, axes, offscreen } = raw as Record<string, unknown>
     if (parent !== null && !(Number.isInteger(parent) && (parent as number) < index)) return null
     if (typeof locator !== 'string' || locator.length === 0) return null
     if (!isBox(box) || (container !== null && !isBox(container))) return null
     if (axes !== 'x' && axes !== 'y' && axes !== 'both') return null
+    if (offscreen !== undefined && offscreen !== true) return null
+    if (offscreen === true && container !== null) return null
     read.push({
       parent: parent as number | null,
       locator: locator.slice(0, MAX_LOCATOR_LENGTH),
       box,
       container: container as Box | null,
-      axes
+      axes,
+      ...(offscreen === true ? { offscreen: true as const } : {})
     })
   }
   return {

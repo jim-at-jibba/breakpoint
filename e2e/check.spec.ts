@@ -108,6 +108,27 @@ test('a mobile-only overflow and a clipped child are findings in the narrow pane
   )
 })
 
+test('a page overflow names the element wholly past the right edge that causes it', async () => {
+  launched = await launchApp(sandbox)
+  const shop = makeRepo('shop', `${fixture.a}${LAYOUT_PAGES.row}`)
+  expect((await runCli(sandbox, ['.', '--wait'], shop.repoPath)).code).toBe(0)
+  const narrow = shop.panes.filter((pane) => pane.width <= LAYOUT_MOBILE_MAX)
+  expect(narrow.length).toBeGreaterThan(0)
+
+  const { code, result } = await check()
+  expect(code).toBe(1)
+  expect(result.groups.map((group) => [group.kind, group.locator])).toEqual([
+    ['page-overflow', ':root']
+  ])
+  const [group] = result.groups
+  expect(group.panes.map((pane) => pane.pane)).toEqual(narrow.map((pane) => pane.id))
+  // The Apply button alone widens the page; the fixed drawer off the same edge never does.
+  for (const pane of group.panes) {
+    expect(pane.offenders?.map((each) => each.locator)).toEqual(['button.apply'])
+    expect(pane.offenders?.[0].overflow).toBe(pane.overflow)
+  }
+})
+
 test('a drawer off the edge, a carousel and an ignored element are never findings', async () => {
   launched = await launchApp(sandbox)
   const shop = makeRepo('shop', `${fixture.a}${LAYOUT_PAGES.drawer}`)

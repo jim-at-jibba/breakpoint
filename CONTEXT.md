@@ -212,7 +212,8 @@ pane keeps its ID across runs ([ADR-0033](docs/adr/0033-a-finding-is-known-by-ki
 Its box and overflow are what it says, not what it is. Exists only because a check ran; found
 and resolved are worked out between runs ([ADR-0032](docs/adr/0032-checks-run-on-demand-and-resolved-is-worked-out-between-runs.md)).
 An element off-screen, inside another offender, in a scroll area or ignored is never one
-([ADR-0034](docs/adr/0034-off-screen-and-descendants-are-not-findings.md)). The same element
+([ADR-0034](docs/adr/0034-off-screen-and-descendants-are-not-findings.md)), though one wholly
+past the edge that widens the page is named among a page overflow's offenders. The same element
 overflowing at three widths is three findings, shown together as one bug.
 _Avoid_: issue, error, violation, warning, problem
 

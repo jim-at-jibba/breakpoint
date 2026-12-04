@@ -23,7 +23,11 @@ import {
  *   Inside a `scroll` or `auto` ancestor nothing is reported: a scroll area is deliberate.
  *   `html` and `body` never bound anything: their overflow is the viewport's.
  * - `display: none` skips the element and everything in it; `visibility: hidden`, a zero
- *   size, or no overlap with the page skips the element alone.
+ *   size, or no overlap with the page skips the element alone. The one exception is an
+ *   element wholly past the edge the page scrolls towards — the right, or the left in a
+ *   right-to-left page — that is held to the viewport and neither fixed nor inside
+ *   something fixed: it widens the document, so it is reported `offscreen`, to be named
+ *   as an offender of the page overflow and nothing more (#131).
  * - A page whose `html`, or `body` where `html`'s overflow is visible, hides horizontal
  *   overflow does not scroll sideways, so its scroll width is reported as the viewport's.
  *   What it cuts off is an element overflowing the viewport instead.
@@ -132,11 +136,14 @@ function detect(
     flow: Bound
     absolute: Bound
     parent: number | null
+    /** Whether an ancestor is fixed: nothing inside it widens the document. */
+    fixed: boolean
   }
-  const stack: Visit[] = [{ element: root, flow: null, absolute: null, parent: null }]
+  const rtl = getComputedStyle(root).direction === 'rtl'
+  const stack: Visit[] = [{ element: root, flow: null, absolute: null, parent: null, fixed: false }]
   let visited = 0
   while (stack.length > 0 && candidates.length < input.maxCandidates) {
-    const { element, flow, absolute, parent } = stack.pop()!
+    const { element, flow, absolute, parent, fixed } = stack.pop()!
     visited += 1
     if (ignored(element)) continue
     const style = getComputedStyle(element)
@@ -144,17 +151,20 @@ function detect(
     const position = style.position
     const bound: Bound = position === 'fixed' ? null : position === 'absolute' ? absolute : flow
     let nearest = parent
+    const inFixed = fixed || position === 'fixed'
     const rect = element.getBoundingClientRect()
-    const shown =
+    const drawn =
       style.display !== 'contents' &&
       style.visibility !== 'hidden' &&
       rect.width > 0 &&
       rect.height > 0 &&
-      rect.right > 0 &&
-      rect.left < viewport.width &&
       rect.bottom > -scrollTop &&
       rect.top < pageHeight - scrollTop
-    if (shown && element !== root && element !== doc.body) {
+    const across = rect.right > 0 && rect.left < viewport.width
+    // Wholly past the edge the document scrolls towards, and able to widen it.
+    const offscreen =
+      !across && bound === null && !inFixed && (rtl ? rect.right <= 0 : rect.left >= viewport.width)
+    if (drawn && (across || offscreen) && element !== root && element !== doc.body) {
       const box = { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
       const overflow =
         bound === null
@@ -166,7 +176,8 @@ function detect(
           locator: locate(element),
           box,
           container: bound === null ? null : bound.box,
-          axes: bound === null ? 'x' : bound.axes
+          axes: bound === null ? 'x' : bound.axes,
+          ...(offscreen ? { offscreen: true as const } : {})
         })
         nearest = candidates.length - 1
       }
@@ -184,7 +195,8 @@ function detect(
         element: children[index],
         flow: childFlow,
         absolute: childAbsolute,
-        parent: nearest
+        parent: nearest,
+        fixed: inFixed
       })
     }
   }

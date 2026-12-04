@@ -13,6 +13,15 @@ or `display: none`, `visibility: hidden`, or zero size, is skipped. An off-canva
 at `translateX(-100%)` is wholly outside, by design, and is never reported. What is reported
 is an element partly visible and partly overflowing, which is what a user sees as broken.
 
+One exception, for a page overflow's offenders only (#131). An element wholly past the edge
+the page scrolls towards — the right, or the left in a right-to-left page — that is held to
+the viewport, and is neither `position: fixed` nor inside something fixed, is what widens the
+document: it is not hidden off-canvas, because the user can scroll to it. Such an element can
+be named as an offender of the page overflow, and is never a finding of its own. Off-canvas
+drawers do not qualify: a fixed one never widens the page, one under `overflow: hidden` is
+held to its ancestor, and one parked off the left edge of a left-to-right page cannot be
+scrolled to.
+
 **The outermost offender only** (decision 10). Once an element is reported, nothing inside it
 is reported separately. One bug is one finding, and the finding names the element whose fix
 also fixes its children.
@@ -34,15 +43,17 @@ levels do not. With two checks and these rules, a finding is either a bug or is 
 level between them would only give a hook something to argue about.
 
 An element entirely outside the viewport because of a real bug, pushed off the right edge by a
-miscalculated width, is not reported for itself. A partly visible ancestor can still be
-reported if its own box overflows, and the page check can detect excess document width.
-If neither condition holds, the checks miss the bug.
+miscalculated width, is not reported for itself. When it widens the document the page
+overflow names it among its offenders, so the fix starts at the right element. When it does
+not — the page hides its horizontal overflow — the checks miss it unless a partly visible
+ancestor overflows too.
 
 Reporting only the outermost offender means fixing it can reveal an inner one that overflows
 for its own reasons. That shows up as a new `layout.found` on the next run ([ADR-0032]), which
 is the order in which a developer would want to fix them anyway.
 
 A horizontal page overflow names up to three of the widest offenders, chosen after these rules
-apply, so none of the three is off-screen, inside another, or ignored.
+apply, so none of the three is inside another or ignored, and none is off-screen unless it is
+what widens the document.
 
 [ADR-0032]: 0032-checks-run-on-demand-and-resolved-is-worked-out-between-runs.md
