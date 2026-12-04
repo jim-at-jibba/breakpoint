@@ -1,0 +1,25 @@
+
+### next-overflow: open http://localhost:3100/overflow -> exit 0
+$ breakpoint check  (exit 1)
+page overflow  :root  Mobile 162px
+  widest in Mobile: form.overflow-module__PKn-lW__couponRow > button 162px, #coupon 30px
+1 finding in 3 panes.
+Cursor 19
+
+$ breakpoint check --json  (exit 1) -> next-overflow.check.json
+
+### fixture-row: open http://127.0.0.1:37183/layout/row -> exit 0
+$ breakpoint check  (exit 1)
+page overflow  :root  Mobile 126px
+  widest in Mobile: button.apply 126px
+1 finding in 3 panes.
+Cursor 35
+
+$ breakpoint check --json  (exit 1) -> fixture-row.check.json
+
+### fixture-drawer: open http://127.0.0.1:37183/layout/drawer -> exit 0
+$ breakpoint check  (exit 0)
+No findings in 3 panes.
+Cursor 50
+
+$ breakpoint check --json  (exit 0) -> fixture-drawer.check.json
