@@ -213,7 +213,10 @@ describe('AssertCleanService', () => {
   it('cuts long page text and keeps only its first line', async () => {
     const { log, service } = harness()
     log.append('m', exception(`Uncaught Error: ${'x'.repeat(500)}\n    at somewhere`))
-    const [group] = (await service.assertClean({ since: 0 })).errors.groups
+    log.append('m', exception(`Uncaught Error: ${'x'.repeat(500)}\n    at elsewhere`))
+    const groups = (await service.assertClean({ since: 0 })).errors.groups
+    expect(groups.map((group) => group.cursor)).toEqual([1, 2])
+    const [group] = groups
     expect(group.text).toHaveLength(100)
     expect(group.text.endsWith('…')).toBe(true)
   })

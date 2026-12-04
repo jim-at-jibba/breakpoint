@@ -33,9 +33,7 @@ const CUT_MARKER = '…'
 /** What one entry contributes, or nothing when it is neither an error nor a failed request. */
 export interface LogProblem {
   kind: LogProblemKind
-  /** The first line of what was said, cut to `PROBLEM_TEXT_LENGTH` and ending in `…` if it was. */
   text: string
-  /** What a failed request asked for, when the browser said, cut alike; `null` otherwise. */
   url: string | null
 }
 
@@ -51,21 +49,21 @@ export function problemOf(entry: Entry): LogProblem | null {
       if (entry.level !== 'error') return null
       return {
         kind: entry.source === 'network' ? 'failed-request' : 'error',
-        text: firstLine(entry.text),
-        url: entry.url === null ? null : cut(entry.url)
+        text: entry.text,
+        url: entry.url
       }
     case 'console.exception':
-      return { kind: 'error', text: firstLine(entry.text), url: null }
+      return { kind: 'error', text: entry.text, url: null }
     case 'pane.loadFailed':
       return {
         kind: 'failed-request',
-        text: firstLine(`${entry.code} ${entry.message}`),
-        url: cut(entry.url)
+        text: `${entry.code} ${entry.message}`,
+        url: entry.url
       }
     case 'project.openFailed':
       return {
         kind: 'error',
-        text: firstLine(`could not open ${entry.path}: ${entry.code}: ${entry.message}`),
+        text: `could not open ${entry.path}: ${entry.code}: ${entry.message}`,
         url: null
       }
     default:
@@ -145,11 +143,17 @@ export class ProblemCollector {
   add(entry: Entry): void {
     const problem = problemOf(entry)
     if (!problem) return
-    const key = `${problem.text}\u0000${problem.url ?? ''}`
+    const key = JSON.stringify([problem.text, problem.url])
     const groups = this.groups[problem.kind]
     let group = groups.get(key)
     if (!group) {
-      group = { text: problem.text, url: problem.url, count: 0, cursor: entry.cursor, panes: [] }
+      group = {
+        text: firstLine(problem.text),
+        url: problem.url === null ? null : cut(problem.url),
+        count: 0,
+        cursor: entry.cursor,
+        panes: []
+      }
       groups.set(key, group)
     }
     group.count += 1
