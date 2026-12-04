@@ -1,4 +1,5 @@
-import { app, nativeImage, shell, BrowserWindow } from 'electron'
+import { app, clipboard, ClipboardItem, nativeImage, shell, BrowserWindow } from 'electron'
+import { access } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -121,6 +122,19 @@ function showSwitcher(): void {
   const request = { id: 'menu', route: 'app.setSwitcher', params: { open: true } } as const
   void dispatch(request, { surface: 'window' }).catch((error: unknown) =>
     console.error('[breakpoint] could not show the switcher:', error)
+  )
+}
+
+/**
+ * What the menu's ⌘⇧S causes: the composite to the clipboard, over the same `shot.take`
+ * route `breakpoint shot` reaches (#116, [ADR-0016]). Its outcome reaches the toolbar as
+ * the snapshot's shot notice, which the service announces whether it copied or failed.
+ */
+function screenshotAll(): void {
+  if (!dispatch) return
+  const request = { id: 'menu', route: 'shot.take', params: { clipboard: true } } as const
+  void dispatch(request, { surface: 'window' }).catch((error: unknown) =>
+    console.error('[breakpoint] could not take the screenshot:', error)
   )
 }
 
@@ -290,7 +304,22 @@ if (!hasSingleInstanceLock) {
             }
           )
           .toPNG(),
-      write: writeShot
+      write: writeShot,
+      copy: (png) =>
+        clipboard.write([
+          new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })
+        ]),
+      announce: (outcome) => appService.announceShot(outcome),
+      notice: () => appService.shotNotice(),
+      reveal: async (path) => {
+        // Asked first: the file manager given a path that is gone opens somewhere else.
+        const exists = await access(path).then(
+          () => true,
+          () => false
+        )
+        if (exists) shell.showItemInFolder(path)
+        return exists
+      }
     })
     const check = new CheckService({
       snapshot: () => projects.snapshot(),
@@ -321,7 +350,7 @@ if (!hasSingleInstanceLock) {
     // The menu is an adapter like the others: it holds no behaviour, it causes a route.
     // Bound here rather than in the renderer because a pane's `webContents` swallows every
     // key it has focus for, which is nearly all of them (#38, [ADR-0016]).
-    installAppMenu({ showSwitcher: () => showSwitcher() })
+    installAppMenu({ showSwitcher: () => showSwitcher(), screenshotAll: () => screenshotAll() })
     registerIpcAdapter(dispatch)
     patchAdapter = createPatchAdapter(feed)
     consoleAdapter = createConsoleAdapter(log)

@@ -30,7 +30,8 @@ function snap(revision: number, project: StateSnapshot['project'], cursor = 12):
     switcher: { open: false },
     panel: DEFAULT_PANEL,
     console: DEFAULT_CONSOLE_DISPLAY,
-    scrollSync: { enabled: true }
+    scrollSync: { enabled: true },
+    shot: null
   }
 }
 

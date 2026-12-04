@@ -23,7 +23,8 @@ const nothingOpen: StateSnapshot = {
   switcher: { open: false },
   panel: DEFAULT_PANEL,
   console: DEFAULT_CONSOLE_DISPLAY,
-  scrollSync: { enabled: true }
+  scrollSync: { enabled: true },
+  shot: null
 }
 
 describe('applying a patch', () => {
@@ -47,7 +48,8 @@ describe('applying a patch', () => {
       switcher: nothingOpen.switcher,
       panel: nothingOpen.panel,
       console: nothingOpen.console,
-      scrollSync: nothingOpen.scrollSync
+      scrollSync: nothingOpen.scrollSync,
+      shot: nothingOpen.shot
     })
   })
 
@@ -295,7 +297,8 @@ describe('snapshotReadiness', () => {
       switcher: nothingOpen.switcher,
       panel: nothingOpen.panel,
       console: nothingOpen.console,
-      scrollSync: nothingOpen.scrollSync
+      scrollSync: nothingOpen.scrollSync,
+      shot: nothingOpen.shot
     }
   }
 
@@ -374,7 +377,8 @@ describe('snapshotReadiness', () => {
       switcher: nothingOpen.switcher,
       panel: nothingOpen.panel,
       console: nothingOpen.console,
-      scrollSync: nothingOpen.scrollSync
+      scrollSync: nothingOpen.scrollSync,
+      shot: nothingOpen.shot
     }
     expect(snapshotReadiness(empty)).toEqual({ ready: true })
   })
@@ -592,5 +596,18 @@ describe('scroll sync in the snapshot', () => {
     expect(
       applyPatch(nothingOpen, { revision: 1, patch: { type: 'app.scrollSync', scrollSync } })
     ).toEqual({ ...nothingOpen, revision: 1, scrollSync })
+  })
+})
+
+describe('the shot notice in the snapshot (#116)', () => {
+  it('starts empty and lands whatever is open', () => {
+    expect(nothingOpen.shot).toBeNull()
+    const shot = { id: 1, outcome: 'copied', path: '/tmp/a.png', target: 'all' } as const
+
+    expect(applyPatch(nothingOpen, { revision: 1, patch: { type: 'app.shot', shot } })).toEqual({
+      ...nothingOpen,
+      revision: 1,
+      shot
+    })
   })
 })

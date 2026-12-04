@@ -24,6 +24,31 @@ export interface ShotRequest {
    * single pane is left at its CSS size unless this is given.
    */
   max?: number
+  /**
+   * Also puts the PNG on the clipboard and announces it as the latest **shot notice**: the
+   * in-app screenshot (#116). The file is written exactly as it is without it.
+   */
+  clipboard?: boolean
+}
+
+/**
+ * The last in-app screenshot, as the toolbar confirms it (#116): "Copied · Reveal", or
+ * why it could not be taken. State rather than a reply to the window, because ⌘⇧S is a
+ * menu accelerator and fires in the main process, so the window never made the call
+ * ([ADR-0016]). `id` counts notices, so a second copy of the same pane is still news.
+ */
+export type ShotNotice = ShotOutcome & { id: number }
+
+/** How one in-app screenshot went. `target` is `all` or the pane's id, as `shot.take` says. */
+export type ShotOutcome =
+  | { outcome: 'copied'; path: string; target: string }
+  | { outcome: 'failed'; target: string; message: string }
+
+/** What `shot.reveal` answers: whether the file manager was asked to show it, and which. */
+export interface ShotRevealed {
+  revealed: boolean
+  /** The last copied screenshot's path, or null when nothing has been copied this run. */
+  path: string | null
 }
 
 /** One pane as the image shows it. */

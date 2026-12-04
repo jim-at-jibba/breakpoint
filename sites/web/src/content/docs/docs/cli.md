@@ -644,6 +644,14 @@ every pane whole. Nothing open is `PROJECT_NOT_OPEN`.
 that is not running or does not answer exits `3`. A screenshot is not a change, so
 nothing is written to the event log.
 
+The same screenshots can be taken in the app. The camera button in a pane's header
+screenshots that pane, and `⌘⇧S` on macOS or `Ctrl+Shift+S` elsewhere (File → Screenshot
+All Panes) takes the composite. Either one writes the same temp file `shot` would, puts
+the image on the clipboard, and shows **Copied · Reveal** in the toolbar for a few
+seconds. Reveal shows the file in your file manager. A screenshot that cannot be taken
+says why in the same place. Both go through the `shot.take` route with `clipboard`, and
+neither writes anything to the event log.
+
 ### `breakpoint check`
 
 Runs the layout checks in every pane and prints what they found. It exits `1` when there
@@ -1054,11 +1062,12 @@ Every route is reachable from every surface; there is no window-only behaviour.
 | `project.setZoom` | `{ "zoom": 50 }`, or `"fit"` | `{ "zoom": 50 }` | the window, the socket |
 | `project.settle` | `{ "timeout": 10000 }`, optional: milliseconds, from `1` to `600000` | the state snapshot, once every pane is settled. Blocks until then; giving up is `TIMEOUT` with `details.panes`, and nothing open is `PROJECT_NOT_OPEN` | `breakpoint settle` |
 | `project.state` | none | the state snapshot | `breakpoint state` |
-| `shot.take` | `{ "pane": id, "path": "/abs/out.png", "max": 1280 }`, each optional. No `pane` is the composite of every pane; `path` is absolute; `max` is from `320` to `16384` | `{ "path", "target", "width", "height", "scale", "panes": [{ "pane", "name", "width", "height", "dpr" }] }`. `target` is `all` or the pane's id. Nothing is written to the log | `breakpoint shot` |
+| `shot.reveal` | none | `{ "revealed": true, "path": "/tmp/breakpoint/…/….png" }`. Shows the last screenshot copied in the app in your file manager. It takes no path, so it only shows a file the app itself wrote. `revealed` is `false` when nothing has been copied since the app started, the last in-app screenshot failed, or the file is gone. `path` is `null` in the first two cases. No command reaches it | the window, the socket |
+| `shot.take` | `{ "pane": id, "path": "/abs/out.png", "max": 1280, "clipboard": true }`, each optional. No `pane` is the composite of every pane; `path` is absolute; `max` is from `320` to `16384`; `clipboard` also puts the image on the clipboard and sets the snapshot's `shot` notice, whether it was copied or failed | `{ "path", "target", "width", "height", "scale", "panes": [{ "pane", "name", "width", "height", "dpr" }] }`. `target` is `all` or the pane's id. Nothing is written to the log | `breakpoint shot`, the pane header's screenshot button and `⌘⇧S` with `clipboard` |
 | `sources.open` | `{ "cursor": 12 }`: the entry whose location to open | `{ "opened": true, "path": "src/App.tsx" }`. Opens the file the entry's resolved `location` names, in the open project's repo, at its line: in your editor if one can be found, otherwise with the system's default app for the file. It finds your editor from `LAUNCH_EDITOR`, then from the editors already running, then from `VISUAL` and `EDITOR`. `opened` is `false` when there is nothing to open: the entry is gone, its location did not resolve, the project has no repo, or the file is no longer there, in which case `path` still names it. No command reaches it | the window, the socket |
 
 The state snapshot is
-`{ "revision": n, "cursor": n, "project": …, "panes": { … }, "certificates": { … }, "theme": { … }, "switcher": { … }, "panel": { … }, "console": { … } }`,
+`{ "revision": n, "cursor": n, "project": …, "panes": { … }, "certificates": { … }, "theme": { … }, "switcher": { … }, "panel": { … }, "console": { … }, "scrollSync": { … }, "shot": … }`,
 where `project` is `null` until one is opened, and otherwise carries `name`, `repoPath`,
 `startUrl` — where the panes are pointed now, which a navigation moves — `allowedOrigins`,
 `panes`, `layout`, `zoom` and `sessions`. Each pane has an
@@ -1069,7 +1078,10 @@ taken at.
 `theme` is what `app.setTheme` answers, `switcher` is what `app.setSwitcher` answers,
 `panel` is what `app.setPanel` answers and `console` is what `app.clearConsole` and
 `app.setPreserveLog` answer, and `scrollSync` is what `app.setScrollSync` answers; all five
-are the window's, and a script can ignore them. The panel's arrangement, preserve-log and
+are the window's, and a script can ignore them. `shot` is the last screenshot taken in
+the app, or `null` before the first: `{ "id", "outcome": "copied", "path", "target" }` or
+`{ "id", "outcome": "failed", "target", "message" }`. It is what the toolbar's **Copied ·
+Reveal** is drawn from. It is never stored, and a script can ignore it too. The panel's arrangement, preserve-log and
 scroll sync are kept with the app's settings rather than with
 any project, so opening another repo never moves them. The Console's floor is held while
 the app runs and never stored. No read consults it: a script's equivalent is the

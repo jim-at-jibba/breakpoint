@@ -31,6 +31,8 @@ import { Menu, type MenuItemConstructorOptions } from 'electron'
 export interface AppMenuActions {
   /** Show the project switcher. The route the toolbar button causes ([ADR-0005]). */
   showSwitcher(): void
+  /** Screenshot every pane, as the composite, to the clipboard (#116): `shot.take`. */
+  screenshotAll(): void
 }
 
 /** The switcher's item, found by id so a test can assert what the chord is bound to. */
@@ -42,6 +44,15 @@ export const SWITCH_PROJECT_ITEM = 'switch-project'
  * taking it there would cost the address bar a binding the developer already has.
  */
 export const SWITCH_PROJECT_ACCELERATOR = 'CommandOrControl+P'
+
+/** The composite screenshot's item, found by id as the switcher's is. */
+export const SCREENSHOT_ALL_ITEM = 'screenshot-all'
+
+/**
+ * ⌘⇧S on macOS, Ctrl+Shift+S elsewhere (#110 decision 5). Two modifiers and a letter,
+ * which a page could want only as "save as", and a dev page has nothing to save.
+ */
+export const SCREENSHOT_ALL_ACCELERATOR = 'CommandOrControl+Shift+S'
 
 export function buildAppMenu(actions: AppMenuActions, platform: string = process.platform): Menu {
   const mac = platform === 'darwin'
@@ -57,6 +68,12 @@ export function buildAppMenu(actions: AppMenuActions, platform: string = process
           label: 'Switch Project…',
           accelerator: SWITCH_PROJECT_ACCELERATOR,
           click: () => actions.showSwitcher()
+        },
+        {
+          id: SCREENSHOT_ALL_ITEM,
+          label: 'Screenshot All Panes',
+          accelerator: SCREENSHOT_ALL_ACCELERATOR,
+          click: () => actions.screenshotAll()
         },
         { type: 'separator' as const },
         // Closing the window is not quitting on macOS, where the app stays alive with no

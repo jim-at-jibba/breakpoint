@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Pane, Project } from '../../shared/project'
 import { COMPOSITE_MAX_DEFAULT, type Raster } from '../composite'
 import { RouteError } from '../route-error'
+import type { ShotNotice } from '../../shared/shot'
 import { ShotService, type ShotDependencies, type ShotGuest } from './shot-service'
 
 interface Size {
@@ -61,9 +62,15 @@ function service(overrides: Partial<ShotDependencies> = {}): {
   shots: ShotService
   written: Map<string, Buffer>
   encoded: Raster[]
+  copied: Buffer[]
+  notices: ShotNotice[]
+  revealed: string[]
 } {
   const written = new Map<string, Buffer>()
   const encoded: Raster[] = []
+  const copied: Buffer[] = []
+  const notices: ShotNotice[] = []
+  const revealed: string[] = []
   const guests = new Map(PANES.map((p) => [p.id, guest(p)]))
   const shots = new ShotService({
     project: () => project(),
@@ -78,9 +85,20 @@ function service(overrides: Partial<ShotDependencies> = {}): {
     write: async (path, data) => {
       written.set(path, data)
     },
+    copy: async (png) => {
+      copied.push(png)
+    },
+    announce: (outcome) => {
+      notices.push({ ...outcome, id: notices.length + 1 })
+    },
+    notice: () => notices.at(-1) ?? null,
+    reveal: async (path) => {
+      revealed.push(path)
+      return written.has(path)
+    },
     ...overrides
   })
-  return { shots, written, encoded }
+  return { shots, written, encoded, copied, notices, revealed }
 }
 
 async function refusal(promise: Promise<unknown>): Promise<RouteError> {
@@ -240,5 +258,99 @@ describe('ShotService', () => {
 
     expect(error).toMatchObject({ code: 'SHOT_FAILED', details: { path: '/root/a.png' } })
     expect(error.message).toContain('EACCES')
+  })
+
+  describe('to the clipboard (#116)', () => {
+    it('copies the very PNG it wrote, and announces where it went', async () => {
+      const { shots, written, copied, notices } = service()
+
+      const { result, png } = await shots.take({ pane: 'mobile', clipboard: true })
+
+      expect(written.get(result.path)).toBe(png)
+      expect(copied).toEqual([png])
+      expect(notices).toEqual([{ id: 1, outcome: 'copied', path: result.path, target: 'mobile' }])
+    })
+
+    it('copies the composite under the same temp path shot would use', async () => {
+      const { shots, copied, notices } = service()
+
+      const { result } = await shots.take({ clipboard: true })
+
+      expect(result.path).toBe('/tmp/breakpoint/shop/2026-12-04T10-15-30-123Z-all.png')
+      expect(copied).toHaveLength(1)
+      expect(notices.at(-1)).toMatchObject({ outcome: 'copied', target: 'all' })
+    })
+
+    it('neither copies nor announces without clipboard', async () => {
+      const { shots, copied, notices } = service()
+
+      await shots.take({ pane: 'mobile' })
+
+      expect(copied).toEqual([])
+      expect(notices).toEqual([])
+    })
+
+    it('announces a failure as well as throwing it, and copies nothing', async () => {
+      const { shots, copied, notices } = service({ guestOf: () => undefined })
+
+      const error = await refusal(shots.take({ pane: 'mobile', clipboard: true }))
+
+      expect(error.code).toBe('SHOT_FAILED')
+      expect(copied).toEqual([])
+      expect(notices).toEqual([
+        { id: 1, outcome: 'failed', target: 'mobile', message: error.message }
+      ])
+    })
+
+    it('announces a clipboard that would not take the image', async () => {
+      const { shots, notices } = service({
+        copy: async () => {
+          throw new Error('clipboard unavailable')
+        }
+      })
+
+      await expect(shots.take({ clipboard: true })).rejects.toThrow('clipboard unavailable')
+
+      expect(notices.at(-1)).toMatchObject({ outcome: 'failed', message: 'clipboard unavailable' })
+    })
+  })
+
+  describe('reveal', () => {
+    it('shows the last copied file, and only that one', async () => {
+      const { shots, revealed } = service()
+      await shots.take({ pane: 'mobile', clipboard: true })
+      const { result } = await shots.take({ pane: 'desktop', clipboard: true })
+
+      expect(await shots.reveal()).toEqual({ revealed: true, path: result.path })
+      expect(revealed).toEqual([result.path])
+    })
+
+    it('reveals nothing before anything is copied', async () => {
+      const { shots, revealed } = service()
+      await shots.take({ pane: 'mobile' })
+
+      expect(await shots.reveal()).toEqual({ revealed: false, path: null })
+      expect(revealed).toEqual([])
+    })
+
+    it('reveals nothing once a later screenshot failed', async () => {
+      let page = true
+      const guests = new Map(PANES.map((p) => [p.id, guest(p)]))
+      const { shots, revealed } = service({ guestOf: (id) => (page ? guests.get(id) : undefined) })
+      await shots.take({ pane: 'mobile', clipboard: true })
+      page = false
+      await shots.take({ pane: 'mobile', clipboard: true }).catch(() => undefined)
+
+      expect(await shots.reveal()).toEqual({ revealed: false, path: null })
+      expect(revealed).toEqual([])
+    })
+
+    it('says so when the file has gone', async () => {
+      const { shots, written } = service()
+      const { result } = await shots.take({ pane: 'mobile', clipboard: true })
+      written.delete(result.path)
+
+      expect(await shots.reveal()).toEqual({ revealed: false, path: result.path })
+    })
   })
 })

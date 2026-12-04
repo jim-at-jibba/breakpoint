@@ -313,3 +313,85 @@ test('breakpoint shot refuses a pane not wholly in the window, exiting 2', async
   expect(shot.stdout).toBe('')
   expect(JSON.parse(shot.stderr).error.code).toBe('SHOT_FAILED')
 })
+
+/**
+ * The in-app screenshot (#116): the pane header's button and ⌘⇧S both go through
+ * `shot.take` with `clipboard`. The image lands on the clipboard and in the temp file
+ * `shot` writes, the toolbar says "Copied · Reveal", Reveal shows the file, and nothing
+ * reaches the event log.
+ */
+async function shotNotice(): Promise<StateSnapshot['shot']> {
+  const state = await runCli(sandbox, ['state', '--json'])
+  return (JSON.parse(state.stdout) as StateSnapshot).shot
+}
+
+function clipboardHasPng(): Promise<boolean> {
+  return launched!.app.evaluate(async ({ clipboard }) => clipboard.has('image/png'))
+}
+
+test('the pane header copies a pane to the clipboard, and Reveal shows its file', async () => {
+  const { page } = await openFixture()
+  await launched!.app.evaluate(async ({ clipboard }) => clipboard.writeText('before'))
+  // The file manager is the OS's: stand in for it rather than open one.
+  await launched!.app.evaluate(({ shell }) => {
+    const revealed: string[] = []
+    ;(globalThis as { revealed?: string[] }).revealed = revealed
+    shell.showItemInFolder = (path: string) => void revealed.push(path)
+  })
+  const before = await runCli(sandbox, ['logs', '--json'])
+
+  const button = page.getByTestId('pane-screenshot').first()
+  const pane = await button.getAttribute('data-pane')
+  await button.click()
+
+  const notice = page.getByTestId('shot-notice')
+  await expect(notice).toHaveAttribute('data-outcome', 'copied')
+  await expect(notice).toContainText('Copied')
+  const shot = await shotNotice()
+  expect(shot).toMatchObject({ outcome: 'copied', target: pane })
+  const path = shot?.outcome === 'copied' ? shot.path : ''
+  try {
+    expect(path.startsWith(join(tmpdir(), 'breakpoint'))).toBe(true)
+    expect(path.endsWith(`-${pane}.png`)).toBe(true)
+    expect((await readPng(path)).ok).toBe(true)
+    expect(await clipboardHasPng()).toBe(true)
+
+    await page.getByTestId('shot-reveal').click()
+    await expect
+      .poll(() =>
+        launched!.app.evaluate(() => (globalThis as { revealed?: string[] }).revealed ?? [])
+      )
+      .toEqual([path])
+
+    // A screenshot is not a change: nothing reached the log.
+    const after = await runCli(sandbox, ['logs', '--json'])
+    expect(JSON.parse(after.stdout).cursor).toBe(JSON.parse(before.stdout).cursor)
+    // And the confirmation goes away by itself.
+    await expect(notice).toHaveCount(0, { timeout: 10_000 })
+  } finally {
+    rmSync(path, { force: true })
+  }
+})
+
+test('⌘⇧S copies the composite to the clipboard through the menu', async () => {
+  const { page } = await openFixture()
+  await launched!.app.evaluate(async ({ clipboard }) => clipboard.writeText('before'))
+
+  await launched!.app.evaluate(({ Menu }) => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById('screenshot-all')
+    if (item?.accelerator !== 'CommandOrControl+Shift+S') throw new Error('no ⌘⇧S item')
+    item.click()
+  })
+
+  await expect(page.getByTestId('shot-notice')).toHaveAttribute('data-outcome', 'copied')
+  const shot = await shotNotice()
+  expect(shot).toMatchObject({ outcome: 'copied', target: 'all' })
+  const path = shot?.outcome === 'copied' ? shot.path : ''
+  try {
+    expect(path.endsWith('-all.png')).toBe(true)
+    expect((await readPng(path)).ok).toBe(true)
+    expect(await clipboardHasPng()).toBe(true)
+  } finally {
+    rmSync(path, { force: true })
+  }
+})

@@ -10,12 +10,21 @@ vi.mock('electron', () => ({
   }
 }))
 
-import { buildAppMenu, SWITCH_PROJECT_ACCELERATOR, SWITCH_PROJECT_ITEM } from './app-menu'
+import {
+  buildAppMenu,
+  SCREENSHOT_ALL_ACCELERATOR,
+  SCREENSHOT_ALL_ITEM,
+  SWITCH_PROJECT_ACCELERATOR,
+  SWITCH_PROJECT_ITEM
+} from './app-menu'
 
 type Template = MenuItemConstructorOptions[]
 
 function menu(platform: string): Template {
-  return buildAppMenu({ showSwitcher: () => undefined }, platform) as unknown as Template
+  return buildAppMenu(
+    { showSwitcher: () => undefined, screenshotAll: () => undefined },
+    platform
+  ) as unknown as Template
 }
 
 /** Every item the menu has, at any depth, so an accelerator cannot hide in a submenu. */
@@ -56,11 +65,33 @@ describe.each(['darwin', 'win32', 'linux'])('the application menu on %s', (platf
 
   it('causes the switcher and nothing else when the item is chosen', () => {
     const showSwitcher = vi.fn()
-    const built = buildAppMenu({ showSwitcher }, platform) as unknown as Template
+    const screenshotAll = vi.fn()
+    const built = buildAppMenu({ showSwitcher, screenshotAll }, platform) as unknown as Template
 
     switchProject(built).click?.(undefined as never, undefined as never, undefined as never)
 
     expect(showSwitcher).toHaveBeenCalledOnce()
+    expect(screenshotAll).not.toHaveBeenCalled()
+  })
+
+  /**
+   * #116: the composite to the clipboard, on ⌘⇧S or Ctrl+Shift+S, bound here for the same
+   * reason ⌘P is: a pane with focus swallows every key a renderer listener would want.
+   */
+  it('binds the composite screenshot to one chord and causes only it', () => {
+    const showSwitcher = vi.fn()
+    const screenshotAll = vi.fn()
+    const built = buildAppMenu({ showSwitcher, screenshotAll }, platform) as unknown as Template
+    const item = items(built).find((candidate) => candidate.id === SCREENSHOT_ALL_ITEM)
+
+    expect(SCREENSHOT_ALL_ACCELERATOR).toBe('CommandOrControl+Shift+S')
+    expect(item?.accelerator).toBe(SCREENSHOT_ALL_ACCELERATOR)
+    expect(accelerators(built).filter((chord) => chord.endsWith('+S'))).toHaveLength(1)
+
+    item?.click?.(undefined as never, undefined as never, undefined as never)
+
+    expect(screenshotAll).toHaveBeenCalledOnce()
+    expect(showSwitcher).not.toHaveBeenCalled()
   })
 
   // ⌘P is the switcher's. A Print item would want the same key, and nothing in a dev
