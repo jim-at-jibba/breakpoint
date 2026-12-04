@@ -30,7 +30,7 @@ import type { ShotRequest, ShotResult } from './shot'
 /** What a packet is built from. */
 export type PacketSource =
   /** One console row: its entries, at most one per pane, the first one's text as shown. */
-  | { kind: 'console'; entries: readonly ConsoleEntry[] }
+  | { kind: 'console'; entries: readonly [ConsoleEntry, ...ConsoleEntry[]] }
   | { kind: 'finding'; group: FindingGroup; checked: readonly CheckedPane[] }
   /** A pane header. `status` is what is observed of it now, when anything is. */
   | { kind: 'pane'; pane: string; status: PaneStatus | undefined }
@@ -134,7 +134,10 @@ interface What {
   body: string[]
 }
 
-function consoleWhat(entries: readonly ConsoleEntry[], panes: readonly PacketPane[]): What {
+function consoleWhat(
+  entries: readonly [ConsoleEntry, ...ConsoleEntry[]],
+  panes: readonly PacketPane[]
+): What {
   const entry = entries[0]
   const where = describeAffected(packetAffected({ kind: 'console', entries }), panes)
   if (entry.type === 'console.exception') {
@@ -262,7 +265,10 @@ function describePane(pane: PacketPane): string {
 }
 
 function describeAffected(affected: readonly string[], panes: readonly PacketPane[]): string {
-  const names = affected.map((id) => panes.find((pane) => pane.id === id)?.name ?? id)
+  const names = affected.flatMap((id) => {
+    const pane = panes.find((each) => each.id === id)
+    return pane ? [pane.name] : []
+  })
   if (names.length === 0) return 'logged by no pane still in the project'
   return `logged in ${names.join(', ')} (${names.length} of ${panes.length} ${panes.length === 1 ? 'pane' : 'panes'})`
 }

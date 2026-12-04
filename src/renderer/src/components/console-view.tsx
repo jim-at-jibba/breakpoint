@@ -193,12 +193,11 @@ export function ConsoleView({
    * and an opened row's line for one pane is that pane's entry first among the rest: "not
    * affected" has to be true of the page, not of this window's view.
    */
-  function packetOf(entries: readonly ConsoleEntry[]): PacketSource {
-    const first = entries[0]
-    const whole = collapseConsole(aboveFloor(history.entries, display.floor)).find((group) =>
+  function packetOf(first: ConsoleEntry): PacketSource {
+    const whole = collapseConsole(entries).find((group) =>
       group.entries.some((entry) => entry.cursor === first.cursor)
     )
-    const rest = (whole?.entries ?? entries).filter((entry) => entry.cursor !== first.cursor)
+    const rest = (whole?.entries ?? []).filter((entry) => entry.cursor !== first.cursor)
     return { kind: 'console', entries: [first, ...rest] }
   }
 
@@ -342,7 +341,7 @@ function ConsoleLineView({
   onObject: (node: ObjectNode) => void
   onSource: (cursor: number) => void
   /** The packet a row's entries make, for its Copy as Markdown. */
-  packetOf: (entries: readonly ConsoleEntry[]) => PacketSource
+  packetOf: (first: ConsoleEntry) => PacketSource
   onCopied: (outcome: PacketOutcome) => void
   top: number
 }): React.JSX.Element {
@@ -375,7 +374,7 @@ function ConsoleLineView({
     const row = consoleRow(line.entry, panes)
     const entry = line.entry
     return (
-      <CopyAsMarkdown source={() => packetOf([entry])} onCopied={onCopied}>
+      <CopyAsMarkdown source={() => packetOf(entry)} onCopied={onCopied}>
         <div
           className={`${ROW} bg-[var(--bp-chrome-sunken)]`}
           style={{ top, height: consoleRowHeight() }}
@@ -401,7 +400,7 @@ function ConsoleLineView({
   const open = openable && isExpanded(group, expanded)
   const toggle = (): void => onToggle(group)
   return (
-    <CopyAsMarkdown source={() => packetOf(group.entries)} onCopied={onCopied}>
+    <CopyAsMarkdown source={() => packetOf(group.entries[0])} onCopied={onCopied}>
       <div
         className={`${line.head === null ? ROW : DETAIL} ${LEVEL_WASH[row.level]}${
           openable ? ' cursor-pointer' : ''

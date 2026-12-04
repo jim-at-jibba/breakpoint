@@ -184,6 +184,7 @@ describe('a packet from a console entry', () => {
     const markdown = buildPacket(input({ kind: 'console', entries: [message('old', 'x')] }))
     expect(markdown).toContain('Affected, no longer in the project: `old`')
     expect(markdown).toContain('Affected: none')
+    expect(markdown).toContain('logged by no pane still in the project')
   })
 })
 
