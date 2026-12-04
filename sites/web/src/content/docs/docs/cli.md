@@ -710,8 +710,10 @@ project does not have exits `1` with `PANE_NOT_FOUND`.
 In the app, the panel's **Layout** tab runs the same check when you press Refresh, and
 lists the same groups `check --json` prints, each with a chip per pane in that pane's
 colour; the tab's badge is the number of findings. It never checks by itself. Clicking a
-finding briefly outlines the element in each pane it shows in, at wherever it is now —
-for a page overflow, its widest offenders — and the outline goes away on its own.
+finding briefly outlines the element at its current position in each affected pane. If
+its locator was cut for display, the outline uses the box recorded at check time.
+For a page overflow, the tab looks up the widest offenders whose locators fit; if
+none can be named, it outlines the page box recorded by the check.
 
 ### `breakpoint quit`
 
