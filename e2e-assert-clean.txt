@@ -1,0 +1,7 @@
+
+Running 3 tests using 1 worker
+
+[1/3] e2e/assert-clean.spec.ts:82:5 › a dirty route fails and a clean one passes
+[2/3] e2e/assert-clean.spec.ts:110:5 › an error or failed request since the cursor fails; one before it does not
+[3/3] e2e/assert-clean.spec.ts:139:5 › assert-clean never launches the app: it exits 3 when nothing is running
+  3 passed (5.3s)

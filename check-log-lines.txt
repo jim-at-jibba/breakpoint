@@ -1,0 +1,7 @@
+8:/home/jamesgbest/Projects/breakpoint/feature-112-breakpoint-assert-clean-one-exit-code-fo/sites/web/astro.config.mjs
+23:/home/jamesgbest/Projects/breakpoint/feature-112-breakpoint-assert-clean-one-exit-code-fo/sites/web/src/content.config.ts
+54: RUN  v3.2.7 /home/jamesgbest/Projects/breakpoint/feature-112-breakpoint-assert-clean-one-exit-code-fo
+69: ✓ src/main/services/assert-clean-service.test.ts (8 tests) 31ms
+75: ✓ src/shared/cli-reference.test.ts (27 tests) 18ms
+114:      Tests  1613 passed (1613)
+119:check: ok

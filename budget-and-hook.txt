@@ -1,0 +1,12 @@
+breakpoint: socket /tmp/bp-31U1/s.sock
+breakpoint: connected, calling project.assertClean
+bytes text (since 0): 641; verbose: 641
+json bytes: 2189
+Breakpoint is quitting.
+electron procs for sandbox after quit: 0
+breakpoint: APP_NOT_RUNNING: the app is not running
+exit=3
+electron procs after assert-clean: 0
+--- hook snippet from cli.md, with app not running
+breakpoint: APP_NOT_RUNNING: the app is not running
+hook exit=0

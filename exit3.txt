@@ -1,0 +1,7 @@
+$ breakpoint assert-clean --since 0   (app not running)
+breakpoint: APP_NOT_RUNNING: the app is not running
+exit=3
+{"error":{"code":"APP_NOT_RUNNING","message":"the app is not running"}}
+exit=3
+--- app still not running?
+pgrep=0

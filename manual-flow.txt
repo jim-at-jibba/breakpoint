@@ -1,0 +1,103 @@
+processes referencing sandbox: 0
+{"url":"http://127.0.0.1:44247/layout/overflow","panes":["abc81ddf-e4d4-4f80-ae7a-e64cbf66552e","ef1ded71-5b93-4e3d-9d40-6781b2b81efa","d596dd98-ef8e-43a7-8551-c290fe4a9c41"]}
+
+cursor=16
+$ assert-clean --since 16
+page overflow  :root  Mobile 210px
+  widest in Mobile: #banner 210px
+Not clean: 1 finding.
+Cursor 17
+exit=1
+$ --json
+{"clean":false,"since":16,"cursor":17,"check":{"cursor":17,"findings":1,"groups":[{"kind":"page-overflow","locator":":root","panes":[{"pane":"abc81ddf-e4d4-4f80-ae7a-e64cbf66552e","name":"Mobile","id":"d618a7d2fe4d925d","overflow":210,"box":{"x":0,"y":0,"width":600,"height":844},"offenders":[{"locator":"#banner","overflow":210}]}]}],"truncated":0,"panes":[{"pane":"abc81ddf-e4d4-4f80-ae7a-e64cbf66552e","name":"Mobile","outcome":"checked","findings":1},{"pane":"ef1ded71-5b93-4e3d-9d40-6781b2b81efa","name":"Tablet","outcome":"checked","findings":0},{"pane":"d596dd98-ef8e-43a7-8551-c290fe4a9c41","name":"Desktop","outcome":"checked","findings":0}]},"errors":{"count":0,"groups":[],"truncated":0},"failedRequests":{"count":0,"groups":[],"truncated":0}}
+
+bytes text: 101
+$ clean route
+Clean: no findings in 3 panes, and no errors or failed requests since cursor 21.
+Cursor 22
+exit=0
+{"clean":true,"since":21,"cursor":22,"check":{"cursor":22,"findings":0,"groups":[],"truncated":0,"panes":[{"pane":"abc81ddf-e4d4-4f80-ae7a-e64cbf66552e","name":"Mobile","outcome":"checked","findings":0},{"pane":"ef1ded71-5b93-4e3d-9d40-6781b2b81efa","name":"Tablet","outcome":"checked","findings":0},{"pane":"d596dd98-ef8e-43a7-8551-c290fe4a9c41","name":"Desktop","outcome":"checked","findings":0}]},"errors":{"count":0,"groups":[],"truncated":0},"failedRequests":{"count":0,"groups":[],"truncated":0}}
+exit=0
+$ cursor older than finding: clean route but since C0 (error before cursor)
+$ console page, since C1 (errors after cursor)
+Errors since cursor 21:
+  at error  Mobile, Tablet, Desktop  [28]
+  Uncaught TypeError: thrown at every width  Mobile, Desktop, Tablet  [39]
+  Uncaught (in promise) Error: nobody caught this  Mobile, Desktop, Tablet  [40]
+  Access to fetch at 'http://localhost:44867/not-shared' from origin 'http://127.0.0.1:44247' has bee…  http://127.0.0.1:44247/console  Mobile, Desktop, Tablet  [48]
+Failed requests since cursor 21:
+  Failed to load resource: net::ERR_FAILED  http://localhost:44867/not-shared  Mobile, Desktop, Tablet  [49]
+Not clean: 12 errors, 3 failed requests.
+Cursor 53
+exit=1
+bytes: 583
+$ overflow page, since C2 (console errors older than cursor, finding still present)
+page overflow  :root  Mobile 210px
+  widest in Mobile: #banner 210px
+Not clean: 1 finding.
+Cursor 58
+exit=1
+$ drawer page, --since C0 (finding older than cursor not relevant now; errors from console after C0 exist)
+Errors since cursor 21:
+  at error  Mobile, Tablet, Desktop  [28]
+  Uncaught TypeError: thrown at every width  Mobile, Desktop, Tablet  [39]
+  Uncaught (in promise) Error: nobody caught this  Mobile, Desktop, Tablet  [40]
+  Access to fetch at 'http://localhost:44867/not-shared' from origin 'http://127.0.0.1:44247' has bee…  http://127.0.0.1:44247/console  Mobile, Desktop, Tablet  [48]
+Failed requests since cursor 21:
+  Failed to load resource: net::ERR_FAILED  http://localhost:44867/not-shared  Mobile, Desktop, Tablet  [49]
+Not clean: 12 errors, 3 failed requests.
+Cursor 63
+exit=1
+$ drawer, since latest cursor (old console errors precede cursor)
+Clean: no findings in 3 panes, and no errors or failed requests since cursor 62.
+Cursor 63
+exit=0
+$ no --since
+breakpoint: INVALID_USAGE: assert-clean needs --since <cursor|duration>
+
+breakpoint — a multi-viewport dev browser, driven from the terminal
+
+Usage: breakpoint <path> [flags]
+       breakpoint <command> [flags]
+
+Commands:
+  <path> [--wait]                                                                Open the project for that repo, creating it the first time
+  open <url> [--wait]                                                            Point every pane at a URL or a local port, opening a project if none is
+  back [--wait]                                                                  Step every pane back through its own history
+  forward [--wait]                                                               Step every pane forward through its own history
+  reload [--hard] [--wait]                                                       Reload every pane where it is; --hard bypasses the cache
+  logs [--since <cursor|duration>] [--pane <pane>] [--level <level>] [--errors]  Print what the event log holds after a cursor or within a window of time
+  changes [--since <cursor|duration>] [--pane <pane>]                            Print what went wrong and where the page went, after a cursor or within a window
+  state [--wait]                                                                 Print the open project: name, repo, the URL its panes are on, and the panes
+  settle [--timeout <ms>]                                                        Block until every pane is settled — ready, nothing in flight, 500ms quiet — for up to 10s, then print the state
+  check [--pane <pane>]                                                          Run the layout checks in every pane and print the findings; exits 1 with any, and never launches the app
+  assert-clean [--since <cursor|duration>]                                       Run the layout checks, then exit 1 on any finding, or any error or failed request since a cursor; never launches the app
+  quit                                                                           Shut the app down cleanly, releasing the single-instance lock
+
+Flags:
+  --json                                                                         Print the route payload as JSON on stdout and nothing else
+  --no-launch                                                                    Exit 3 rather than starting the app if it is not running
+  --wait                                                                         Block until every pane has loaded and is drawn at its declared size, for up to 30s
+  --background                                                                   Start or hand off without bringing the window forward
+  --verbose                                                                      Print diagnostics on stderr, where they cannot pollute stdout
+  --help, -h                                                                     Print this help and exit 0
+
+Examples:
+  breakpoint .
+  breakpoint . --wait --json
+  breakpoint open 3000
+  breakpoint open https://staging.example.com/cart --json
+  breakpoint back --wait
+  breakpoint reload --hard --wait --json
+  breakpoint state --json | jq .project.panes
+  breakpoint logs --since 12 --json
+  breakpoint logs --errors --since 5m --json
+  breakpoint changes --since 30s
+  breakpoint settle --json
+  breakpoint settle --timeout 30000
+  breakpoint check
+  breakpoint check --pane 4f1c --json
+  breakpoint assert-clean --since 12
+  breakpoint assert-clean --since 10m --json
+  breakpoint quit
+exit=2
