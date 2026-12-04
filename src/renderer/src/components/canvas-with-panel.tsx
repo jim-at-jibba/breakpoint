@@ -179,6 +179,7 @@ export function CanvasWithPanel({
               {tab === 'console' && <ConsoleView panes={panes} display={display} />}
               {tab === 'layout' && (
                 <LayoutView
+                  key={project}
                   panes={panes}
                   state={layoutState}
                   onRefresh={() => void refreshLayout()}

@@ -1,7 +1,7 @@
 import { Button } from '@renderer/components/ui/button'
 import { readHighlightDuration, showHighlights } from '@renderer/lib/highlight-store'
 import { RefreshCwIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { CheckResult, FindingGroup } from '../../../shared/layout-check'
 import {
   describeGroup,
@@ -35,6 +35,21 @@ export function LayoutView({
 }): React.JSX.Element {
   const { result, running, error } = state
   const [selected, setSelected] = useState<string | null>(null)
+  const selection = useRef(0)
+  useLayoutEffect(() => {
+    return () => {
+      selection.current++
+    }
+  }, [])
+
+  async function select(group: FindingGroup, key: string): Promise<void> {
+    setSelected(key)
+    const request = ++selection.current
+    const highlights = await locateHighlights(group)
+    if (selection.current === request) {
+      showHighlights(highlights, readHighlightDuration(document.documentElement))
+    }
+  }
   const empty = emptyMessage(result)
   const notes = result?.panes.filter((pane) => pane.outcome !== 'checked') ?? []
 
@@ -90,10 +105,7 @@ export function LayoutView({
               group={group}
               panes={panes}
               selected={selected === key}
-              onSelect={() => {
-                setSelected(key)
-                void highlight(group)
-              }}
+              onSelect={() => void select(group, key)}
             />
           )
         })}
@@ -215,7 +227,7 @@ function describeResult(result: CheckResult): string {
  * that cannot say, or whose element is gone, draws nothing: a box from an earlier check
  * would be a highlight of where something used to be.
  */
-async function highlight(group: FindingGroup): Promise<void> {
+async function locateHighlights(group: FindingGroup): Promise<Map<string, Highlight[]>> {
   const targets = highlightTargets(group)
   const found = await Promise.all(
     targets.map(async (target): Promise<[string, Highlight | null]> => {
@@ -237,5 +249,5 @@ async function highlight(group: FindingGroup): Promise<void> {
     if (each === null) continue
     panes.set(pane, [...(panes.get(pane) ?? []), each])
   }
-  showHighlights(panes, readHighlightDuration(document.documentElement))
+  return panes
 }
