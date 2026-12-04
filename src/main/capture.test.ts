@@ -1,6 +1,12 @@
 import type { NativeImage } from 'electron'
 import { describe, expect, it } from 'vitest'
-import { capturePane, type CaptureSource, type Viewport } from './capture'
+import {
+  canvasScheme,
+  capturePane,
+  type CanvasFacts,
+  type CaptureSource,
+  type Viewport
+} from './capture'
 
 interface FakeImage {
   size: Viewport
@@ -82,5 +88,38 @@ describe('capturePane', () => {
     const { source } = guest({ width: 0, height: 0 })
 
     expect(await capturePane(source, MOBILE, 2)).toMatchObject({ ok: false, reason: 'partial' })
+  })
+})
+
+describe('canvasScheme', () => {
+  const facts = (declared: string, meta = '', prefersDark = false): CanvasFacts => ({
+    declared,
+    meta,
+    prefersDark
+  })
+
+  it('is light for a page that declares no color-scheme, whatever it prefers', () => {
+    expect(canvasScheme(facts('normal'))).toBe('light')
+    expect(canvasScheme(facts('normal', '', true))).toBe('light')
+  })
+
+  it('is dark for a page declaring dark alone', () => {
+    expect(canvasScheme(facts('dark'))).toBe('dark')
+    expect(canvasScheme(facts('only dark'))).toBe('dark')
+  })
+
+  it('follows the preference when the page supports both', () => {
+    expect(canvasScheme(facts('light dark'))).toBe('light')
+    expect(canvasScheme(facts('light dark', '', true))).toBe('dark')
+  })
+
+  it('takes the first listed when the preference is not among them', () => {
+    expect(canvasScheme(facts('light', '', true))).toBe('light')
+  })
+
+  it('reads the meta tag only when the property is normal', () => {
+    expect(canvasScheme(facts('normal', 'dark'))).toBe('dark')
+    expect(canvasScheme(facts('normal', 'light dark', true))).toBe('dark')
+    expect(canvasScheme(facts('light', 'dark'))).toBe('light')
   })
 })

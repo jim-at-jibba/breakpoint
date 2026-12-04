@@ -20,15 +20,15 @@ function image(width: number, height: number): NativeImage {
   return {
     getSize: () => ({ width, height }),
     resize: (to: { width: number; height: number }) => image(to.width, to.height),
-    toBitmap: () => Buffer.alloc(width * height * 4, 0x80),
-    toPNG: () => Buffer.from(`png ${width}x${height}`)
+    toBitmap: () => Buffer.alloc(width * height * 4, 0x80)
   } as unknown as NativeImage
 }
 
 function guest(pane: Pane): ShotGuest {
   return {
     capturePage: async () => image(pane.width, pane.height),
-    displayScale: async () => 1
+    displayScale: async () => 1,
+    canvasFacts: async () => ({ declared: 'normal', meta: '', prefersDark: false })
   }
 }
 
@@ -55,7 +55,7 @@ function shots(): ShotService {
     theme: () => 'dark',
     tmpdir: () => root,
     now: () => new Date(),
-    encode: (raster) => Buffer.from(`composite ${raster.width}x${raster.height}`),
+    encode: (raster) => Buffer.from(`png ${raster.width}x${raster.height}`),
     write: writeShot,
     // The in-app clipboard path (#116) is not what a packet takes its screenshot through.
     copy: async () => {},

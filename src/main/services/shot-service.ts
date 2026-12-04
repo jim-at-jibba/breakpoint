@@ -12,8 +12,21 @@ import {
   type ShotRevealed
 } from '../../shared/shot'
 import type { AppTheme } from '../../shared/theme'
-import { capturePane, type CaptureSource } from '../capture'
-import { COMPOSITE_MAX_DEFAULT, compositeLayout, drawComposite, type Raster } from '../composite'
+import {
+  CANVAS_RGB,
+  canvasScheme,
+  capturePane,
+  type CanvasFacts,
+  type CaptureSource
+} from '../capture'
+import {
+  COMPOSITE_MAX_DEFAULT,
+  compositeLayout,
+  drawComposite,
+  flatten,
+  type Raster
+} from '../composite'
+import type { Rgb } from '../../shared/pane-palette'
 import { RouteError } from '../route-error'
 
 /**
@@ -28,6 +41,12 @@ import { RouteError } from '../route-error'
  * `reveal` shows the last copied file in the OS file manager, and only that file, so the
  * route cannot be pointed at an arbitrary path.
  *
+ * Every capture is flattened onto the page's canvas before it is written or composited
+ * (#130): where a page paints no background, `capturePage()` leaves it transparent, which
+ * a PNG shows see-through and the composite black, where the pane on screen shows the
+ * canvas. Both a single pane and the composite are encoded from the flattened raster, so
+ * every PNG this writes is opaque.
+ *
  * Nothing is written to the event log: a screenshot is not a change (#110 decision 6).
  *
  * A pane that cannot be captured whole is refused, never stretched and never left out of a
@@ -41,6 +60,14 @@ import { RouteError } from '../route-error'
 export interface ShotGuest extends CaptureSource {
   /** The host renderer's devicePixelRatio, never the pane's emulated DPR. */
   displayScale(): Promise<number>
+  /** What the page says about its `color-scheme`, so its canvas colour can be resolved. */
+  canvasFacts(): Promise<CanvasFacts>
+}
+
+/** A pane's capture, and the canvas colour it is flattened onto. */
+interface Captured {
+  image: NativeImage
+  canvas: Rgb
 }
 
 export interface ShotDependencies {
@@ -172,9 +199,9 @@ export class ShotService {
   }
 
   /** Every pane at once, or a refusal naming every pane that could not be. */
-  private async captureAll(panes: readonly Pane[]): Promise<NativeImage[]> {
+  private async captureAll(panes: readonly Pane[]): Promise<Captured[]> {
     const outcomes = await Promise.allSettled(panes.map((pane) => this.captureOne(pane)))
-    const images: NativeImage[] = []
+    const images: Captured[] = []
     const refusals: Refusal[] = []
     for (const [index, outcome] of outcomes.entries()) {
       if (outcome.status === 'rejected') {
@@ -198,13 +225,13 @@ export class ShotService {
     return images
   }
 
-  private async captureOne(pane: Pane): Promise<NativeImage | Refusal> {
+  private async captureOne(pane: Pane): Promise<Captured | Refusal> {
     const refuse = (reason: string): Refusal => ({ pane: pane.id, name: pane.name, reason })
     const guest = this.dependencies.guestOf(pane.id)
     if (!guest) return refuse('it has no page to capture')
     const viewport = { width: pane.width, height: pane.height }
     const captured = await capturePane(guest, viewport, await guest.displayScale())
-    if (captured.ok) return captured.image
+    if (captured.ok) return { image: captured.image, canvas: await canvasOf(guest) }
     const { width, height } = captured.surface
     return refuse(
       `it is not drawn whole in the window (its surface was ${width}×${height}); show the window and zoom to Fit`
@@ -213,15 +240,14 @@ export class ShotService {
 
   private single(
     pane: Pane,
-    image: NativeImage,
+    { image, canvas }: Captured,
     max: number | undefined
   ): { png: Buffer; width: number; height: number; scale: number } {
     const scale = max === undefined ? 1 : Math.min(1, max / Math.max(pane.width, pane.height))
-    if (scale === 1) return { png: image.toPNG(), width: pane.width, height: pane.height, scale }
-    const width = Math.max(1, Math.floor(pane.width * scale))
-    const height = Math.max(1, Math.floor(pane.height * scale))
-    const scaled = image.resize({ width, height, quality: 'best' })
-    return { png: scaled.toPNG(), width, height, scale }
+    const width = scale === 1 ? pane.width : Math.max(1, Math.floor(pane.width * scale))
+    const height = scale === 1 ? pane.height : Math.max(1, Math.floor(pane.height * scale))
+    const png = this.dependencies.encode(flatten(rasterOf(image, { width, height }), canvas))
+    return { png, width, height, scale }
   }
 
   private async composite(
@@ -237,15 +263,8 @@ export class ShotService {
     }
     const images = await this.captureAll(panes)
     const rasters = layout.panes.map(({ image: box }, index): Raster => {
-      const image = images[index]
-      const size = image.getSize()
-      const scaled =
-        size.width === box.width && size.height === box.height
-          ? image
-          : image.resize({ width: box.width, height: box.height, quality: 'best' })
-      // Its own size, not the box's: a resize a px out must not be read at the wrong stride.
-      const { width, height } = scaled.getSize()
-      return { width, height, data: scaled.toBitmap() }
+      const { image, canvas } = images[index]
+      return flatten(rasterOf(image, box), canvas)
     })
     const raster = drawComposite(layout, rasters, this.dependencies.theme())
     return {
@@ -254,6 +273,30 @@ export class ShotService {
       height: layout.height,
       scale: layout.scale
     }
+  }
+}
+
+/** The image at `size`, resized only when it is not already, as a BGRA raster. */
+function rasterOf(image: NativeImage, size: { width: number; height: number }): Raster {
+  const current = image.getSize()
+  const scaled =
+    current.width === size.width && current.height === size.height
+      ? image
+      : image.resize({ ...size, quality: 'best' })
+  // Its own size, not the asked one: a resize a px out must not be read at the wrong stride.
+  const { width, height } = scaled.getSize()
+  return { width, height, data: new Uint8Array(scaled.toBitmap()) }
+}
+
+/**
+ * The page's canvas colour. White when the page cannot say: a page between documents or
+ * refusing script still has the default canvas, and a screenshot is not refused for it.
+ */
+async function canvasOf(guest: ShotGuest): Promise<Rgb> {
+  try {
+    return CANVAS_RGB[canvasScheme(await guest.canvasFacts())]
+  } catch {
+    return CANVAS_RGB.light
   }
 }
 
