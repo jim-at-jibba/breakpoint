@@ -13,6 +13,7 @@ import { TrustedCertificates } from '@renderer/components/trusted-certificates'
 import { Button } from '@renderer/components/ui/button'
 import { useAppTheme } from '@renderer/hooks/use-app-theme'
 import { useSnapshot } from '@renderer/hooks/use-snapshot'
+import { PacketProject } from '@renderer/lib/packet-project'
 import { useState } from 'react'
 import { MAX_ZOOM } from '../../shared/canvas'
 import { paneColorVar } from '../../shared/pane-palette'
@@ -213,39 +214,42 @@ export default function App(): React.JSX.Element {
       )}
       {/* The panel is the app's, like the theme: it is docked whether or not anything is
           open, and opening another project never moves it. */}
-      <CanvasWithPanel
-        panel={snapshot.panel}
-        console={snapshot.console}
-        panes={project?.panes ?? NO_PANES}
-        project={draftKey(project)}
-      >
-        {project ? (
-          <Canvas
-            project={project}
-            statuses={snapshot.panes}
-            theme={snapshot.theme}
-            zoomPreview={activeZoomPreview}
-            onZoom={setZoom}
-            onFocusPane={(pane) => setLayout({ layout: 'focus', focusedPane: pane })}
-          />
-        ) : (
-          <main className="bg-background text-foreground flex flex-1 flex-col items-center justify-center gap-4">
-            <div className="flex items-center gap-2">
-              <span
-                className="size-2 rounded-xs"
-                style={{ background: paneColorVar(0) }}
-                aria-hidden
-              />
-              <span className="font-mono text-[length:var(--bp-text-lg)]">breakpoint</span>
-            </div>
-            {!project && snapshot && (
-              <p className="text-[length:var(--bp-text-sm)] text-[color:var(--bp-ink-faint)]">
-                Type a URL above to see it in every pane.
-              </p>
-            )}
-          </main>
-        )}
-      </CanvasWithPanel>
+      {/* Every packet is built against the open project, wherever it is copied from. */}
+      <PacketProject value={project}>
+        <CanvasWithPanel
+          panel={snapshot.panel}
+          console={snapshot.console}
+          panes={project?.panes ?? NO_PANES}
+          project={draftKey(project)}
+        >
+          {project ? (
+            <Canvas
+              project={project}
+              statuses={snapshot.panes}
+              theme={snapshot.theme}
+              zoomPreview={activeZoomPreview}
+              onZoom={setZoom}
+              onFocusPane={(pane) => setLayout({ layout: 'focus', focusedPane: pane })}
+            />
+          ) : (
+            <main className="bg-background text-foreground flex flex-1 flex-col items-center justify-center gap-4">
+              <div className="flex items-center gap-2">
+                <span
+                  className="size-2 rounded-xs"
+                  style={{ background: paneColorVar(0) }}
+                  aria-hidden
+                />
+                <span className="font-mono text-[length:var(--bp-text-lg)]">breakpoint</span>
+              </div>
+              {!project && snapshot && (
+                <p className="text-[length:var(--bp-text-sm)] text-[color:var(--bp-ink-faint)]">
+                  Type a URL above to see it in every pane.
+                </p>
+              )}
+            </main>
+          )}
+        </CanvasWithPanel>
+      </PacketProject>
     </div>
   )
 }

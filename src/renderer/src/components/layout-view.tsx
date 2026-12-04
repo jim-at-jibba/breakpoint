@@ -1,3 +1,4 @@
+import { CopyAsMarkdown } from '@renderer/components/copy-as-markdown'
 import { Button } from '@renderer/components/ui/button'
 import { readHighlightDuration, showHighlights } from '@renderer/lib/highlight-store'
 import { RefreshCwIcon } from 'lucide-react'
@@ -10,6 +11,7 @@ import {
   type Highlight,
   type LayoutState
 } from '../../../shared/layout-tab'
+import { describeOutcome, type PacketOutcome } from '../../../shared/packet'
 import { paneColorVar } from '../../../shared/pane-palette'
 import type { Pane } from '../../../shared/project'
 
@@ -22,7 +24,9 @@ import type { Pane } from '../../../shared/project'
  * a check by itself: not opening the tab, not a load, not a reload (#110, decision 13).
  *
  * Clicking a finding asks each pane where the element is now (`layout.locate`) and draws
- * the transient inspect highlight there, which goes away on its own.
+ * the transient inspect highlight there, which goes away on its own. Its context menu copies
+ * it as Markdown (#117): a **Packet** with its locator, each affected pane's box, the panes
+ * it is not in, and the composite's path when it is in several.
  */
 export function LayoutView({
   panes,
@@ -35,6 +39,8 @@ export function LayoutView({
 }): React.JSX.Element {
   const { result, running, error } = state
   const [selected, setSelected] = useState<string | null>(null)
+  /** What the last Copy as Markdown came to. */
+  const [copied, setCopied] = useState<PacketOutcome | null>(null)
   const selection = useRef(0)
   useLayoutEffect(() => {
     return () => {
@@ -78,6 +84,17 @@ export function LayoutView({
             {describeResult(result)}
           </span>
         )}
+        {copied !== null && (
+          <span
+            role={copied.ok ? 'status' : 'alert'}
+            className={`truncate text-[length:var(--bp-text-sm)] ${
+              copied.ok ? 'text-[color:var(--bp-ink-faint)]' : 'text-[color:var(--bp-error)]'
+            }`}
+            data-testid="layout-copied"
+          >
+            {describeOutcome(copied)}
+          </span>
+        )}
         {error !== null && (
           <span
             role="alert"
@@ -100,13 +117,18 @@ export function LayoutView({
         {result?.groups.map((group) => {
           const key = `${group.kind} ${group.panes[0]?.id ?? group.locator}`
           return (
-            <GroupRow
+            <CopyAsMarkdown
               key={key}
-              group={group}
-              panes={panes}
-              selected={selected === key}
-              onSelect={() => void select(group, key)}
-            />
+              source={() => ({ kind: 'finding', group })}
+              onCopied={setCopied}
+            >
+              <GroupRow
+                group={group}
+                panes={panes}
+                selected={selected === key}
+                onSelect={() => void select(group, key)}
+              />
+            </CopyAsMarkdown>
           )
         })}
         {result !== null && result.truncated > 0 && (

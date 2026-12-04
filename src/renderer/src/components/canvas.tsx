@@ -1,3 +1,4 @@
+import { CopyAsMarkdown } from '@renderer/components/copy-as-markdown'
 import {
   readCanvasChrome,
   readPaneActionsWidth,
@@ -31,6 +32,7 @@ import {
   schemeGlyph,
   type PaneHeaderTier
 } from '../../../shared/pane-header'
+import { describeOutcome, type PacketOutcome } from '../../../shared/packet'
 import { paneColorVar } from '../../../shared/pane-palette'
 import type { ThemeState } from '../../../shared/theme'
 import type { CapabilityState, PaneStatus, Size } from '../../../shared/panes'
@@ -500,6 +502,8 @@ function PaneHeader({
   const errors = status?.errors ?? 0
   const reasons = degraded.map(describeDegradation).join('\n')
   const [message, setMessage] = useState<string | null>(null)
+  /** What the last Copy as Markdown came to, when it copied. */
+  const [copied, setCopied] = useState<string | null>(null)
   const actionVersion = useRef(0)
   // Folded during render rather than in an effect: a rise in the count is something this
   // render learned, and the flash belongs to the frame that first shows the new number.
@@ -512,6 +516,7 @@ function PaneHeader({
     const version = actionVersion.current + 1
     actionVersion.current = version
     setMessage(null)
+    setCopied(null)
     try {
       const response = await action()
       if (actionVersion.current !== version) return
@@ -525,114 +530,133 @@ function PaneHeader({
     return runAction(() => window.breakpoint.invoke('panes.resize', { pane: pane.id, ...size }))
   }
 
+  function onCopied(outcome: PacketOutcome): void {
+    actionVersion.current++
+    setMessage(outcome.ok ? null : outcome.message)
+    setCopied(outcome.ok ? describeOutcome(outcome) : null)
+  }
+
   return (
-    <div
-      className="relative flex h-[var(--bp-row)] items-center gap-[var(--bp-space-2)] overflow-hidden pr-[var(--bp-space-2)]"
-      // Exactly the pane's drawn width and no more: the clipping is what binds the header
-      // to the pane, and a header wider than its pane would claim ground we do not own.
-      style={{ width }}
-      data-testid="pane-header"
-      data-tier={PANE_HEADER_TIERS.indexOf(tier)}
-      data-flashing={flash.flashing ? 'true' : undefined}
-      // Everything the ladder took away is still here, which is what makes shedding it safe.
-      title={describePane(pane, errors, reasons)}
-    >
-      <PaneTab pane={pane} index={index} carriesScheme={!tier.shows.scheme} theme={theme} />
-      {tier.shows.name && (
-        <span
-          className="min-w-0 truncate font-mono text-[length:var(--bp-text-micro)] whitespace-nowrap text-[color:var(--bp-ink)]"
-          data-testid="pane-name"
-        >
-          {pane.name}
-        </span>
-      )}
-      <PaneSize pane={pane} tier={tier} status={status} onResize={resize} />
-      {tier.shows.scheme && <PaneScheme pane={pane} status={status} />}
-      {message !== null && !silent && (
-        <span
-          role="alert"
-          data-testid="pane-action-error"
-          title={message}
-          className="min-w-0 truncate font-mono text-[length:var(--bp-text-micro)] text-[color:var(--bp-error)]"
-        >
-          {message}
-        </span>
-      )}
-      {degraded.length > 0 && !silent && (
-        <span
-          className="flex-none font-mono text-[length:var(--bp-text-micro)] text-[color:var(--bp-warn)]"
-          data-testid="pane-degraded"
-          title={reasons}
-        >
-          ⚠
-        </span>
-      )}
-      <div className="ml-auto flex flex-none items-center gap-[var(--bp-space-1)]">
-        {paneHeaderHasActions(width, actionsWidth) && (
-          <>
-            <PaneAction
-              label="Rotate"
-              testId="pane-rotate"
-              pane={pane.id}
-              onClick={() =>
-                void runAction(() => window.breakpoint.invoke('panes.rotate', { pane: pane.id }))
-              }
-            >
-              ⤢
-            </PaneAction>
-            <PaneAction
-              label="Open DevTools"
-              testId="pane-devtools"
-              pane={pane.id}
-              onClick={() =>
-                void runAction(async () => {
-                  const response = await window.breakpoint.invoke('panes.openDevTools', {
-                    pane: pane.id
-                  })
-                  if (!response.ok || response.data.opened) return response
-                  return { ok: false, error: { message: 'no page to open DevTools on yet' } }
-                })
-              }
-            >
-              <CodeXmlIcon className="size-[var(--bp-text-micro)]" />
-            </PaneAction>
-            <PaneAction
-              label="Remove"
-              testId="pane-remove"
-              pane={pane.id}
-              onClick={() =>
-                void runAction(() => window.breakpoint.invoke('panes.remove', { pane: pane.id }))
-              }
-            >
-              ×
-            </PaneAction>
-          </>
-        )}
-        {/* The last thing standing beside the colour tab: at every tier, a pane with
-            errors says so, because that is what makes a narrow pane worth looking at. */}
-        {errors > 0 && (
+    // The header's context menu copies the pane as Markdown (#117).
+    <CopyAsMarkdown source={() => ({ kind: 'pane', pane: pane.id, status })} onCopied={onCopied}>
+      <div
+        className="relative flex h-[var(--bp-row)] items-center gap-[var(--bp-space-2)] overflow-hidden pr-[var(--bp-space-2)]"
+        // Exactly the pane's drawn width and no more: the clipping is what binds the header
+        // to the pane, and a header wider than its pane would claim ground we do not own.
+        style={{ width }}
+        data-testid="pane-header"
+        data-tier={PANE_HEADER_TIERS.indexOf(tier)}
+        data-flashing={flash.flashing ? 'true' : undefined}
+        // Everything the ladder took away is still here, which is what makes shedding it safe.
+        title={describePane(pane, errors, reasons)}
+      >
+        <PaneTab pane={pane} index={index} carriesScheme={!tier.shows.scheme} theme={theme} />
+        {tier.shows.name && (
           <span
-            className="flex-none rounded-[var(--bp-radius-xs)] bg-[var(--bp-error)] px-[var(--bp-space-2)] py-[var(--bp-space-1)] font-mono text-[length:var(--bp-text-micro)] leading-none font-medium tabular-nums text-[color:var(--bp-pane-ink)]"
-            data-testid="pane-errors"
-            title={`${describeErrors(errors)} in this pane`}
+            className="min-w-0 truncate font-mono text-[length:var(--bp-text-micro)] whitespace-nowrap text-[color:var(--bp-ink)]"
+            data-testid="pane-name"
           >
-            {errors}
+            {pane.name}
           </span>
         )}
-      </div>
-      {/* The error flash, as the design prototype draws it: a wash and a stroke over the
+        <PaneSize pane={pane} tier={tier} status={status} onResize={resize} />
+        {tier.shows.scheme && <PaneScheme pane={pane} status={status} />}
+        {message !== null && !silent && (
+          <span
+            role="alert"
+            data-testid="pane-action-error"
+            title={message}
+            className="min-w-0 truncate font-mono text-[length:var(--bp-text-micro)] text-[color:var(--bp-error)]"
+          >
+            {message}
+          </span>
+        )}
+        {copied !== null && message === null && !silent && (
+          <span
+            role="status"
+            data-testid="pane-copied"
+            title={copied}
+            className="min-w-0 truncate font-mono text-[length:var(--bp-text-micro)] text-[color:var(--bp-ink-faint)]"
+          >
+            {copied}
+          </span>
+        )}
+        {degraded.length > 0 && !silent && (
+          <span
+            className="flex-none font-mono text-[length:var(--bp-text-micro)] text-[color:var(--bp-warn)]"
+            data-testid="pane-degraded"
+            title={reasons}
+          >
+            ⚠
+          </span>
+        )}
+        <div className="ml-auto flex flex-none items-center gap-[var(--bp-space-1)]">
+          {paneHeaderHasActions(width, actionsWidth) && (
+            <>
+              <PaneAction
+                label="Rotate"
+                testId="pane-rotate"
+                pane={pane.id}
+                onClick={() =>
+                  void runAction(() => window.breakpoint.invoke('panes.rotate', { pane: pane.id }))
+                }
+              >
+                ⤢
+              </PaneAction>
+              <PaneAction
+                label="Open DevTools"
+                testId="pane-devtools"
+                pane={pane.id}
+                onClick={() =>
+                  void runAction(async () => {
+                    const response = await window.breakpoint.invoke('panes.openDevTools', {
+                      pane: pane.id
+                    })
+                    if (!response.ok || response.data.opened) return response
+                    return { ok: false, error: { message: 'no page to open DevTools on yet' } }
+                  })
+                }
+              >
+                <CodeXmlIcon className="size-[var(--bp-text-micro)]" />
+              </PaneAction>
+              <PaneAction
+                label="Remove"
+                testId="pane-remove"
+                pane={pane.id}
+                onClick={() =>
+                  void runAction(() => window.breakpoint.invoke('panes.remove', { pane: pane.id }))
+                }
+              >
+                ×
+              </PaneAction>
+            </>
+          )}
+          {/* The last thing standing beside the colour tab: at every tier, a pane with
+            errors says so, because that is what makes a narrow pane worth looking at. */}
+          {errors > 0 && (
+            <span
+              className="flex-none rounded-[var(--bp-radius-xs)] bg-[var(--bp-error)] px-[var(--bp-space-2)] py-[var(--bp-space-1)] font-mono text-[length:var(--bp-text-micro)] leading-none font-medium tabular-nums text-[color:var(--bp-pane-ink)]"
+              data-testid="pane-errors"
+              title={`${describeErrors(errors)} in this pane`}
+            >
+              {errors}
+            </span>
+          )}
+        </div>
+        {/* The error flash, as the design prototype draws it: a wash and a stroke over the
           header's own box and nowhere else. The header is ground we own and clips what it
           holds, so the flash can never reach the page beneath. One flash at a time; a
           burst rides the one already running (`foldErrorFlash`). */}
-      {flash.flashing && (
-        <span
-          aria-hidden
-          data-testid="pane-error-flash"
-          className="pointer-events-none absolute inset-0 animate-[bp-flash_var(--bp-dur-flash)_var(--bp-ease)_3] bg-[var(--bp-error-wash)] shadow-[inset_0_0_0_var(--bp-stroke)_var(--bp-error)]"
-          onAnimationEnd={() => setFlash(endErrorFlash)}
-        />
-      )}
-    </div>
+        {flash.flashing && (
+          <span
+            aria-hidden
+            data-testid="pane-error-flash"
+            className="pointer-events-none absolute inset-0 animate-[bp-flash_var(--bp-dur-flash)_var(--bp-ease)_3] bg-[var(--bp-error-wash)] shadow-[inset_0_0_0_var(--bp-stroke)_var(--bp-error)]"
+            onAnimationEnd={() => setFlash(endErrorFlash)}
+          />
+        )}
+      </div>
+    </CopyAsMarkdown>
   )
 }
 

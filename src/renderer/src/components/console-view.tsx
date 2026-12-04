@@ -1,3 +1,4 @@
+import { CopyAsMarkdown } from '@renderer/components/copy-as-markdown'
 import { Button } from '@renderer/components/ui/button'
 import { useConsole } from '@renderer/hooks/use-console'
 import { useObjects } from '@renderer/hooks/use-objects'
@@ -45,6 +46,7 @@ import {
   stepHistory,
   type ReplLine
 } from '../../../shared/repl'
+import { describeOutcome, type PacketOutcome, type PacketSource } from '../../../shared/packet'
 import { paneColorVar } from '../../../shared/pane-palette'
 import type { Pane } from '../../../shared/project'
 import type { RouteParams } from '../../../shared/routes'
@@ -64,6 +66,9 @@ const OVERSCAN = 20
  * Wrapping on shows every message whole without opening anything. Either way a line is a
  * row high, and wrapping is a character count over a width measured once per resize.
  * Clicking a resolved location opens the file at its line ([ADR-0027]).
+ *
+ * A row's context menu copies it as Markdown (#117): a **Packet** of what it says, with its
+ * stack, the panes it came from and the panes it did not, and a screenshot's path.
  *
  * At the bottom it follows new entries. Scrolled up, it holds the line at the top of the
  * viewport where it is while entries arrive below and old ones are evicted above: the
@@ -95,6 +100,8 @@ export function ConsoleView({
   const [filter, setFilter] = useState<ConsoleFilter>(NO_CONSOLE_FILTER)
   /** Why the last Clear or preserve-log change was refused, if it was. */
   const [refused, setRefused] = useState<string | null>(null)
+  /** What the last Copy as Markdown came to, when it copied. */
+  const [copied, setCopied] = useState<string | null>(null)
   const inView = useMemo(() => filterConsole(entries, filter), [entries, filter])
   const groups = useMemo(() => collapseConsole(inView), [inView])
   /** The cursors of the rows the reader opened; a row is open while any entry of it is. */
@@ -181,6 +188,25 @@ export function ConsoleView({
     }
   }
 
+  /**
+   * A row's packet carries every pane that logged it, not only the panes the filter shows,
+   * and an opened row's line for one pane is that pane's entry first among the rest: "not
+   * affected" has to be true of the page, not of this window's view.
+   */
+  function packetOf(entries: readonly ConsoleEntry[]): PacketSource {
+    const first = entries[0]
+    const whole = collapseConsole(aboveFloor(history.entries, display.floor)).find((group) =>
+      group.entries.some((entry) => entry.cursor === first.cursor)
+    )
+    const rest = (whole?.entries ?? entries).filter((entry) => entry.cursor !== first.cursor)
+    return { kind: 'console', entries: [first, ...rest] }
+  }
+
+  function onCopied(outcome: PacketOutcome): void {
+    setRefused(outcome.ok ? null : outcome.message)
+    setCopied(outcome.ok ? describeOutcome(outcome) : null)
+  }
+
   function toggle(group: ConsoleGroup): void {
     if (isExpanded(group, expanded)) closeEntries(group.entries)
     setExpanded((current) => {
@@ -214,6 +240,8 @@ export function ConsoleView({
               onToggle={toggle}
               onObject={toggleObject}
               onSource={(cursor) => void openSource(cursor)}
+              packetOf={packetOf}
+              onCopied={onCopied}
               top={item.start}
             />
           ))}
@@ -245,6 +273,15 @@ export function ConsoleView({
           className="flex-none truncate px-[var(--bp-space-3)] text-[length:var(--bp-text-sm)] text-[color:var(--bp-error)]"
         >
           {refused ?? (state.status === 'error' ? state.message : null)}
+        </p>
+      )}
+      {state.status !== 'error' && refused === null && copied !== null && (
+        <p
+          role="status"
+          data-testid="console-copied"
+          className="flex-none truncate px-[var(--bp-space-3)] text-[length:var(--bp-text-sm)] text-[color:var(--bp-ink-faint)]"
+        >
+          {copied}
         </p>
       )}
     </div>
@@ -293,6 +330,8 @@ function ConsoleLineView({
   onToggle,
   onObject,
   onSource,
+  packetOf,
+  onCopied,
   top
 }: {
   line: ConsoleLine | ReplLine
@@ -302,6 +341,9 @@ function ConsoleLineView({
   onToggle: (group: ConsoleGroup) => void
   onObject: (node: ObjectNode) => void
   onSource: (cursor: number) => void
+  /** The packet a row's entries make, for its Copy as Markdown. */
+  packetOf: (entries: readonly ConsoleEntry[]) => PacketSource
+  onCopied: (outcome: PacketOutcome) => void
   top: number
 }): React.JSX.Element {
   if (line.kind === 'input' || line.kind === 'result') {
@@ -331,22 +373,25 @@ function ConsoleLineView({
   if (line.kind === 'note') return <NoteLineView line={line} top={top} />
   if (line.kind === 'entry') {
     const row = consoleRow(line.entry, panes)
+    const entry = line.entry
     return (
-      <div
-        className={`${ROW} bg-[var(--bp-chrome-sunken)]`}
-        style={{ top, height: consoleRowHeight() }}
-        data-testid="console-entry"
-        data-cursor={row.key}
-        data-row={line.cursor}
-        data-level={row.level}
-      >
-        <Columns
-          row={row}
-          badges={[row.pane]}
-          head={null}
-          onSource={sourceOf(line.entry, onSource)}
-        />
-      </div>
+      <CopyAsMarkdown source={() => packetOf([entry])} onCopied={onCopied}>
+        <div
+          className={`${ROW} bg-[var(--bp-chrome-sunken)]`}
+          style={{ top, height: consoleRowHeight() }}
+          data-testid="console-entry"
+          data-cursor={row.key}
+          data-row={line.cursor}
+          data-level={row.level}
+        >
+          <Columns
+            row={row}
+            badges={[row.pane]}
+            head={null}
+            onSource={sourceOf(line.entry, onSource)}
+          />
+        </div>
+      </CopyAsMarkdown>
     )
   }
 
@@ -356,36 +401,38 @@ function ConsoleLineView({
   const open = openable && isExpanded(group, expanded)
   const toggle = (): void => onToggle(group)
   return (
-    <div
-      className={`${line.head === null ? ROW : DETAIL} ${LEVEL_WASH[row.level]}${
-        openable ? ' cursor-pointer' : ''
-      }`}
-      style={{ top, height: consoleRowHeight() }}
-      data-testid="console-row"
-      data-cursor={row.key}
-      data-level={row.level}
-      data-panes={row.badges.map((badge) => badge.id).join(' ')}
-      data-wrapped={line.head !== null}
-      {...(openable && {
-        role: 'button',
-        tabIndex: 0,
-        'aria-expanded': open,
-        onClick: toggle,
-        onKeyDown: (event: React.KeyboardEvent) => {
-          if (event.target !== event.currentTarget) return
-          if (event.key !== 'Enter' && event.key !== ' ') return
-          event.preventDefault()
-          toggle()
-        }
-      })}
-    >
-      <Columns
-        row={row}
-        badges={row.badges}
-        head={line.head}
-        onSource={sourceOf(group.entries[0], onSource)}
-      />
-    </div>
+    <CopyAsMarkdown source={() => packetOf(group.entries)} onCopied={onCopied}>
+      <div
+        className={`${line.head === null ? ROW : DETAIL} ${LEVEL_WASH[row.level]}${
+          openable ? ' cursor-pointer' : ''
+        }`}
+        style={{ top, height: consoleRowHeight() }}
+        data-testid="console-row"
+        data-cursor={row.key}
+        data-level={row.level}
+        data-panes={row.badges.map((badge) => badge.id).join(' ')}
+        data-wrapped={line.head !== null}
+        {...(openable && {
+          role: 'button',
+          tabIndex: 0,
+          'aria-expanded': open,
+          onClick: toggle,
+          onKeyDown: (event: React.KeyboardEvent) => {
+            if (event.target !== event.currentTarget) return
+            if (event.key !== 'Enter' && event.key !== ' ') return
+            event.preventDefault()
+            toggle()
+          }
+        })}
+      >
+        <Columns
+          row={row}
+          badges={row.badges}
+          head={line.head}
+          onSource={sourceOf(group.entries[0], onSource)}
+        />
+      </div>
+    </CopyAsMarkdown>
   )
 }
 
