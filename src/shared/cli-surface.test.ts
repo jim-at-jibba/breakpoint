@@ -476,6 +476,13 @@ describe('reading changes from a terminal', () => {
     }
   )
 
+  it('keeps the empty log label when the CLI passes rendering options', () => {
+    const logs = CLI_COMMANDS.find((command) => command.name === 'logs')
+    expect(logs?.render({ entries: [], cursor: 7 }, { verbose: true })).toBe(
+      'Nothing after cursor 7.'
+    )
+  })
+
   it('says there were no changes rather than printing nothing', () => {
     const changes = CLI_COMMANDS.find((command) => command.name === 'changes')
     expect(changes?.render({ entries: [], cursor: 7 })).toBe('No changes after cursor 7.')

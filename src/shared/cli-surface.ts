@@ -221,7 +221,7 @@ export const CLI_COMMANDS: readonly CliCommandSpec[] = [
     summary: 'Print what the event log holds after a cursor or within a window of time',
     flags: [SINCE_FLAG, PANE_FLAG, LEVEL_FLAG, ERRORS_FLAG],
     parseParams: parseLogParams,
-    render: renderLog
+    render: (data) => renderLog(data, 'Nothing')
   },
   {
     name: 'changes',
@@ -654,7 +654,7 @@ function describeLayout(project: Project): string {
 }
 
 /** `emptyLabel` is what an empty read says, which names what was asked for. */
-function renderLog(data: unknown, emptyLabel = 'Nothing'): string {
+function renderLog(data: unknown, emptyLabel: string): string {
   const read = data as Partial<LogRead> | undefined
   const entries = read?.entries ?? []
   const lines: string[] = []
