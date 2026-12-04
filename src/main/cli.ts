@@ -57,6 +57,13 @@ function main(): void {
     return
   }
 
+  // Answered here, without the socket: it works with the app closed.
+  if (parsed.kind === 'local') {
+    process.stdout.write(`${parsed.command.print(parsed.options)}\n`)
+    process.exitCode = 0
+    return
+  }
+
   if (parsed.kind === 'error') {
     const code = reportError({
       error: { code: 'INVALID_USAGE', message: parsed.message },

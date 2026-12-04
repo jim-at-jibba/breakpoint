@@ -1,4 +1,4 @@
-import { CLI_COMMANDS, CLI_FLAGS, EXIT_CODES, parseArgv } from './cli-surface'
+import { CLI_COMMANDS, CLI_FLAGS, EXIT_CODES, LOCAL_COMMANDS, parseArgv } from './cli-surface'
 import { looksLikePath } from './paths'
 import { ERROR_CODES } from './protocol'
 import { ROUTE_NAMES } from './routes'
@@ -29,7 +29,7 @@ export interface DeclaredSurface {
 }
 
 export const DECLARED_SURFACE: DeclaredSurface = {
-  commands: CLI_COMMANDS.map((command) => command.name),
+  commands: [...CLI_COMMANDS, ...LOCAL_COMMANDS].map((command) => command.name),
   flags: [
     ...CLI_FLAGS.flatMap((flag) => [flag.name, ...(flag.aliases ?? [])]),
     ...new Set(
