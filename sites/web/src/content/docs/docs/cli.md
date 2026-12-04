@@ -678,7 +678,7 @@ What is deliberately not a finding:
   be wider than its box.
 - an element with no part on the page — an off-canvas drawer, for one — and anything
   `display: none`, `visibility: hidden` or of zero size. An element partly on screen and
-  partly spilling out is reported. An element wholly past the right edge that the page
+  partly spilling out is reported. An element wholly past the edge (left on RTL pages) that the page
   scrolls to, neither fixed nor in a clipping or scroll area, is what widens the page: it
   is named among a page overflow's offenders, though never a finding of its own.
 - an element inside one that is already reported. One bug, one finding: the outermost.
