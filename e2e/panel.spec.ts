@@ -191,8 +191,8 @@ test('the panel docks below or beside the canvas, and the canvas gives up exactl
   await open(makeRepo('shop'))
 
   expect((await state()).panel).toEqual(DEFAULT_PANEL)
-  await expect(page.getByTestId('panel-tab')).toHaveText(['Console'])
-  await expect(page.getByTestId('panel-tab')).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByTestId('panel-tab')).toHaveText(['Console', 'Layout'])
+  await expect(page.getByTestId('panel-tab').first()).toHaveAttribute('aria-selected', 'true')
   await expect.poll(() => drawnPanelSize(page, DEFAULT_PANEL)).toBe(DEFAULT_PANEL.sizes.bottom)
   await expectTiled(page, 'bottom')
   // Nothing was chosen, so there is nothing to keep.

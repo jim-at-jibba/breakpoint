@@ -207,3 +207,30 @@ export function detectorExpression(ignore: readonly string[]): string {
   const input: DetectorInput = { ignore, maxCandidates: MAX_CANDIDATES }
   return `(${detect.toString()})(${JSON.stringify(input)}, ${chooseLocator.toString()}, ${shortestUniquePath.toString()}, ${overflowPast.toString()})`
 }
+
+/**
+ * Runs in the page: where the one element `locator` names is now, in the viewport's
+ * coordinates, or null when it names nothing, more than one thing, or something not drawn.
+ * A selector the page cannot parse names nothing. Refers to nothing outside itself.
+ */
+function locate(locator: string): Box | null {
+  let found: NodeListOf<Element>
+  try {
+    found = document.querySelectorAll(locator)
+  } catch {
+    return null
+  }
+  if (found.length !== 1) return null
+  const rect = found[0].getBoundingClientRect()
+  if (rect.width === 0 && rect.height === 0) return null
+  return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+}
+
+/**
+ * The expression `layout.locate` evaluates in a pane's isolated world: where the element a
+ * finding names is now, which is what the Layout tab's highlight is drawn at (#114). The
+ * locator came from the page, so it travels as JSON and never as source.
+ */
+export function locateExpression(locator: string): string {
+  return `(${locate.toString()})(${JSON.stringify(locator)})`
+}

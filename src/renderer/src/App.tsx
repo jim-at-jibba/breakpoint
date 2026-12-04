@@ -217,6 +217,7 @@ export default function App(): React.JSX.Element {
         panel={snapshot.panel}
         console={snapshot.console}
         panes={project?.panes ?? NO_PANES}
+        project={draftKey(project)}
       >
         {project ? (
           <Canvas

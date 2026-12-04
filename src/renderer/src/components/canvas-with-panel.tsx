@@ -1,4 +1,5 @@
 import { ConsoleView } from '@renderer/components/console-view'
+import { LayoutView } from '@renderer/components/layout-view'
 import { Button } from '@renderer/components/ui/button'
 import {
   ResizableHandle,
@@ -16,14 +17,17 @@ import {
   type PanelState
 } from '../../../shared/panel'
 import type { ConsoleDisplay } from '../../../shared/console-floor'
+import { INITIAL_LAYOUT, layoutCount, type LayoutState } from '../../../shared/layout-tab'
 import type { Pane } from '../../../shared/project'
 
 /**
- * The tabs the panel can show. One today; Phase 4's Layout tab and the rest join this
- * list rather than a second panel, which is why the bar exists before it has a choice to
- * offer ([#49]).
+ * The tabs the panel can show. The rest join this list rather than a second panel
+ * ([#49]); Layout is Phase 4's (#114).
  */
-const TABS = [{ id: 'console', label: 'Console' }] as const
+const TABS = [
+  { id: 'console', label: 'Console' },
+  { id: 'layout', label: 'Layout' }
+] as const
 
 type TabId = (typeof TABS)[number]['id']
 
@@ -43,6 +47,7 @@ type TabId = (typeof TABS)[number]['id']
 export function CanvasWithPanel({
   panel,
   panes,
+  project,
   console: display,
   children
 }: {
@@ -51,6 +56,11 @@ export function CanvasWithPanel({
   console: ConsoleDisplay
   /** The open project's panes, in order: a console row's badge takes its pane's colour. */
   panes: readonly Pane[]
+  /**
+   * What the open project is known by. The Layout tab's last check belongs to the project
+   * it ran in, so another project starts with none.
+   */
+  project: string
   children: ReactNode
 }): React.JSX.Element {
   const panelRef = usePanelRef()
@@ -58,6 +68,33 @@ export function CanvasWithPanel({
   const [message, setMessage] = useState<string | null>(null)
   const [tab, setTab] = useState<TabId>('console')
   const version = useRef(0)
+  const [layout, setLayout] = useState<{ project: string } & LayoutState>({
+    project,
+    ...INITIAL_LAYOUT
+  })
+  const layoutState: LayoutState = layout.project === project ? layout : INITIAL_LAYOUT
+  const layoutRun = useRef(0)
+
+  /** `layout.check` with the params `breakpoint check` sends by default. */
+  async function refreshLayout(): Promise<void> {
+    const mine = ++layoutRun.current
+    const ranIn = project
+    setLayout((now) => ({
+      ...(now.project === ranIn ? now : INITIAL_LAYOUT),
+      project: ranIn,
+      running: true,
+      error: null
+    }))
+    let next: Partial<LayoutState>
+    try {
+      const response = await window.breakpoint.invoke('layout.check', {})
+      next = response.ok ? { result: response.data } : { error: response.error.message }
+    } catch (error) {
+      next = { error: error instanceof Error ? error.message : String(error) }
+    }
+    if (layoutRun.current !== mine) return
+    setLayout((now) => (now.project === ranIn ? { ...now, ...next, running: false } : now))
+  }
 
   // The snapshot moved under the drawn panel: a side changed, a size set from a
   // terminal, a resize this window made being confirmed. Only the first two move it.
@@ -125,6 +162,7 @@ export function CanvasWithPanel({
           >
             <PanelTabBar
               tab={tab}
+              counts={{ layout: layoutCount(layoutState.result) }}
               side={panel.side}
               message={message}
               onTab={setTab}
@@ -139,6 +177,14 @@ export function CanvasWithPanel({
               data-testid="panel-body"
             >
               {tab === 'console' && <ConsoleView panes={panes} display={display} />}
+              {tab === 'layout' && (
+                <LayoutView
+                  key={project}
+                  panes={panes}
+                  state={layoutState}
+                  onRefresh={() => void refreshLayout()}
+                />
+              )}
             </div>
           </ResizablePanel>
         </>
@@ -149,6 +195,7 @@ export function CanvasWithPanel({
 
 function PanelTabBar({
   tab,
+  counts,
   side,
   message,
   onTab,
@@ -156,6 +203,8 @@ function PanelTabBar({
   onHide
 }: {
   tab: TabId
+  /** A count to badge a tab with, or null for none yet. */
+  counts: Partial<Record<TabId, number | null>>
   side: PanelState['side']
   message: string | null
   onTab: (tab: TabId) => void
@@ -188,6 +237,7 @@ function PanelTabBar({
               }`}
             >
               {label}
+              <TabCount id={id} count={counts[id] ?? null} />
             </button>
           )
         })}
@@ -224,6 +274,27 @@ function PanelTabBar({
         </Button>
       </div>
     </div>
+  )
+}
+
+/**
+ * A tab's count, as the design prototype badges it. Toned when there is something to
+ * look at, quiet at zero, and absent until there is a number to show.
+ */
+function TabCount({ id, count }: { id: TabId; count: number | null }): React.JSX.Element | null {
+  if (count === null) return null
+  return (
+    <span
+      className={`h-[var(--bp-badge-h)] rounded-[var(--bp-radius-xs)] px-[var(--bp-space-2)] font-mono text-[length:var(--bp-text-micro)] leading-[var(--bp-badge-h)] tabular-nums ${
+        count > 0
+          ? 'bg-[var(--bp-warn)] text-[color:var(--bp-pane-ink)]'
+          : 'bg-[var(--bp-chrome-sunken)] text-[color:var(--bp-ink-muted)]'
+      }`}
+      data-testid="panel-tab-count"
+      data-tab={id}
+    >
+      {count}
+    </span>
   )
 }
 

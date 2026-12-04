@@ -968,6 +968,47 @@ describe('layout.check', () => {
   )
 })
 
+describe('layout.locate', () => {
+  function locateDispatcher(): { dispatch: Dispatch; locate: ReturnType<typeof vi.fn> } {
+    const locate = vi.fn().mockResolvedValue({ box: null })
+    return {
+      dispatch: createDispatch(createRouteTable({ check: { locate } } as unknown as Services)),
+      locate
+    }
+  }
+
+  it('hands the pane and locator to the service', async () => {
+    const { dispatch, locate } = locateDispatcher()
+    const params = { pane: 'p', locator: '#banner' }
+    const { response } = await dispatch(
+      { id: '1', route: 'layout.locate', params },
+      { surface: 'window' }
+    )
+    expect(response).toEqual({ id: '1', ok: true, data: { box: null } })
+    expect(locate).toHaveBeenCalledWith(params)
+  })
+
+  it.each([
+    undefined,
+    {},
+    { pane: 'p' },
+    { locator: '#a' },
+    { pane: '', locator: '#a' },
+    { pane: 'p', locator: '' },
+    { pane: 'p', locator: 3 },
+    { pane: 'p', locator: 'x'.repeat(8_193) },
+    { pane: 'p', locator: '#a', box: true }
+  ])('refuses %j without reaching the service', async (params) => {
+    const { dispatch, locate } = locateDispatcher()
+    const { response } = await dispatch(
+      { id: '1', route: 'layout.locate', params },
+      { surface: 'cli' }
+    )
+    expect(response).toMatchObject({ ok: false, error: { code: 'INVALID_PARAMS' } })
+    expect(locate).not.toHaveBeenCalled()
+  })
+})
+
 describe('project.assertClean', () => {
   function assertDispatcher(): { dispatch: Dispatch; assertClean: ReturnType<typeof vi.fn> } {
     const assertClean = vi.fn().mockResolvedValue({ clean: true })

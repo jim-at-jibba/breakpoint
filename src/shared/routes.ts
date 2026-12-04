@@ -15,7 +15,7 @@ import type { Evaluation, Expansion } from './console'
 import type { ConsoleDisplay } from './console-floor'
 import type { EmulationChanges } from './emulation'
 import type { LogRead, ReadParams } from './event-log'
-import type { CheckResult } from './layout-check'
+import type { Box, CheckResult } from './layout-check'
 import type { PanelSetting, PanelState } from './panel'
 import type { ScrollSyncState } from './scroll-sync'
 import type { ShotRequest, ShotResult } from './shot'
@@ -42,6 +42,7 @@ export const ROUTE_NAMES = [
   'certificates.forget',
   'certificates.list',
   'layout.check',
+  'layout.locate',
   'log.read',
   'panes.add',
   'panes.evaluate',
@@ -178,6 +179,18 @@ export interface RouteSignatures {
    * `.breakpoint.json` this build will not use is `CONFIG_UNREADABLE`.
    */
   'layout.check': { params: CheckRequest; payload: CheckResult }
+  /**
+   * Where the one element `locator` names is now in one pane's page, in CSS pixels in its
+   * viewport's coordinates: what the Layout tab draws the transient inspect highlight at
+   * when a finding is clicked (#114). Asked in an isolated world, as the checks are, and
+   * adds nothing to the page.
+   *
+   * `box` is null when the locator names nothing, more than one element, or one with no
+   * size, and when the pane could not be asked — still loading, failed or crashed, or no
+   * answer in time. None of those fails the call. Nothing open is `PROJECT_NOT_OPEN`, and a
+   * pane the project does not have is `PANE_NOT_FOUND`. Nothing is written to the log.
+   */
+  'layout.locate': { params: LocateRequest; payload: { box: Box | null } }
   /**
    * Everything the event log holds after a cursor position. Omitting `since` reads from
    * the beginning, which is everything the ring buffers still hold rather than
@@ -417,6 +430,12 @@ export interface EvaluationRequest {
 export interface CheckRequest {
   pane?: string
   all?: boolean
+}
+
+/** An element to find in one pane's page, by a locator a finding named. */
+export interface LocateRequest {
+  pane: string
+  locator: string
 }
 
 /**

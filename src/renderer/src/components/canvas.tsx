@@ -4,6 +4,7 @@ import {
   readStripGap,
   readStripHeight
 } from '@renderer/lib/canvas-chrome'
+import { usePaneHighlights } from '@renderer/lib/highlight-store'
 import { CodeXmlIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -324,6 +325,7 @@ function PaneView({
             pointerEvents: onFocus ? 'none' : undefined
           }}
         />
+        <PaneHighlight pane={pane} zoom={zoom} />
         {onFocus && (
           <button
             type="button"
@@ -336,6 +338,55 @@ function PaneView({
           </button>
         )}
       </div>
+    </div>
+  )
+}
+
+/**
+ * The transient inspect highlight, the one thing permitted to draw over a page (#114): a
+ * box registered to an element's box, laid out in the page's CSS pixels on a layer scaled
+ * exactly as the guest is, so its geometry follows the zoom. Its presentation does not:
+ * the stroke is `--bp-stroke-overlay` and the label is divided by `--bp-zoom`, so both
+ * hold their screen size at any zoom. It takes no clicks, and is gone on its own once
+ * `--bp-dur-highlight` has passed.
+ */
+function PaneHighlight({ pane, zoom }: { pane: Pane; zoom: number }): React.JSX.Element | null {
+  const { token, boxes } = usePaneHighlights(pane.id)
+  if (!boxes || boxes.length === 0) return null
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none absolute top-0 left-0"
+      style={{
+        width: pane.width,
+        height: pane.height,
+        transform: `scale(${zoom / 100})`,
+        transformOrigin: '0 0'
+      }}
+      data-testid="pane-highlights"
+      data-pane={pane.id}
+    >
+      {boxes.map(({ box, label }, index) => (
+        <span key={`${token}-${index}`}>
+          <span
+            className="absolute animate-[bp-highlight_var(--bp-dur-highlight)_var(--bp-ease)] bg-[var(--bp-accent-wash)] shadow-[0_0_0_var(--bp-stroke-overlay)_var(--bp-accent)]"
+            style={{ left: box.x, top: box.y, width: box.width, height: box.height }}
+            data-testid="pane-highlight"
+            data-pane={pane.id}
+          />
+          <span
+            className="absolute animate-[bp-highlight_var(--bp-dur-highlight)_var(--bp-ease)] rounded-[calc(var(--bp-radius-xs)/var(--bp-zoom))] bg-[var(--bp-accent)] px-[calc(var(--bp-space-2)/var(--bp-zoom))] font-mono text-[length:calc(var(--bp-text-micro)/var(--bp-zoom))] leading-[calc(var(--bp-badge-h)/var(--bp-zoom))] whitespace-nowrap text-[color:var(--bp-pane-ink)]"
+            // Above the box, unless the box starts too near the top for there to be room.
+            style={{
+              left: box.x,
+              top: `max(0px, calc(${box.y}px - var(--bp-badge-h) / var(--bp-zoom)))`,
+              height: 'calc(var(--bp-badge-h) / var(--bp-zoom))'
+            }}
+          >
+            {label}
+          </span>
+        </span>
+      ))}
     </div>
   )
 }
