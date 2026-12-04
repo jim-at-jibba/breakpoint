@@ -761,7 +761,9 @@ each group is `{ "text", "url", "count", "cursor", "panes": [{ "pane", "name", "
 with `pane` `null` and `name` `app` for the app's own entries. `since` is the cursor read
 after, or `null` for a window of time; `cursor` is the log's position after the check's
 own entries, the next `--since`. `droppedBefore` is present when entries after `since` had
-already been evicted and could not be counted. `--json` prints the result on stdout for
+already been evicted and could not be counted. Eviction alone does not fail the command:
+if the layout check and retained entries are clean, it still exits `0`.
+`--json` prints the result on stdout for
 both clean and dirty runs; route errors are written to stderr.
 
 `assert-clean` never starts the app. When Breakpoint is not running it exits `3` with

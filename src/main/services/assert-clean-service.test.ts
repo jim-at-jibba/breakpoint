@@ -197,6 +197,18 @@ describe('AssertCleanService', () => {
     expect(result.errors.count).toBe(count)
   })
 
+  it('warns about evicted history without failing on eviction alone', async () => {
+    const log = new EventLog({ limit: 1 })
+    const service = new AssertCleanService({ log, check: async () => checkResult(log) })
+    log.append('m', exception('evicted'))
+    log.append('m', message('retained', 'log'))
+    expect(await service.assertClean({ since: 0 })).toMatchObject({
+      clean: true,
+      droppedBefore: 2,
+      errors: { count: 0 }
+    })
+  })
+
   it('returns the cursor through which it counted errors', async () => {
     const log = new EventLog()
     const check = async (): Promise<CheckResult> => {
