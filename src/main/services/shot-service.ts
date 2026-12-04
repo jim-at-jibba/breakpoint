@@ -80,12 +80,17 @@ export class ShotService {
   async take(request: ShotRequest = {}): Promise<Shot> {
     if (!request.clipboard) return this.capture(request)
     const target = request.pane ?? 'all'
-    let shot: Shot
+    let shot: Shot | undefined
     try {
       shot = await this.capture(request)
       await this.dependencies.copy(shot.png)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
+      if (shot) {
+        const failure = `saved ${shot.result.path}, but could not copy it to the clipboard: ${message}`
+        this.dependencies.announce({ outcome: 'failed', target, message: failure })
+        throw new RouteError('SHOT_FAILED', failure, { path: shot.result.path })
+      }
       this.dependencies.announce({ outcome: 'failed', target, message })
       throw error
     }

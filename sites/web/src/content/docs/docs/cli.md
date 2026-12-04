@@ -1012,7 +1012,7 @@ The exit column gives the default for each code. `shot` exits `3` for `APP_NOT_R
 | `SETTINGS_UNREADABLE` | `1` | The app's settings file is on disk but this build will not read it. `details.file` is the path. `app.setTheme`, `app.setPanel`, `app.setPreserveLog` and `app.setScrollSync` refuse rather than overwrite it |
 | `CONFIG_UNREADABLE` | `1` | The repo's `.breakpoint.json` is there but this version will not use it: it is not JSON, has a key it does not know, a value of the wrong shape, or a `layout.ignore` selector no page can parse (`details.selectors`). `details.file` is the path when the file itself is at fault |
 | `TIMEOUT` | `1` | What was waited for did not happen in time: `settle` gave up before every pane was settled, and `details.panes` names each unsettled pane and why; the app accepted the connection but did not answer in time; or `--wait` gave up before the panes were ready. The message names what it was still waiting on |
-| `SHOT_FAILED` | `2` | `shot` could not capture or write what it was asked for: a pane not drawn whole in the window, a hidden window, a pane with no page, a temp directory inside the repo, or a file it could not write. `details.panes` names each pane and why, or `details.path` the file |
+| `SHOT_FAILED` | `2` | The screenshot could not be captured, written, or copied to the clipboard. `details.panes` names each pane that could not be captured and why, or `details.path` names the file. If only the clipboard write failed, the PNG is still at that path |
 | `INVALID_USAGE` | `2` | The arguments could not be parsed |
 | `APP_NOT_RUNNING` | `3` | Nothing is listening, and `--no-launch` was passed |
 | `LAUNCH_FAILED` | `1` | The app could not be started, or never opened its socket |

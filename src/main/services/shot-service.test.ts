@@ -309,9 +309,11 @@ describe('ShotService', () => {
         }
       })
 
-      await expect(shots.take({ clipboard: true })).rejects.toThrow('clipboard unavailable')
-
-      expect(notices.at(-1)).toMatchObject({ outcome: 'failed', message: 'clipboard unavailable' })
+      const error = await refusal(shots.take({ clipboard: true }))
+      expect(error.code).toBe('SHOT_FAILED')
+      expect(error.details).toEqual({ path: expect.stringMatching(/-all\.png$/) })
+      expect(error.message).toContain('clipboard unavailable')
+      expect(notices.at(-1)).toMatchObject({ outcome: 'failed', message: error.message })
     })
   })
 
