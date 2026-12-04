@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { SETTLE_QUIET_MS } from '../shared/settle'
 import { RequestTracker, type RequestSource } from './request-tracker'
 
 type Details = {
@@ -185,6 +186,28 @@ describe("counting a service worker's requests", () => {
     clock.now = 7_000
     fake[finish]({ id: 1, initiatorOrigin: ORIGIN, resourceType: 'xhr' })
     expect(tracker.requestsOf(PAGE, URL)).toEqual({ inFlight: 0, lastActivity: 7_000 })
+  })
+
+  it('forgets an origin once it has been quiet for the whole settle window', () => {
+    const { tracker, fake, clock } = tracked()
+    fake.start({ id: 1, initiatorOrigin: ORIGIN, resourceType: 'xhr' })
+    fake.complete({ id: 1, initiatorOrigin: ORIGIN, resourceType: 'xhr' })
+    clock.now = 1_000 + SETTLE_QUIET_MS - 1
+    fake.start({ id: 2, webContentsId: PAGE, resourceType: 'xhr' })
+    expect(tracker.requestsOf(PAGE + 1, URL).lastActivity).toBe(1_000)
+    clock.now = 1_000 + SETTLE_QUIET_MS
+    fake.start({ id: 3, webContentsId: PAGE, resourceType: 'xhr' })
+    expect(tracker.requestsOf(PAGE + 1, URL)).toEqual({ inFlight: 0, lastActivity: null })
+  })
+
+  it('never forgets an origin with a request still in flight', () => {
+    const { tracker, fake, clock } = tracked()
+    fake.start({ id: 1, initiatorOrigin: ORIGIN, resourceType: 'xhr' })
+    clock.now = 60_000
+    fake.start({ id: 2, webContentsId: PAGE, resourceType: 'xhr' })
+    expect(tracker.requestsOf(PAGE + 1, URL)).toEqual({ inFlight: 1, lastActivity: 1_000 })
+    fake.complete({ id: 1, initiatorOrigin: ORIGIN, resourceType: 'xhr' })
+    expect(tracker.requestsOf(PAGE + 1, URL)).toEqual({ inFlight: 0, lastActivity: 60_000 })
   })
 
   it('outlives a page on its origin going', () => {

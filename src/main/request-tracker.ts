@@ -1,4 +1,5 @@
 import type { Session } from 'electron'
+import { SETTLE_QUIET_MS } from '../shared/settle'
 
 /**
  * Counts the requests each page has in flight, for `settle` ([ADR-0030]). The one owner
@@ -123,6 +124,7 @@ class SessionRequests {
    * origin's; one with neither is the browser's own and is not counted.
    */
   private started({ id, webContentsId, initiatorOrigin, resourceType }: RequestDetails): void {
+    this.expireQuietOrigins()
     const owner = this.owners.get(id) ?? webContentsId ?? originOf(initiatorOrigin)
     if (owner === undefined) return
     this.lastActivity.set(owner, this.now())
@@ -134,6 +136,22 @@ class SessionRequests {
     }
     requests.add(id)
     this.owners.set(id, owner)
+  }
+
+  /**
+   * Drops an origin once it has nothing in flight and has been quiet for the whole settle
+   * window. Pages are dropped by `forget`, but an origin has no such end, and a session
+   * that touches many would otherwise keep one entry per origin for its life. Nothing is
+   * lost: a page past the quiet window reads as quiet with or without the old timestamp,
+   * and `settle` asks nothing older (ADR-0030).
+   */
+  private expireQuietOrigins(): void {
+    const cutoff = this.now() - SETTLE_QUIET_MS
+    for (const [owner, last] of this.lastActivity) {
+      if (typeof owner === 'string' && last <= cutoff && !this.inFlight.has(owner)) {
+        this.lastActivity.delete(owner)
+      }
+    }
   }
 
   private finished({ id, webContentsId, initiatorOrigin }: RequestDetails): void {
