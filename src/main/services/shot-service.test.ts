@@ -186,6 +186,31 @@ describe('ShotService', () => {
     expect(error.message).toContain('no page')
   })
 
+  it('reports a capture rejection alongside other pane failures', async () => {
+    const { shots, written } = service({
+      guestOf: (id) =>
+        id === 'mobile'
+          ? {
+              displayScale: async () => 2,
+              capturePage: async () => {
+                throw new Error('guest destroyed')
+              }
+            }
+          : undefined
+    })
+    expect(await refusal(shots.take())).toMatchObject({
+      code: 'SHOT_FAILED',
+      details: {
+        panes: [
+          { pane: 'mobile', reason: 'guest destroyed' },
+          { pane: 'tablet', reason: 'it has no page to capture' },
+          { pane: 'desktop', reason: 'it has no page to capture' }
+        ]
+      }
+    })
+    expect(written.size).toBe(0)
+  })
+
   it('names an unknown pane, and nothing open', async () => {
     expect((await refusal(service().shots.take({ pane: 'watch' }))).code).toBe('PANE_NOT_FOUND')
     const closed = service({ project: () => null }).shots

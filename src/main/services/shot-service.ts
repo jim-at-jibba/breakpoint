@@ -72,11 +72,10 @@ export class ShotService {
     const path = this.pathFor(project, target, request.path)
 
     const images = await this.captureAll(panes)
-    const composite = request.pane === undefined
-    const max = request.max ?? (composite ? COMPOSITE_MAX_DEFAULT : undefined)
-    const { png, width, height, scale } = composite
-      ? this.composite(panes, images, max!)
-      : this.single(panes[0], images[0], max)
+    const { png, width, height, scale } =
+      request.pane === undefined
+        ? this.composite(panes, images, request.max ?? COMPOSITE_MAX_DEFAULT)
+        : this.single(panes[0], images[0], request.max)
 
     try {
       await this.dependencies.write(
@@ -129,8 +128,21 @@ export class ShotService {
 
   /** Every pane at once, or a refusal naming every pane that could not be. */
   private async captureAll(panes: readonly Pane[]): Promise<NativeImage[]> {
-    const outcomes = await Promise.all(panes.map((pane) => this.capture(pane)))
-    const refusals = outcomes.filter((outcome): outcome is Refusal => 'reason' in outcome)
+    const outcomes = await Promise.allSettled(panes.map((pane) => this.capture(pane)))
+    const images: NativeImage[] = []
+    const refusals: Refusal[] = []
+    for (const [index, outcome] of outcomes.entries()) {
+      if (outcome.status === 'rejected') {
+        const error: unknown = outcome.reason
+        const { id, name } = panes[index]
+        refusals.push({
+          pane: id,
+          name,
+          reason: error instanceof Error ? error.message : String(error)
+        })
+      } else if ('reason' in outcome.value) refusals.push(outcome.value)
+      else images.push(outcome.value)
+    }
     if (refusals.length > 0) {
       throw new RouteError(
         'SHOT_FAILED',
@@ -138,7 +150,7 @@ export class ShotService {
         { panes: refusals }
       )
     }
-    return outcomes as NativeImage[]
+    return images
   }
 
   private async capture(pane: Pane): Promise<NativeImage | Refusal> {
