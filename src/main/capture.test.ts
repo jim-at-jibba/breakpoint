@@ -121,5 +121,6 @@ describe('canvasScheme', () => {
     expect(canvasScheme(facts('normal', 'dark'))).toBe('dark')
     expect(canvasScheme(facts('normal', 'light dark', true))).toBe('dark')
     expect(canvasScheme(facts('light', 'dark'))).toBe('light')
+    expect(canvasScheme(facts('custom', 'dark'))).toBe('light')
   })
 })

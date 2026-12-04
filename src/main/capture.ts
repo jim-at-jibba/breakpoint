@@ -96,7 +96,7 @@ export interface CanvasFacts {
 }
 
 /**
- * Run in the guest with `executeJavaScript`: the facts, read without touching the page.
+ * Run in the guest's isolated world: the facts, read without touching the page.
  * The root's computed `color-scheme` stays `normal` when only the meta tag declares one,
  * so both are read.
  */
@@ -121,8 +121,7 @@ export function canvasScheme(facts: CanvasFacts): CanvasScheme {
       .toLowerCase()
       .split(/\s+/)
       .filter((word): word is CanvasScheme => word === 'light' || word === 'dark')
-  const declared = listed(facts.declared ?? '')
-  const schemes = declared.length > 0 ? declared : listed(facts.meta ?? '')
+  const schemes = listed(facts.declared === 'normal' ? facts.meta : facts.declared)
   const preferred: CanvasScheme = facts.prefersDark ? 'dark' : 'light'
   if (schemes.includes(preferred)) return preferred
   return schemes[0] ?? 'light'
