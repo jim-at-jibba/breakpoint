@@ -740,7 +740,8 @@ The output gives the findings as `check` does, then errors and failed requests g
 what was said, with each pane it was said in, how many times when more than once, and the
 cursor of the first one. Up to 4 groups of each are shown, with how many more there were;
 `--verbose` lists them all and lifts the cap on findings too. Text from the page is cut to
-100 characters, its first line only.
+100 characters, its first line only. If details would take the default text output over
+2 KB, the totals and cursor are kept; use `--verbose` for the omitted lines.
 
 ```text
 page overflow  :root  Mobile 22px
@@ -760,8 +761,8 @@ each group is `{ "text", "url", "count", "cursor", "panes": [{ "pane", "name", "
 with `pane` `null` and `name` `app` for the app's own entries. `since` is the cursor read
 after, or `null` for a window of time; `cursor` is the log's position after the check's
 own entries, the next `--since`. `droppedBefore` is present when entries after `since` had
-already been evicted and could not be counted. `--json` prints the result whatever the
-exit code.
+already been evicted and could not be counted. `--json` prints the result on stdout for
+both clean and dirty runs; route errors are written to stderr.
 
 `assert-clean` never starts the app. When Breakpoint is not running it exits `3` with
 `APP_NOT_RUNNING` straight away. A pre-commit hook treats that as a pass, so a closed

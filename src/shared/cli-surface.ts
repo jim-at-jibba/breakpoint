@@ -93,7 +93,7 @@ interface CommandSpec<N extends RouteName> {
   blocksFor?(params: RouteParams<N>): number
   parseParams(input: CliCommandInput): ParsedValue<RouteParams<N>>
   /** How the route's payload reads on a terminal, when `--json` was not asked for. */
-  render(data: unknown): string
+  render(data: unknown, options?: Pick<CliOptions, 'verbose'>): string
 }
 
 export type CliCommandSpec<N extends RouteName = RouteName> = {
@@ -494,7 +494,7 @@ function describeProblems(label: string, summary: ProblemSummary | undefined): s
  * Findings, then errors, then failed requests, each grouped; then one line saying whether
  * the slate is clean and, if not, what is on it. The cursor last, for the next `--since`.
  */
-function renderAssertClean(data: unknown): string {
+function renderAssertClean(data: unknown, options?: Pick<CliOptions, 'verbose'>): string {
   const result = data as Partial<AssertCleanResult> | undefined
   const findings = result?.check?.findings ?? 0
   const errors = result?.errors?.count ?? 0
@@ -507,22 +507,34 @@ function renderAssertClean(data: unknown): string {
   lines.push(...describeCheck(result?.check))
   lines.push(...describeProblems(`Errors ${window}`, result?.errors))
   lines.push(...describeProblems(`Failed requests ${window}`, result?.failedRequests))
+  const footer: string[] = []
   if (result?.droppedBefore !== undefined) {
-    lines.push(`Entries before cursor ${result.droppedBefore} were evicted and were not read.`)
+    footer.push(`Entries before cursor ${result.droppedBefore} were evicted and were not read.`)
   }
   const across = describeChecked(result?.check)
   if (result?.clean === true) {
-    lines.push(`Clean: no findings in ${across}, and no errors or failed requests ${window}.`)
+    footer.push(`Clean: no findings in ${across}, and no errors or failed requests ${window}.`)
   } else {
     const failing = [
       ...(findings > 0 ? [counted(findings, 'finding')] : []),
       ...(errors > 0 ? [counted(errors, 'error')] : []),
       ...(failed > 0 ? [counted(failed, 'failed request')] : [])
     ]
-    lines.push(`Not clean: ${failing.length > 0 ? failing.join(', ') : 'nothing could be read'}.`)
+    footer.push(`Not clean: ${failing.length > 0 ? failing.join(', ') : 'nothing could be read'}.`)
   }
-  lines.push(`Cursor ${result?.cursor ?? 0}`)
-  return lines.join('\n')
+  footer.push(`Cursor ${result?.cursor ?? 0}`)
+  const full = [...lines, ...footer].join('\n')
+  if (options?.verbose || Buffer.byteLength(full) < 2048) return full
+
+  const omitted = '… more details omitted: --verbose lists every one'
+  let remaining = 2048 - Buffer.byteLength([omitted, ...footer, ''].join('\n'))
+  const details: string[] = []
+  for (const line of lines) {
+    remaining -= Buffer.byteLength(line) + 1
+    if (remaining < 0) break
+    details.push(line)
+  }
+  return [...details, omitted, ...footer].join('\n')
 }
 
 function renderNavigation(data: unknown): string {

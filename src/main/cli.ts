@@ -185,7 +185,9 @@ async function waitForPanes(
 /** Writes the payload, and only the payload, to stdout. Returns the exit code. */
 function report(command: CliCommandSpec, response: RouteResponse, options: CliOptions): number {
   if (response.ok) {
-    const text = options.json ? JSON.stringify(response.data) : command.render(response.data)
+    const text = options.json
+      ? JSON.stringify(response.data)
+      : command.render(response.data, options)
     process.stdout.write(`${text}\n`)
     return command.exitCode?.(response.data) ?? 0
   }

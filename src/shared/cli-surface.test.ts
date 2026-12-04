@@ -1340,6 +1340,13 @@ describe('asserting a clean slate from a terminal', () => {
       }
     }
     expect(new TextEncoder().encode(assertClean.render(full)).length).toBeLessThan(2_048)
+    full.check = dirty.check
+    full.errors.groups[0].text = '界'.repeat(PROBLEM_TEXT_LENGTH)
+    const capped = assertClean.render(full)
+    expect(Buffer.byteLength(capped) + 1).toBeLessThanOrEqual(2048)
+    expect(capped).toContain('Not clean: 1 finding, 9 errors, 9 failed requests.\nCursor 40')
+    expect(capped).toContain('more details omitted')
+    expect(assertClean.render(full, { verbose: true })).not.toContain('more details omitted')
   })
 
   it('never prints the page’s text as terminal control', () => {
