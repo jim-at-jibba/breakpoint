@@ -43,7 +43,7 @@ export interface ShotDependencies {
   /** A BGRA raster as a PNG. */
   encode(raster: Raster): Buffer
   /** Writes the file, making its directory, readable by its owner alone. */
-  write(path: string, data: Buffer): Promise<void>
+  write(path: string, data: Buffer, defaultRepo?: string | null): Promise<void>
 }
 
 export interface Shot {
@@ -79,7 +79,11 @@ export class ShotService {
       : this.single(panes[0], images[0], max)
 
     try {
-      await this.dependencies.write(path, png)
+      await this.dependencies.write(
+        path,
+        png,
+        request.path === undefined ? project.repoPath : undefined
+      )
     } catch (error) {
       throw new RouteError(
         'SHOT_FAILED',

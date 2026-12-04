@@ -1,4 +1,4 @@
-import { isAbsolute, join, relative } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
 
 /**
  * `shot`: a screenshot of one pane, or the **Composite** of every pane ([CONTEXT.md]),
@@ -85,5 +85,5 @@ export function defaultShotPath(tmpdir: string, project: string, target: string,
 /** Whether `path` is `directory` or anywhere beneath it. */
 export function isInside(directory: string, path: string): boolean {
   const between = relative(directory, path)
-  return between === '' || (!between.startsWith('..') && !isAbsolute(between))
+  return between !== '..' && !between.startsWith(`..${sep}`) && !isAbsolute(between)
 }

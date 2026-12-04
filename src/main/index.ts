@@ -1,7 +1,6 @@
 import { app, nativeImage, shell, BrowserWindow } from 'electron'
-import { mkdir, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join } from 'path'
+import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import {
@@ -26,6 +25,7 @@ import { CertificateHost } from './certificate-host'
 import { PaneService } from './services/pane-service'
 import { SettleService } from './services/settle-service'
 import { ShotService } from './services/shot-service'
+import { writeShot } from './shot-file'
 import { RequestTracker } from './request-tracker'
 import { PresetService } from './services/preset-service'
 import { PresetStore } from './services/preset-store'
@@ -288,11 +288,7 @@ if (!hasSingleInstanceLock) {
             }
           )
           .toPNG(),
-      // Owner-only: the temp directory is shared, and a page may show what it should not.
-      write: async (path, data) => {
-        await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-        await writeFile(path, data, { mode: 0o600 })
-      }
+      write: writeShot
     })
     dispatch = createDispatch(
       createRouteTable({
