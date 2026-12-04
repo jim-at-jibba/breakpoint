@@ -441,14 +441,14 @@ function describeCheck(result: Partial<CheckResult> | undefined): string[] {
   const panes = result?.panes ?? []
   const lines: string[] = []
   for (const group of groups) {
-    const where = group.panes.map((pane) => `${pane.name} ${pane.overflow}px`).join(', ')
+    const where = group.panes.map((pane) => `${printable(pane.name)} ${pane.overflow}px`).join(', ')
     lines.push(`${FINDING_LABELS[group.kind]}  ${printable(group.locator)}  ${where}`)
     for (const pane of group.panes) {
       if (!pane.offenders?.length) continue
       const widest = pane.offenders
         .map((offender) => `${printable(offender.locator)} ${offender.overflow}px`)
         .join(', ')
-      lines.push(`  widest in ${pane.name}: ${widest}`)
+      lines.push(`  widest in ${printable(pane.name)}: ${widest}`)
     }
   }
   const truncated = result?.truncated ?? 0
@@ -457,9 +457,9 @@ function describeCheck(result: Partial<CheckResult> | undefined): string[] {
   }
   for (const pane of panes) {
     if (pane.outcome === 'incomplete') {
-      lines.push(`incomplete ${pane.name}: ${pane.reason}`)
+      lines.push(`incomplete ${printable(pane.name)}: ${pane.reason}`)
     }
-    if (pane.outcome === 'skipped') lines.push(`skipped ${pane.name}: ${pane.reason}`)
+    if (pane.outcome === 'skipped') lines.push(`skipped ${printable(pane.name)}: ${pane.reason}`)
   }
   return lines
 }
@@ -479,7 +479,7 @@ function describeProblems(label: string, summary: ProblemSummary | undefined): s
   const lines = [`${label}:`]
   for (const group of summary.groups) {
     const where = group.panes
-      .map((pane) => (pane.count > 1 ? `${pane.name} ×${pane.count}` : pane.name))
+      .map((pane) => `${printable(pane.name)}${pane.count > 1 ? ` ×${pane.count}` : ''}`)
       .join(', ')
     const url = group.url ? `  ${printable(group.url)}` : ''
     lines.push(`  ${printable(group.text)}${url}  ${where}  [${group.cursor}]`)

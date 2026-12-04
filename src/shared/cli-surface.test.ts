@@ -1354,6 +1354,9 @@ describe('asserting a clean slate from a terminal', () => {
       ...dirty,
       errors: { ...dirty.errors, groups: [{ ...dirty.errors.groups[0], text: 'a\u001b[2J' }] }
     }
-    expect(assertClean.render(hostile)).toContain('a\\u001b[2J')
+    hostile.errors.groups[0].panes = [{ pane: 'm', name: 'Mobile\nextra line', count: 1 }]
+    const text = assertClean.render(hostile)
+    expect(text).toContain('a\\u001b[2J')
+    expect(text).toContain('Mobile\\u000aextra line')
   })
 })
