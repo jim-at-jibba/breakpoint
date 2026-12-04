@@ -17,7 +17,7 @@ import {
   type PanelState
 } from '../../../shared/panel'
 import type { ConsoleDisplay } from '../../../shared/console-floor'
-import { INITIAL_LAYOUT, type LayoutState } from '../../../shared/layout-tab'
+import { INITIAL_LAYOUT, layoutCount, type LayoutState } from '../../../shared/layout-tab'
 import type { Pane } from '../../../shared/project'
 
 /**
@@ -162,7 +162,7 @@ export function CanvasWithPanel({
           >
             <PanelTabBar
               tab={tab}
-              counts={{ layout: layoutState.result?.findings ?? null }}
+              counts={{ layout: layoutCount(layoutState.result) }}
               side={panel.side}
               message={message}
               onTab={setTab}
