@@ -219,14 +219,13 @@ export function findingsOf(pane: string, measurement: Measurement): Finding[] {
   const { viewport, candidates } = measurement
   const overflows = candidates.map((candidate) => candidateOverflow(candidate, viewport))
   const offends = (index: number): boolean => overflows[index] > OVERFLOW_TOLERANCE_PX
-  const widening = outermost(candidates, offends)
   const kept = outermost(candidates, (index) => offends(index) && !candidates[index].offscreen)
   const pageOverflow = measurement.scrollWidth - viewport.width
   const scrolls = pageOverflow > OVERFLOW_TOLERANCE_PX
   const findings: Finding[] = []
 
   if (scrolls) {
-    const offenders = widening
+    const offenders = outermost(candidates, offends)
       .filter((index) => candidates[index].container === null)
       .sort((a, b) => overflows[b] - overflows[a])
       .slice(0, PAGE_OFFENDERS)
