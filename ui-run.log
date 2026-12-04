@@ -1,0 +1,52 @@
+[overflow] breakpoint . --wait -> exit 0
+empty text before refresh: Not checked yet. Refresh to run the layout checks in every pane.
+badge count before refresh: 0
+UI rows: [
+ {
+  "kind": "page-overflow",
+  "locator": ":root",
+  "panes": "c5ccb01a-8fe5-4f70-8d1f-2b20441c3cf5",
+  "chips": 1,
+  "text": "! | Mobile 210px | Page scrolls sideways by up to 210px | :root"
+ }
+]
+UI badge: 1
+chips: [{"t":"Mobile 210px","bg":"oklch(0.55 0.115 218)","c":"rgb(247, 248, 252)","border":"rgb(214, 217, 229)","style":"background: var(--bp-pane-1);"}]
+CLI check --json exit 1
+CLI groups: [
+ {
+  "kind": "page-overflow",
+  "locator": ":root",
+  "panes": [
+   "c5ccb01a-8fe5-4f70-8d1f-2b20441c3cf5"
+  ]
+ }
+] findings=1
+UI matches CLI groups (kind, locator, panes, order): true
+--bp-dur-highlight=1.6s
+highlight vs #banner box per pane: [
+ {
+  "drawn": {
+   "pane": "c5ccb01a-8fe5-4f70-8d1f-2b20441c3cf5",
+   "x": 0,
+   "y": 90.869140625,
+   "width": 600,
+   "height": 40
+  },
+  "element": {
+   "x": 0,
+   "y": 90.869140625,
+   "width": 600,
+   "height": 40
+  }
+ }
+]
+project panes id:width -> c5ccb01a-8fe5-4f70-8d1f-2b20441c3cf5:390 e72ad0b1-e58c-4d1a-83f8-8db929e22d7c:820 3ae0ed88-58d3-4459-8e39-b524a209a38c:1440 (mobile max 600)
+highlight gone after ms: 1922
+[clean-skipped] breakpoint . --wait -> exit 0
+clean: No findings in 3 panes. badge=0
+open slow exit 0
+skipped: No pane could be checked.
+notes: 3 first outcome=skipped text=Mobile | Skipped: still loading
+CLI check while loading: exit 0 {"cursor":10,"findings":0,"groups":[],"truncated":0,"panes":[{"pane":"8c1fd521-a5a7-4f89-9df2-8dcca2b0ffd1","name":"Mobile","outcome":"skipped","reason":"still loading"},{"pane":"20742dfe-61c7-4081-8a3f-c7b5d1c660ab","name":"Tablet","outcome":"skipped","reason":"still loading"},{"pane":"0358723a-8181-4363-97da-4eba0e065765","name":"Desktop","outcome":"skipped","reason":"still loading"}]}
+

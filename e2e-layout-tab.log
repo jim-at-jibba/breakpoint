@@ -1,0 +1,6 @@
+
+Running 2 tests using 1 worker
+
+[1/2] e2e/layout-tab.spec.ts:95:5 › the mobile overflow is listed as check finds it, and its highlight lands on the element
+[2/2] e2e/layout-tab.spec.ts:174:5 › a clean page says so, and a pane that could not be checked says why
+  2 passed (4.0s)
