@@ -34,9 +34,9 @@ levels do not. With two checks and these rules, a finding is either a bug or is 
 level between them would only give a hook something to argue about.
 
 An element entirely outside the viewport because of a real bug, pushed off the right edge by a
-miscalculated width, is not reported for itself. Its ancestor that overflows to carry it there
-is, and so is the page's horizontal overflow it causes, so the bug is still found, at the
-element whose fix matters.
+miscalculated width, is not reported for itself. A partly visible ancestor can still be
+reported if its own box overflows, and the page check can detect excess document width.
+If neither condition holds, the checks miss the bug.
 
 Reporting only the outermost offender means fixing it can reveal an inner one that overflows
 for its own reasons. That shows up as a new `layout.found` on the next run ([ADR-0032]), which
