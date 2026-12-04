@@ -1,0 +1,69 @@
+## commit
+bc21765a6eb1bdde2bd5adc499659eeb66bb65ed
+0
+## files changed in HEAD
+ CONTEXT.md                                         | 29 ++++++++
+ ...mand-and-resolved-is-worked-out-between-runs.md | 43 +++++++++++
+ ...-a-finding-is-known-by-kind-pane-and-locator.md | 39 ++++++++++
+ ...-off-screen-and-descendants-are-not-findings.md | 48 +++++++++++++
+ docs/breakpoint-prd.md                             | 83 +++++++++++++++++-----
+ 5 files changed, 226 insertions(+), 16 deletions(-)
+## ADRs on main vs HEAD
+docs/adr/0031-a-pane-is-captured-from-its-own-surface.md
+docs/adr/0031-a-pane-is-captured-from-its-own-surface.md
+docs/adr/0032-checks-run-on-demand-and-resolved-is-worked-out-between-runs.md
+docs/adr/0033-a-finding-is-known-by-kind-pane-and-locator.md
+docs/adr/0034-off-screen-and-descendants-are-not-findings.md
+## ADRs added by HEAD
+A	docs/adr/0032-checks-run-on-demand-and-resolved-is-worked-out-between-runs.md
+A	docs/adr/0033-a-finding-is-known-by-kind-pane-and-locator.md
+A	docs/adr/0034-off-screen-and-descendants-are-not-findings.md
+## link resolution
+ok docs/adr/0001-attachment-names-the-cdp-session.md
+ok docs/adr/0002-no-reapply-on-process-swap.md
+ok docs/adr/0003-no-paused-state-for-devtools.md
+ok docs/adr/0004-pane-geometry-is-verified-host-side.md
+ok docs/adr/0008-cli-access-on-by-default.md
+ok docs/adr/0009-fit-is-a-zoom-value.md
+ok docs/adr/0010-header-degradation-ladder.md
+ok docs/adr/0017-releases-are-unsigned-and-say-so.md
+ok docs/adr/0019-only-runtime-and-log-are-enabled.md
+ok docs/adr/0029-a-follow-carries-its-cause.md
+ok docs/adr/0030-network-idle-is-counted-from-webrequest.md
+ok docs/adr/0031-a-pane-is-captured-from-its-own-surface.md
+ok docs/adr/0032-checks-run-on-demand-and-resolved-is-worked-out-between-runs.md
+ok docs/adr/0033-a-finding-is-known-by-kind-pane-and-locator.md
+ok docs/adr/0034-off-screen-and-descendants-are-not-findings.md
+ok docs/adr/0012-certificate-trust-is-keyed-on-fingerprint.md
+ok docs/adr/0015-repo-less-projects-are-ephemeral.md
+ok docs/adr/0016-app-wide-shortcuts-are-menu-accelerators.md
+ok docs/adr/0029-a-follow-carries-its-cause.md
+ok docs/adr/0031-a-pane-is-captured-from-its-own-surface.md
+ok docs/adr/0032-checks-run-on-demand-and-resolved-is-worked-out-between-runs.md
+ok docs/adr/0033-a-finding-is-known-by-kind-pane-and-locator.md
+ok docs/adr/0034-off-screen-and-descendants-are-not-findings.md
+## glossary terms
+200:**Finding**:
+212:**Composite**:
+220:**Packet**:
+## PRD amendments in HEAD diff (hunk headers)
+@@ -4,2 +4,2 @@
+@@ -16,0 +17,41 @@ It is also **agent-native**: everything a developer can see or do in the window,
+@@ -292,3 +333,3 @@ breakpoint settle [--timeout 10s]               # simple heuristic first
+@@ -299,0 +341 @@ breakpoint eval --pane M '<expr>'               # evaluate tier
+@@ -308,3 +350,3 @@ breakpoint network [--failed] [--since …]
+@@ -326,2 +368,2 @@ Tool names below are the MCP names; the CLI equivalents are listed in 7.3.
+@@ -330 +372 @@ Tool names below are the MCP names; the CLI equivalents are listed in 7.3.
+@@ -352 +394 @@ Tool names below are the MCP names; the CLI equivalents are listed in 7.3.
+@@ -367,0 +410,2 @@ Delivery, in order of preference: pasted as a prompt into the focused embedded t
+@@ -372 +416 @@ P2: map an element to its component source file when the project's dev build exp
+@@ -386,0 +431,7 @@ Each finding carries pane, locator, box, a one-line description and a stable ID
+@@ -570 +621 @@ This keeps the CLI from becoming a project of its own, and makes it the test har
+@@ -574 +625 @@ This keeps the CLI from becoming a project of its own, and makes it the test har
+@@ -597 +648 @@ This keeps the CLI from becoming a project of its own, and makes it the test har
+## docs site / code touched by HEAD
+0
+## check.log cli-reference lines
+111: ✓ src/shared/cli-reference.test.ts (27 tests) 19ms
+149: Test Files  50 passed (50)
+150:      Tests  1500 passed (1500)
