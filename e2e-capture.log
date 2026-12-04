@@ -1,0 +1,9 @@
+
+Running 5 tests using 1 worker
+
+[1/5] e2e/capture.spec.ts:197:5 › a pane captures as its CSS viewport, untiled, at @3x, @2x and @1x
+[2/5] e2e/capture.spec.ts:232:5 › a pane not wholly in the window is refused, not stretched
+[3/5] e2e/capture.spec.ts:252:5 › breakpoint shot writes a @3x pane at its CSS viewport, untiled
+[4/5] e2e/capture.spec.ts:271:5 › breakpoint shot --all writes a labelled composite to the temp directory
+[5/5] e2e/capture.spec.ts:304:5 › breakpoint shot refuses a pane not wholly in the window, exiting 2
+  5 passed (13.9s)

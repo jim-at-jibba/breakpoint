@@ -1,0 +1,198 @@
+display devicePixelRatio = 2
+
+$ breakpoint open http://127.0.0.1:45261/ --wait --json
+# exit 0 in 782 ms
+{"url":"http://127.0.0.1:45261/","panes":["cbd0e8f0-65be-470b-88cc-9064214f17cb","8b5cf9aa-8448-4a6a-9fe7-b2a47f256a98","20a18b36-1fe5-40ea-8bd9-ab2df65e0bca"]}
+
+
+$ breakpoint state --json
+# exit 0 in 159 ms
+{"revision":16,"cursor":16,"project":{"name":"127.0.0.1:45261","repoPath":null,"startUrl":"http://127.0.0.1:45261/","allowedOrigins":["http://127.0.0.1:45261"],"panes":[{"name":"Mobile","width":390,"height":844,"dpr":3,"mobile":true,"touch":true,"userAgent":null,"colorScheme":"system","preset":"mobile","id":"cbd0e8f0-65be-470b-88cc-9064214f17cb","session":"default"},{"name":"Tablet","width":820,"height":1180,"dpr":2,"mobile":true,"touch":true,"userAgent":null,"colorScheme":"system","preset":"tablet","id":"8b5cf9aa-8448-4a6a-9fe7-b2a47f256a98","session":"default"},{"name":"Desktop","width":1440,"height":900,"dpr":1,"mobile":false,"touch":false,"userAgent":null,"colorScheme":"system","preset":"desktop","id":"20a18b36-1fe5-40ea-8bd9-ab2df65e0bca","session":"default"}],"layout":"horizontal","zoom":"fit","focusedPane":null,"sessions":[{"id":"default","name":"Default"}]},"panes":{"cbd0e8f0-65be-470b-88cc-9064214f17cb":{"attachment":"attached","load":"loaded","geometry":"ok","emulation":{"viewport":"applied","userAgent":"applied","touch":"applied","colorScheme":"applied"},"degraded":[],"errors":0,"history":{"back":false,"forward":false}},"8b5cf9aa-8448-4a6a-9fe7-b2a47f256a98":{"attachment":"attached","load":"loaded","geometry":"ok","emulation":{"viewport":"applied","userAgent":"applied","touch":"applied","colorScheme":"applied"},"degraded":[],"errors":0,"history":{"back":false,"forward":false}},"20a18b36-1fe5-40ea-8bd9-ab2df65e0bca":{"attachment":"attached","load":"loaded","geometry":"ok","emulation":{"viewport":"applied","userAgent":"applied","touch":"applied","colorScheme":"applied"},"degraded":[],"errors":0,"history":{"back":false,"forward":false}}},"certificates":{"trusted":[],"waiting":[]},"theme":{"preference":"system","system":"light","active":"light"},"switcher":{"open":false},"panel":{"side":"bottom","visible":true,"sizes":{"bottom":278,"right":460}},"console":{"floor":0,"preserveLog":true},"scrollSync":{"enabled":true}}
+
+
+panes: [["cbd0e8f0-65be-470b-88cc-9064214f17cb","Mobile",390,844,3],["8b5cf9aa-8448-4a6a-9fe7-b2a47f256a98","Tablet",820,1180,2],["20a18b36-1fe5-40ea-8bd9-ab2df65e0bca","Desktop",1440,900,1]]
+
+$ breakpoint shot --pane cbd0e8f0-65be-470b-88cc-9064214f17cb -o /home/jamesgbest/.local/state/factory/jim-at-jibba-breakpoint/113/proof/evidence/mobile-3x.png --json
+# exit 0 in 221 ms
+{"path":"/home/jamesgbest/.local/state/factory/jim-at-jibba-breakpoint/113/proof/evidence/mobile-3x.png","target":"cbd0e8f0-65be-470b-88cc-9064214f17cb","width":390,"height":844,"scale":1,"panes":[{"pane":"cbd0e8f0-65be-470b-88cc-9064214f17cb","name":"Mobile","width":390,"height":844,"dpr":3}]}
+
+
+$ breakpoint shot --pane cbd0e8f0-65be-470b-88cc-9064214f17cb -o /home/jamesgbest/.local/state/factory/jim-at-jibba-breakpoint/113/proof/evidence/mobile-3x-alias.png
+# exit 0 in 220 ms
+/home/jamesgbest/.local/state/factory/jim-at-jibba-breakpoint/113/proof/evidence/mobile-3x-alias.png
+
+
+$ breakpoint shot --all -o /home/jamesgbest/.local/state/factory/jim-at-jibba-breakpoint/113/proof/evidence/composite.png --json
+# exit 0 in 445 ms
+{"path":"/home/jamesgbest/.local/state/factory/jim-at-jibba-breakpoint/113/proof/evidence/composite.png","target":"all","width":1279,"height":616,"scale":0.45433962264150946,"panes":[{"pane":"cbd0e8f0-65be-470b-88cc-9064214f17cb","name":"Mobile","width":390,"height":844,"dpr":3},{"pane":"8b5cf9aa-8448-4a6a-9fe7-b2a47f256a98","name":"Tablet","width":820,"height":1180,"dpr":2},{"pane":"20a18b36-1fe5-40ea-8bd9-ab2df65e0bca","name":"Desktop","width":1440,"height":900,"dpr":1}]}
+
+
+all #0 559ms -> /tmp/breakpoint/127.0.0.1-45261/2026-12-04T06-00-04-702Z-all.png
+
+all #1 434ms -> /tmp/breakpoint/127.0.0.1-45261/2026-12-04T06-00-05-289Z-all.png
+
+all #2 367ms -> /tmp/breakpoint/127.0.0.1-45261/2026-12-04T06-00-05-696Z-all.png
+
+all #3 561ms -> /tmp/breakpoint/127.0.0.1-45261/2026-12-04T06-00-06-067Z-all.png
+
+all #4 429ms -> /tmp/breakpoint/127.0.0.1-45261/2026-12-04T06-00-06-622Z-all.png
+
+shot --all x5 ms: 559, 434, 367, 561, 429
+
+$ breakpoint shot --all --max 600 -o /home/jamesgbest/.local/state/factory/jim-at-jibba-breakpoint/113/proof/evidence/composite-max600.png --json
+# exit 0 in 435 ms
+{"path":"/home/jamesgbest/.local/state/factory/jim-at-jibba-breakpoint/113/proof/evidence/composite-max600.png","target":"all","width":599,"height":313,"scale":0.19773584905660377,"panes":[{"pane":"cbd0e8f0-65be-470b-88cc-9064214f17cb","name":"Mobile","width":390,"height":844,"dpr":3},{"pane":"8b5cf9aa-8448-4a6a-9fe7-b2a47f256a98","name":"Tablet","width":820,"height":1180,"dpr":2},{"pane":"20a18b36-1fe5-40ea-8bd9-ab2df65e0bca","name":"Desktop","width":1440,"height":900,"dpr":1}]}
+
+
+$ breakpoint shot --pane nope --json
+# exit 2 in 121 ms
+
+{"error":{"code":"PANE_NOT_FOUND","message":"no pane nope in the open project"}}
+
+$ breakpoint shot --bogus
+# exit 2 in 156 ms
+
+breakpoint: INVALID_USAGE: unknown flag --bogus
+
+breakpoint — a multi-viewport dev browser, driven from the terminal
+
+Usage: breakpoint <path> [flags]
+       breakpoint <command> [flags]
+
+Commands:
+  <path> [--wait]                                                                Open the project for that repo, creating it the first time
+  open <url> [--wait]                                                            Point every pane at a URL or a local port, opening a project if none is
+  back [--wait]                                                                  Step every pane back through its own history
+  forward [--wait]                                                               Step every pane forward through its own history
+  reload [--hard] [--wait]                                                       Reload every pane where it is; --hard bypasses the cache
+  logs [--since <cursor|duration>] [--pane <pane>] [--level <level>] [--errors]  Print what the event log holds after a cursor or within a window of time
+  changes [--since <cursor|duration>] [--pane <pane>]                            Print what went wrong and where the page went, after a cursor or within a window
+  state [--wait]                                                                 Print the open project: name, repo, the URL its panes are on, and the panes
+  settle [--timeout <ms>]                                                        Block until every pane is settled — ready, nothing in flight, 500ms quiet — for up to 10s, then print the state
+  shot [--all] [--pane <pane>] [--output <file.png>] [--max <px>]                Screenshot every pane as one labelled composite, or one pane, and print the PNG path
+  quit                                                                           Shut the app down cleanly, releasing the single-instance lock
+
+Flags:
+  --json                                                                         Print the route payload as JSON on stdout and nothing else
+  --no-launch                                                                    Exit 3 rather than starting the app if it is not running
+  --wait                                                                         Block until every pane has loaded and is drawn at its declared size, for up to 30s
+  --background                                                                   Start or hand off without bringing the window forward
+  --verbose                                                                      Print diagnostics on stderr, where they cannot pollute stdout
+  --help, -h                                                                     Print this help and exit 0
+
+Examples:
+  breakpoint .
+  breakpoint . --wait --json
+  breakpoint open 3000
+  breakpoint open https://staging.example.com/cart --json
+  breakpoint back --wait
+  breakpoint reload --hard --wait --json
+  breakpoint state --json | jq .project.panes
+  breakpoint logs --since 12 --json
+  breakpoint logs --errors --since 5m --json
+  breakpoint changes --since 30s
+  breakpoint settle --json
+  breakpoint settle --timeout 30000
+  breakpoint shot --all
+  breakpoint shot --pane <pane> -o mobile.png --json
+  breakpoint quit
+
+$ breakpoint shot --all --pane cbd0e8f0-65be-470b-88cc-9064214f17cb
+# exit 2 in 207 ms
+
+breakpoint: INVALID_USAGE: --all and --pane ask for different shots: give one
+
+breakpoint — a multi-viewport dev browser, driven from the terminal
+
+Usage: breakpoint <path> [flags]
+       breakpoint <command> [flags]
+
+Commands:
+  <path> [--wait]                                                                Open the project for that repo, creating it the first time
+  open <url> [--wait]                                                            Point every pane at a URL or a local port, opening a project if none is
+  back [--wait]                                                                  Step every pane back through its own history
+  forward [--wait]                                                               Step every pane forward through its own history
+  reload [--hard] [--wait]                                                       Reload every pane where it is; --hard bypasses the cache
+  logs [--since <cursor|duration>] [--pane <pane>] [--level <level>] [--errors]  Print what the event log holds after a cursor or within a window of time
+  changes [--since <cursor|duration>] [--pane <pane>]                            Print what went wrong and where the page went, after a cursor or within a window
+  state [--wait]                                                                 Print the open project: name, repo, the URL its panes are on, and the panes
+  settle [--timeout <ms>]                                                        Block until every pane is settled — ready, nothing in flight, 500ms quiet — for up to 10s, then print the state
+  shot [--all] [--pane <pane>] [--output <file.png>] [--max <px>]                Screenshot every pane as one labelled composite, or one pane, and print the PNG path
+  quit                                                                           Shut the app down cleanly, releasing the single-instance lock
+
+Flags:
+  --json                                                                         Print the route payload as JSON on stdout and nothing else
+  --no-launch                                                                    Exit 3 rather than starting the app if it is not running
+  --wait                                                                         Block until every pane has loaded and is drawn at its declared size, for up to 30s
+  --background                                                                   Start or hand off without bringing the window forward
+  --verbose                                                                      Print diagnostics on stderr, where they cannot pollute stdout
+  --help, -h                                                                     Print this help and exit 0
+
+Examples:
+  breakpoint .
+  breakpoint . --wait --json
+  breakpoint open 3000
+  breakpoint open https://staging.example.com/cart --json
+  breakpoint back --wait
+  breakpoint reload --hard --wait --json
+  breakpoint state --json | jq .project.panes
+  breakpoint logs --since 12 --json
+  breakpoint logs --errors --since 5m --json
+  breakpoint changes --since 30s
+  breakpoint settle --json
+  breakpoint settle --timeout 30000
+  breakpoint shot --all
+  breakpoint shot --pane <pane> -o mobile.png --json
+  breakpoint quit
+
+$ breakpoint zoom 100
+# exit 2 in 166 ms
+
+breakpoint: INVALID_USAGE: unknown command zoom
+
+breakpoint — a multi-viewport dev browser, driven from the terminal
+
+Usage: breakpoint <path> [flags]
+       breakpoint <command> [flags]
+
+Commands:
+  <path> [--wait]                                                                Open the project for that repo, creating it the first time
+  open <url> [--wait]                                                            Point every pane at a URL or a local port, opening a project if none is
+  back [--wait]                                                                  Step every pane back through its own history
+  forward [--wait]                                                               Step every pane forward through its own history
+  reload [--hard] [--wait]                                                       Reload every pane where it is; --hard bypasses the cache
+  logs [--since <cursor|duration>] [--pane <pane>] [--level <level>] [--errors]  Print what the event log holds after a cursor or within a window of time
+  changes [--since <cursor|duration>] [--pane <pane>]                            Print what went wrong and where the page went, after a cursor or within a window
+  state [--wait]                                                                 Print the open project: name, repo, the URL its panes are on, and the panes
+  settle [--timeout <ms>]                                                        Block until every pane is settled — ready, nothing in flight, 500ms quiet — for up to 10s, then print the state
+  shot [--all] [--pane <pane>] [--output <file.png>] [--max <px>]                Screenshot every pane as one labelled composite, or one pane, and print the PNG path
+  quit                                                                           Shut the app down cleanly, releasing the single-instance lock
+
+Flags:
+  --json                                                                         Print the route payload as JSON on stdout and nothing else
+  --no-launch                                                                    Exit 3 rather than starting the app if it is not running
+  --wait                                                                         Block until every pane has loaded and is drawn at its declared size, for up to 30s
+  --background                                                                   Start or hand off without bringing the window forward
+  --verbose                                                                      Print diagnostics on stderr, where they cannot pollute stdout
+  --help, -h                                                                     Print this help and exit 0
+
+Examples:
+  breakpoint .
+  breakpoint . --wait --json
+  breakpoint open 3000
+  breakpoint open https://staging.example.com/cart --json
+  breakpoint back --wait
+  breakpoint reload --hard --wait --json
+  breakpoint state --json | jq .project.panes
+  breakpoint logs --since 12 --json
+  breakpoint logs --errors --since 5m --json
+  breakpoint changes --since 30s
+  breakpoint settle --json
+  breakpoint settle --timeout 30000
+  breakpoint shot --all
+  breakpoint shot --pane <pane> -o mobile.png --json
+  breakpoint quit
+
+$ breakpoint shot --all --json
+# exit 0 in 428 ms
+{"path":"/tmp/breakpoint/127.0.0.1-45261/2026-12-04T06-00-09-218Z-all.png","target":"all","width":1279,"height":616,"scale":0.45433962264150946,"panes":[{"pane":"cbd0e8f0-65be-470b-88cc-9064214f17cb","name":"Mobile","width":390,"height":844,"dpr":3},{"pane":"8b5cf9aa-8448-4a6a-9fe7-b2a47f256a98","name":"Tablet","width":820,"height":1180,"dpr":2},{"pane":"20a18b36-1fe5-40ea-8bd9-ab2df65e0bca","name":"Desktop","width":1440,"height":900,"dpr":1}]}

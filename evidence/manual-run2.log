@@ -1,0 +1,50 @@
+TMPDIR=/tmp/pl113 (inside the repo)
+
+$ breakpoint /home/jamesgbest/Projects/breakpoint/feature-113-breakpoint-shot-pane-and-composite-scree
+# exit 0 in 83 ms
+Opened feature-113-breakpoint-shot-pane-and-composite-scree (/home/jamesgbest/Projects/breakpoint/feature-113-breakpoint-shot-pane-and-composite-scree)
+  http://localhost:3000
+  Horizontal, zoom Fit
+Panes:
+  Mobile    390×844 @3x  loading
+  Tablet    820×1180 @2x  loading
+  Desktop   1440×900 @1x  loading
+Cursor 0
+
+
+$ breakpoint open http://127.0.0.1:39201/ --wait --json
+# exit 0 in 236 ms
+{"url":"http://127.0.0.1:39201/","panes":["bb949d20-3741-4e57-b62d-f197506d3a65","8143fb7c-8843-4ed8-b691-c6d216da37db","52ea359f-b6f2-4539-a4c3-b375d5d9f1e5"]}
+
+
+git status before:
+
+
+$ breakpoint shot --all --json
+# exit 0 in 216 ms
+{"path":"/tmp/pl113/breakpoint/feature-113-breakpoint-shot-pane-and-composite-scree/2026-12-04T06-01-10-953Z-all.png","target":"all","width":1279,"height":616,"scale":0.45433962264150946,"panes":[{"pane":"bb949d20-3741-4e57-b62d-f197506d3a65","name":"Mobile","width":390,"height":844,"dpr":3},{"pane":"8143fb7c-8843-4ed8-b691-c6d216da37db","name":"Tablet","width":820,"height":1180,"dpr":2},{"pane":"52ea359f-b6f2-4539-a4c3-b375d5d9f1e5","name":"Desktop","width":1440,"height":900,"dpr":1}]}
+
+
+$ breakpoint shot --pane bb949d20-3741-4e57-b62d-f197506d3a65 --json
+# exit 0 in 96 ms
+{"path":"/tmp/pl113/breakpoint/feature-113-breakpoint-shot-pane-and-composite-scree/2026-12-04T06-01-11-286Z-bb949d20-3741-4e57-b62d-f197506d3a65.png","target":"bb949d20-3741-4e57-b62d-f197506d3a65","width":390,"height":844,"scale":1,"panes":[{"pane":"bb949d20-3741-4e57-b62d-f197506d3a65","name":"Mobile","width":390,"height":844,"dpr":3}]}
+
+
+out/breakpoint exists? true
+
+git status after:
+(end)
+
+$ breakpoint shot --all -o /home/jamesgbest/.local/state/factory/jim-at-jibba-breakpoint/113/proof/evidence/explicit-o.png --json
+# exit 0 in 217 ms
+{"path":"/home/jamesgbest/.local/state/factory/jim-at-jibba-breakpoint/113/proof/evidence/explicit-o.png","target":"all","width":1279,"height":616,"scale":0.45433962264150946,"panes":[{"pane":"bb949d20-3741-4e57-b62d-f197506d3a65","name":"Mobile","width":390,"height":844,"dpr":3},{"pane":"8143fb7c-8843-4ed8-b691-c6d216da37db","name":"Tablet","width":820,"height":1180,"dpr":2},{"pane":"52ea359f-b6f2-4539-a4c3-b375d5d9f1e5","name":"Desktop","width":1440,"height":900,"dpr":1}]}
+
+
+socket reply: {"id":"test","ok":false,"error":{"code":"INVALID_PARAMS","message":"this route takes { pane, path, max }, each optional, not target, output"}}
+
+shot.take all (socket) ms: 1, 1, 0, 2, 0, 0
+
+$ breakpoint shot --all --json
+# exit 2 in 244 ms
+
+{"error":{"code":"SHOT_FAILED","message":"could not capture Desktop: it is not drawn whole in the window (its surface was 2408×1800); show the window and zoom to Fit","details":{"panes":[{"pane":"52ea359f-b6f2-4539-a4c3-b375d5d9f1e5","name":"Desktop","reason":"it is not drawn whole in the window (its surface was 2408×1800); show the window and zoom to Fit"}]}}}
