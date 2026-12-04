@@ -44,12 +44,13 @@ What each exit does to the commit:
 
 | `breakpoint check` exits | Because | The commit |
 | --- | --- | --- |
-| `0` | every pane is clean | goes ahead |
-| `1` | a finding, printed above it, or nothing open | is blocked |
+| `0` | no findings reported, even if panes were skipped or incomplete | goes ahead |
+| `1` | a finding or an error, such as an unreadable config or no open project | is blocked |
 | `2` | the hook's arguments are wrong | is blocked |
 | `3` | Breakpoint is not running | goes ahead |
 
-The hook checks what the panes show at the moment you commit, and does not settle first.
+The hook checks the currently open Breakpoint project, which may belong to a different
+repo. It checks what its panes show at the moment you commit, and does not settle first.
 `breakpoint` has to be on the `PATH` the hook runs with, which for a GUI git client may
 not be your shell's. To skip it once, `git commit --no-verify`.
 
