@@ -4,9 +4,12 @@ import type { Pane, Project } from '../../shared/project'
 import {
   defaultShotPath,
   isInside,
+  type ShotNotice,
+  type ShotOutcome,
   type ShotPane,
   type ShotRequest,
-  type ShotResult
+  type ShotResult,
+  type ShotRevealed
 } from '../../shared/shot'
 import type { AppTheme } from '../../shared/theme'
 import { capturePane, type CaptureSource } from '../capture'
@@ -17,7 +20,13 @@ import { RouteError } from '../route-error'
  * `shot.take`: one pane's screenshot, or the composite of every pane, written to a PNG
  * (#113). The capture is ADR-0031's: each pane's guest captures its own surface, scaled to
  * its CSS viewport. The composite is `compositeLayout`'s arithmetic drawn by
- * `drawComposite`. The in-app screenshot reuses `take` and puts `png` on the clipboard.
+ * `drawComposite`.
+ *
+ * The in-app screenshot (#116) is the same `take` with `clipboard`: the same file, then the
+ * PNG on the clipboard and a notice the toolbar confirms. A failure is announced as well as
+ * thrown, because ⌘⇧S fires in the main process and its caller has no window to tell.
+ * `reveal` shows the last copied file in the OS file manager, and only that file, so the
+ * route cannot be pointed at an arbitrary path.
  *
  * Nothing is written to the event log: a screenshot is not a change (#110 decision 6).
  *
@@ -44,6 +53,14 @@ export interface ShotDependencies {
   encode(raster: Raster): Buffer
   /** Writes the file, making its directory, readable by its owner alone. */
   write(path: string, data: Buffer, defaultRepo?: string | null): Promise<void>
+  /** Puts a PNG on the system clipboard as an image. */
+  copy(png: Buffer): Promise<void>
+  /** Announces an in-app screenshot's outcome as the snapshot's shot notice. */
+  announce(outcome: ShotOutcome): void
+  /** The last notice announced, or null. */
+  notice(): ShotNotice | null
+  /** Shows the file in the OS file manager; false when it is no longer there. */
+  reveal(path: string): Promise<boolean>
 }
 
 export interface Shot {
@@ -61,6 +78,35 @@ export class ShotService {
   constructor(private readonly dependencies: ShotDependencies) {}
 
   async take(request: ShotRequest = {}): Promise<Shot> {
+    if (!request.clipboard) return this.capture(request)
+    const target = request.pane ?? 'all'
+    let shot: Shot | undefined
+    try {
+      shot = await this.capture(request)
+      await this.dependencies.copy(shot.png)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (shot) {
+        const failure = `saved ${shot.result.path}, but could not copy it to the clipboard: ${message}`
+        this.dependencies.announce({ outcome: 'failed', target, message: failure })
+        throw new RouteError('SHOT_FAILED', failure, { path: shot.result.path })
+      }
+      this.dependencies.announce({ outcome: 'failed', target, message })
+      throw error
+    }
+    this.dependencies.announce({ outcome: 'copied', path: shot.result.path, target })
+    return shot
+  }
+
+  /** The last copied screenshot, in the OS file manager. */
+  async reveal(): Promise<ShotRevealed> {
+    const notice = this.dependencies.notice()
+    // Only while the toolbar is offering it: a failure since has replaced the copy there.
+    if (notice?.outcome !== 'copied') return { revealed: false, path: null }
+    return { revealed: await this.dependencies.reveal(notice.path), path: notice.path }
+  }
+
+  private async capture(request: ShotRequest): Promise<Shot> {
     const project = this.dependencies.project()
     if (!project)
       throw new RouteError('PROJECT_NOT_OPEN', 'no project is open, so there is nothing to capture')
@@ -127,7 +173,7 @@ export class ShotService {
 
   /** Every pane at once, or a refusal naming every pane that could not be. */
   private async captureAll(panes: readonly Pane[]): Promise<NativeImage[]> {
-    const outcomes = await Promise.allSettled(panes.map((pane) => this.capture(pane)))
+    const outcomes = await Promise.allSettled(panes.map((pane) => this.captureOne(pane)))
     const images: NativeImage[] = []
     const refusals: Refusal[] = []
     for (const [index, outcome] of outcomes.entries()) {
@@ -152,7 +198,7 @@ export class ShotService {
     return images
   }
 
-  private async capture(pane: Pane): Promise<NativeImage | Refusal> {
+  private async captureOne(pane: Pane): Promise<NativeImage | Refusal> {
     const refuse = (reason: string): Refusal => ({ pane: pane.id, name: pane.name, reason })
     const guest = this.dependencies.guestOf(pane.id)
     if (!guest) return refuse('it has no page to capture')

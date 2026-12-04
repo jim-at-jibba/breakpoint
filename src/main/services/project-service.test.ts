@@ -70,6 +70,7 @@ beforeEach(async () => {
       panel: () => DEFAULT_PANEL,
       console: () => DEFAULT_CONSOLE_DISPLAY,
       scrollSync: () => ({ enabled: true }),
+      shotNotice: () => null,
       navigated: (position) => navigations.push(position)
     }
   )
@@ -165,7 +166,8 @@ describe('async project opens', () => {
       switcher: { open: false },
       panel: DEFAULT_PANEL,
       console: DEFAULT_CONSOLE_DISPLAY,
-      scrollSync: { enabled: true }
+      scrollSync: { enabled: true },
+      shot: null
     })
     expect(patches).toEqual([])
     expect(store.save).toHaveBeenCalledTimes(1)
@@ -199,7 +201,8 @@ describe('async project opens', () => {
       switcher: before.switcher,
       panel: before.panel,
       console: before.console,
-      scrollSync: before.scrollSync
+      scrollSync: before.scrollSync,
+      shot: before.shot
     })
     expect(patches.map((patch: RevisionedPatch) => openedRepo(patch))).toEqual([shop, shop])
   })

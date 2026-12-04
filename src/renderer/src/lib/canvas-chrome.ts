@@ -30,13 +30,13 @@ export function readStripGap(element: Element): number {
 }
 
 /**
- * What the header's rotate, DevTools and remove buttons occupy, in screen pixels: three
- * square controls, the gaps between them, and the gap separating the set from what the
+ * What the header's screenshot, rotate, DevTools and remove buttons occupy, in screen
+ * pixels: four square controls, the gaps between them, and the gap separating the set from what the
  * header says. Composed from the tokens they are drawn with rather than written down as a
  * number, so moving a token moves the width the ladder reserves for them.
  */
 export function readPaneActionsWidth(element: Element): number {
   const style = getComputedStyle(element)
   const px = (token: string): number => Number.parseFloat(style.getPropertyValue(token)) || 0
-  return px('--bp-pane-tab-h') * 3 + px('--bp-space-1') * 2 + px('--bp-space-2')
+  return px('--bp-pane-tab-h') * 4 + px('--bp-space-1') * 3 + px('--bp-space-2')
 }

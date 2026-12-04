@@ -9,7 +9,7 @@ the same state.
 
 :::note[Only what exists]
 Every command, flag, exit code, error code and route on this page is one the binary
-accepts today. Commands from later phases — `nav`, `agent-guide`, and the rest — are
+accepts today. Commands from later phases — `nav` and the rest — are
 deliberately absent until they ship, and this page grows in the same change that ships
 them.
 :::
@@ -644,6 +644,14 @@ every pane whole. Nothing open is `PROJECT_NOT_OPEN`.
 that is not running or does not answer exits `3`. A screenshot is not a change, so
 nothing is written to the event log.
 
+The same screenshots can be taken in the app. The camera button in a pane's header
+screenshots that pane, and `⌘⇧S` on macOS or `Ctrl+Shift+S` elsewhere (File → Screenshot
+All Panes) takes the composite. Either one writes the same temp file `shot` would, puts
+the image on the clipboard, and shows **Copied · Reveal** in the toolbar for a few
+seconds. Reveal shows the file in your file manager. A screenshot that cannot be taken
+says why in the same place. Both go through the `shot.take` route with `clipboard`, and
+neither writes anything to the event log.
+
 ### `breakpoint check`
 
 Runs the layout checks in every pane and prints what they found. It exits `1` when there
@@ -853,6 +861,20 @@ than the launch:
 breakpoint quit --no-launch   # exits 3 if the app is not running, and starts nothing
 ```
 
+### `breakpoint agent-guide`
+
+Prints a short guide to the loop an agent runs against Breakpoint, under 60 lines. It
+answers by itself, with no route: it never connects or starts the app, works with
+Breakpoint closed, and exits `0`.
+
+```sh
+breakpoint agent-guide          # the guide, as text
+breakpoint agent-guide --json   # { "guide": "…" }
+```
+
+It takes no argument and no command flag. The [agent guide](/docs/agent-guide/) page
+shows the same text, and how to gate a commit on `check` in a git hook.
+
 ## Waiting for the panes
 
 `breakpoint . --wait --json` is the first command an agent should run. It blocks until
@@ -1004,7 +1026,7 @@ The exit column gives the default for each code. `shot` exits `3` for `APP_NOT_R
 | `SETTINGS_UNREADABLE` | `1` | The app's settings file is on disk but this build will not read it. `details.file` is the path. `app.setTheme`, `app.setPanel`, `app.setPreserveLog` and `app.setScrollSync` refuse rather than overwrite it |
 | `CONFIG_UNREADABLE` | `1` | The repo's `.breakpoint.json` is there but this version will not use it: it is not JSON, has a key it does not know, a value of the wrong shape, or a `layout.ignore` selector no page can parse (`details.selectors`). `details.file` is the path when the file itself is at fault |
 | `TIMEOUT` | `1` | What was waited for did not happen in time: `settle` gave up before every pane was settled, and `details.panes` names each unsettled pane and why; the app accepted the connection but did not answer in time; or `--wait` gave up before the panes were ready. The message names what it was still waiting on |
-| `SHOT_FAILED` | `2` | `shot` could not capture or write what it was asked for: a pane not drawn whole in the window, a hidden window, a pane with no page, a temp directory inside the repo, or a file it could not write. `details.panes` names each pane and why, or `details.path` the file |
+| `SHOT_FAILED` | `2` | The screenshot could not be captured, written, or copied to the clipboard. `details.panes` names each pane that could not be captured and why, or `details.path` names the file. If only the clipboard write failed, the PNG is still at that path |
 | `INVALID_USAGE` | `2` | The arguments could not be parsed |
 | `APP_NOT_RUNNING` | `3` | Nothing is listening, and `--no-launch` was passed |
 | `LAUNCH_FAILED` | `1` | The app could not be started, or never opened its socket |
@@ -1054,11 +1076,12 @@ Every route is reachable from every surface; there is no window-only behaviour.
 | `project.setZoom` | `{ "zoom": 50 }`, or `"fit"` | `{ "zoom": 50 }` | the window, the socket |
 | `project.settle` | `{ "timeout": 10000 }`, optional: milliseconds, from `1` to `600000` | the state snapshot, once every pane is settled. Blocks until then; giving up is `TIMEOUT` with `details.panes`, and nothing open is `PROJECT_NOT_OPEN` | `breakpoint settle` |
 | `project.state` | none | the state snapshot | `breakpoint state` |
-| `shot.take` | `{ "pane": id, "path": "/abs/out.png", "max": 1280 }`, each optional. No `pane` is the composite of every pane; `path` is absolute; `max` is from `320` to `16384` | `{ "path", "target", "width", "height", "scale", "panes": [{ "pane", "name", "width", "height", "dpr" }] }`. `target` is `all` or the pane's id. Nothing is written to the log. The window takes one for Copy as Markdown on a console row, a finding or a pane header, whose packet names the file's path | `breakpoint shot`, the window |
+| `shot.reveal` | none | `{ "revealed": true, "path": "/tmp/breakpoint/…/….png" }`. Shows the last screenshot copied in the app in your file manager. It takes no path, so it only shows a file the app itself wrote. `revealed` is `false` when nothing has been copied since the app started, the last in-app screenshot failed, or the file is gone. `path` is `null` in the first two cases. No command reaches it | the window, the socket |
+| `shot.take` | `{ "pane": id, "path": "/abs/out.png", "max": 1280, "clipboard": true }`, each optional. No `pane` is the composite of every pane; `path` is absolute; `max` is from `320` to `16384`; `clipboard` also puts the image on the clipboard and sets the snapshot's `shot` notice, whether it was copied or failed | `{ "path", "target", "width", "height", "scale", "panes": [{ "pane", "name", "width", "height", "dpr" }] }`. `target` is `all` or the pane's id. Nothing is written to the log. The window takes one for Copy as Markdown on a console row, a finding or a pane header, whose packet names the file's path | `breakpoint shot`, the pane header's screenshot button and `⌘⇧S` with `clipboard`, Copy as Markdown |
 | `sources.open` | `{ "cursor": 12 }`: the entry whose location to open | `{ "opened": true, "path": "src/App.tsx" }`. Opens the file the entry's resolved `location` names, in the open project's repo, at its line: in your editor if one can be found, otherwise with the system's default app for the file. It finds your editor from `LAUNCH_EDITOR`, then from the editors already running, then from `VISUAL` and `EDITOR`. `opened` is `false` when there is nothing to open: the entry is gone, its location did not resolve, the project has no repo, or the file is no longer there, in which case `path` still names it. No command reaches it | the window, the socket |
 
 The state snapshot is
-`{ "revision": n, "cursor": n, "project": …, "panes": { … }, "certificates": { … }, "theme": { … }, "switcher": { … }, "panel": { … }, "console": { … } }`,
+`{ "revision": n, "cursor": n, "project": …, "panes": { … }, "certificates": { … }, "theme": { … }, "switcher": { … }, "panel": { … }, "console": { … }, "scrollSync": { … }, "shot": … }`,
 where `project` is `null` until one is opened, and otherwise carries `name`, `repoPath`,
 `startUrl` — where the panes are pointed now, which a navigation moves — `allowedOrigins`,
 `panes`, `layout`, `zoom` and `sessions`. Each pane has an
@@ -1069,7 +1092,10 @@ taken at.
 `theme` is what `app.setTheme` answers, `switcher` is what `app.setSwitcher` answers,
 `panel` is what `app.setPanel` answers and `console` is what `app.clearConsole` and
 `app.setPreserveLog` answer, and `scrollSync` is what `app.setScrollSync` answers; all five
-are the window's, and a script can ignore them. The panel's arrangement, preserve-log and
+are the window's, and a script can ignore them. `shot` is the last screenshot taken in
+the app, or `null` before the first: `{ "id", "outcome": "copied", "path", "target" }` or
+`{ "id", "outcome": "failed", "target", "message" }`. It is what the toolbar's **Copied ·
+Reveal** is drawn from. It is never stored, and a script can ignore it too. The panel's arrangement, preserve-log and
 scroll sync are kept with the app's settings rather than with
 any project, so opening another repo never moves them. The Console's floor is held while
 the app runs and never stored. No read consults it: a script's equivalent is the
@@ -1168,7 +1194,8 @@ and a failure carries the code instead:
 The socket lives in Breakpoint's own data directory with owner-only permissions, and it
 is on by default — there is no configuration step and no first command that fails.
 
-The shape a harness wants is already here: `breakpoint . --wait --json` to know the app
+`breakpoint agent-guide` prints this loop for an agent to read; the
+[agent guide](/docs/agent-guide/) page shows the same text. The shape a harness wants is already here: `breakpoint . --wait --json` to know the app
 is ready and see what the developer is looking at, take `cursor` from that payload, do
 the work, `breakpoint settle --json` to let the page stop moving, then
 `breakpoint changes --since <cursor> --json` to learn whether it fixed

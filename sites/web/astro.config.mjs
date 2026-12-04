@@ -62,7 +62,7 @@ export default defineConfig({
 
       sidebar: [
         { label: 'Start here', items: [{ slug: 'docs' }, { slug: 'docs/install' }, { slug: 'docs/quickstart' }] },
-        { label: 'Reference', items: [{ slug: 'docs/cli' }] },
+        { label: 'Reference', items: [{ slug: 'docs/cli' }, { slug: 'docs/agent-guide' }] },
       ],
     }),
   ],

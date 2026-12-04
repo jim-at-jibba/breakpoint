@@ -21,7 +21,8 @@ const snapshot: StateSnapshot = {
   switcher: { open: false },
   panel: DEFAULT_PANEL,
   console: DEFAULT_CONSOLE_DISPLAY,
-  scrollSync: { enabled: true }
+  scrollSync: { enabled: true },
+  shot: null
 }
 
 interface SnapshotHarness {
@@ -98,7 +99,8 @@ describe('snapshot recovery', () => {
           switcher: snapshot.switcher,
           panel: snapshot.panel,
           console: snapshot.console,
-          scrollSync: snapshot.scrollSync
+          scrollSync: snapshot.scrollSync,
+          shot: snapshot.shot
         }
       })
       reader.close()
@@ -213,7 +215,8 @@ describe('snapshot recovery', () => {
       switcher: { open: false },
       panel: DEFAULT_PANEL,
       console: DEFAULT_CONSOLE_DISPLAY,
-      scrollSync: { enabled: true }
+      scrollSync: { enabled: true },
+      shot: null
     }
     h.fetchSnapshot.mockResolvedValueOnce(success('test', switched))
     reader.retry()

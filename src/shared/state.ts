@@ -2,6 +2,7 @@ import type { CertificateState } from './certificates'
 import type { ConsoleDisplay } from './console-floor'
 import type { PanelState } from './panel'
 import type { ScrollSyncState } from './scroll-sync'
+import type { ShotNotice } from './shot'
 import { reconcilePaneStatuses, whyPaneIsNotReady, type PaneStatus } from './panes'
 import type { Layout, Pane, Project, Zoom } from './project'
 import type { ThemeState } from './theme'
@@ -80,6 +81,12 @@ export interface StateSnapshot {
    * like the panel, so switching repos never turns it on or off.
    */
   scrollSync: ScrollSyncState
+  /**
+   * The last in-app screenshot and how it went, or null when there has been none this
+   * run (#116). The app's and not a project's, and never stored: the toolbar shows it
+   * briefly and a script can ignore it.
+   */
+  shot: ShotNotice | null
 }
 
 export type StatePatch =
@@ -126,6 +133,8 @@ export type StatePatch =
   | { type: 'app.console'; console: ConsoleDisplay }
   /** Scroll sync turned on or off, whichever surface did it. */
   | { type: 'app.scrollSync'; scrollSync: ScrollSyncState }
+  /** An in-app screenshot copied to the clipboard, or failed, whichever surface asked. */
+  | { type: 'app.shot'; shot: ShotNotice }
 
 export interface RevisionedPatch {
   revision: number
@@ -219,6 +228,9 @@ export function applyPatch(
     // Scroll sync is the app's, so this one lands whatever is open too.
     case 'app.scrollSync':
       return { ...before, revision, scrollSync: patch.scrollSync }
+    // A screenshot is the app's chrome speaking, so this one lands whatever is open too.
+    case 'app.shot':
+      return { ...before, revision, shot: patch.shot }
   }
 }
 

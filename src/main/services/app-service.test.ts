@@ -434,6 +434,35 @@ describe('the project switcher', () => {
     ])
   })
 
+  // #116: every in-app screenshot is news, even the same pane twice, so each is a patch
+  // with an id of its own.
+  it('announces every screenshot notice, numbering each', () => {
+    const { app, patches } = harness()
+    expect(app.shotNotice()).toBeNull()
+
+    app.announceShot({ outcome: 'copied', path: '/tmp/a.png', target: 'mobile' })
+    app.announceShot({ outcome: 'copied', path: '/tmp/a.png', target: 'mobile' })
+    app.announceShot({ outcome: 'failed', target: 'all', message: 'no page' })
+
+    expect(app.shotNotice()).toEqual({
+      id: 3,
+      outcome: 'failed',
+      target: 'all',
+      message: 'no page'
+    })
+    expect(patches.map((entry) => entry.patch)).toEqual([
+      {
+        type: 'app.shot',
+        shot: { id: 1, outcome: 'copied', path: '/tmp/a.png', target: 'mobile' }
+      },
+      {
+        type: 'app.shot',
+        shot: { id: 2, outcome: 'copied', path: '/tmp/a.png', target: 'mobile' }
+      },
+      { type: 'app.shot', shot: { id: 3, outcome: 'failed', target: 'all', message: 'no page' } }
+    ])
+  })
+
   // Asking for a switcher that is already showing is what a held shortcut is, and it is
   // not a change: the list was read when it opened.
   it('says nothing when it did not move', () => {

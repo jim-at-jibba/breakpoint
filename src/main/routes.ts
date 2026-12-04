@@ -633,16 +633,16 @@ function expectSettleRequest(raw: unknown): ParamsOk<'project.settle'> | ParamsB
   return { ok: true, params: { timeout } }
 }
 
-const SHOT_SHAPE = 'this route takes { pane, path, max }, each optional'
+const SHOT_SHAPE = 'this route takes { pane, path, max, clipboard }, each optional'
 
 function expectShotRequest(raw: unknown): ParamsOk<'shot.take'> | ParamsBad {
   if (raw === undefined || raw === null) return { ok: true, params: {} }
   const request = asParams(raw)
   if (!request) return { ok: false, message: SHOT_SHAPE }
-  const unknown = unknownFields(request, ['pane', 'path', 'max'])
+  const unknown = unknownFields(request, ['pane', 'path', 'max', 'clipboard'])
   if (unknown.length > 0) return { ok: false, message: `${SHOT_SHAPE}, not ${unknown.join(', ')}` }
 
-  const { pane, path, max } = request
+  const { pane, path, max, clipboard } = request
   const params: ShotRequest = {}
   if (pane !== undefined) {
     if (typeof pane !== 'string' || pane.length === 0) {
@@ -665,6 +665,10 @@ function expectShotRequest(raw: unknown): ParamsOk<'shot.take'> | ParamsBad {
       }
     }
     params.max = max
+  }
+  if (clipboard !== undefined) {
+    if (typeof clipboard !== 'boolean') return { ok: false, message: 'clipboard must be a boolean' }
+    if (clipboard) params.clipboard = true
   }
   return { ok: true, params }
 }
@@ -944,6 +948,10 @@ export function createRouteTable(services: Services): RouteTable {
     'shot.take': {
       parseParams: expectShotRequest,
       handle: async (request) => ({ payload: (await services.shot.take(request)).result })
+    },
+    'shot.reveal': {
+      parseParams: expectNoParams,
+      handle: async () => ({ payload: await services.shot.reveal() })
     },
     'sources.open': {
       parseParams: expectCursorOnly,

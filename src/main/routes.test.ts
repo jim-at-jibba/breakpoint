@@ -919,7 +919,8 @@ describe('shot.take', () => {
     [{ path: 'relative.png' }, 'absolute'],
     [{ max: 10 }, 'max'],
     [{ pane: '' }, 'pane'],
-    [{ all: true }, 'not all']
+    [{ all: true }, 'not all'],
+    [{ clipboard: 'yes' }, 'clipboard']
   ])('refuses %j', async (params, message) => {
     const { dispatch, take } = shotDispatcher()
     const { response } = await dispatch({ id: '1', route: 'shot.take', params }, { surface: 'cli' })
@@ -927,6 +928,40 @@ describe('shot.take', () => {
     expect(!response.ok && response.error.code).toBe('INVALID_PARAMS')
     expect(!response.ok && response.error.message).toContain(message)
     expect(take).not.toHaveBeenCalled()
+  })
+})
+
+describe('shot.take to the clipboard and shot.reveal (#116)', () => {
+  it('passes clipboard through to the service, and leaves false out', async () => {
+    const take = vi.fn(async () => ({ result: { path: '/tmp/a.png' }, png: Buffer.from('') }))
+    const dispatch = createDispatch(createRouteTable({ shot: { take } } as unknown as Services))
+
+    await dispatch(
+      { id: '1', route: 'shot.take', params: { pane: 'mobile', clipboard: true } },
+      { surface: 'window' }
+    )
+    await dispatch(
+      { id: '2', route: 'shot.take', params: { clipboard: false } },
+      { surface: 'cli' }
+    )
+
+    expect(take).toHaveBeenNthCalledWith(1, { pane: 'mobile', clipboard: true })
+    expect(take).toHaveBeenNthCalledWith(2, {})
+  })
+
+  it('reveals with no params, and refuses a path', async () => {
+    const reveal = vi.fn(async () => ({ revealed: true, path: '/tmp/a.png' }))
+    const dispatch = createDispatch(createRouteTable({ shot: { reveal } } as unknown as Services))
+
+    const { response } = await dispatch({ id: '1', route: 'shot.reveal' }, { surface: 'window' })
+    const { response: refused } = await dispatch(
+      { id: '2', route: 'shot.reveal', params: { path: '/etc/passwd' } },
+      { surface: 'cli' }
+    )
+
+    expect(response).toEqual({ id: '1', ok: true, data: { revealed: true, path: '/tmp/a.png' } })
+    expect(!refused.ok && refused.error.code).toBe('INVALID_PARAMS')
+    expect(reveal).toHaveBeenCalledOnce()
   })
 })
 

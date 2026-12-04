@@ -19,6 +19,7 @@ import {
 import type { ProjectListing } from '../../shared/project-listing'
 import type { LayoutSetting, LayoutState, Navigation, Stepped, Surface } from '../../shared/routes'
 import { isOriginAllowed, normaliseOrigins, sameOrigins } from '../../shared/urls'
+import type { ShotNotice } from '../../shared/shot'
 import type { StateSnapshot, SwitcherState } from '../../shared/state'
 import type { ThemeState } from '../../shared/theme'
 import type { ConsoleDisplay } from '../../shared/console-floor'
@@ -65,6 +66,8 @@ export interface SnapshotApp {
   console(): ConsoleDisplay
   /** Whether scrolling one pane scrolls the others ([#96]). */
   scrollSync(): ScrollSyncState
+  /** The last in-app screenshot and how it went (#116). */
+  shotNotice(): ShotNotice | null
   /**
    * The project navigated, recorded in the log at `position`. Moves the Console's floor
    * there when the log is not preserved, and does nothing else ([ADR-0022]).
@@ -477,7 +480,8 @@ export class ProjectService {
       switcher: this.appState.switcher(),
       panel: this.appState.panel(),
       console: this.appState.console(),
-      scrollSync: this.appState.scrollSync()
+      scrollSync: this.appState.scrollSync(),
+      shot: this.appState.shotNotice()
     }
   }
 }

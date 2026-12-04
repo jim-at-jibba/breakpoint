@@ -56,7 +56,12 @@ function shots(): ShotService {
     tmpdir: () => root,
     now: () => new Date(),
     encode: (raster) => Buffer.from(`composite ${raster.width}x${raster.height}`),
-    write: writeShot
+    write: writeShot,
+    // The in-app clipboard path (#116) is not what a packet takes its screenshot through.
+    copy: async () => {},
+    announce: () => {},
+    notice: () => null,
+    reveal: async () => false
   })
 }
 
