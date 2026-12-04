@@ -48,5 +48,6 @@ describe('the pixel font', () => {
     expect(cut.endsWith(ELLIPSIS)).toBe(true)
     expect(textWidth(cut, 2)).toBeLessThanOrEqual(100)
     expect(fitText('Mobile', 5, 2)).toBe('')
+    expect(fitText(`📱 ${'x'.repeat(10000)}`, 34, 2)).toBe('📱…')
   })
 })

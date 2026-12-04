@@ -147,11 +147,9 @@ export function textWidth(text: string, scale: number): number {
  * Empty when not even the ellipsis fits.
  */
 export function fitText(text: string, width: number, scale: number): string {
-  if (textWidth(text, scale) <= width) return text
   const characters = [...text]
-  for (let keep = characters.length - 1; keep >= 0; keep -= 1) {
-    const cut = `${characters.slice(0, keep).join('').trimEnd()}${ELLIPSIS}`
-    if (textWidth(cut, scale) <= width) return cut
-  }
-  return ''
+  const capacity = Math.floor((width / scale + 1) / GLYPH_ADVANCE)
+  if (capacity < 1) return ''
+  if (characters.length <= capacity) return text
+  return `${characters.slice(0, capacity - 1).join('').trimEnd()}${ELLIPSIS}`
 }
