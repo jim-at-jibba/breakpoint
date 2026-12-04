@@ -8,6 +8,7 @@ import {
   COMPOSITE_METRICS,
   compositeLayout,
   drawComposite,
+  flatten,
   hexRgb,
   LABEL_HEIGHT,
   labelText,
@@ -208,5 +209,39 @@ describe('the composite ground and the design tokens', () => {
       expect(declared, `--bp-${name} in the ${theme} block`).not.toBeNull()
       expect(declared![1].trim().toLowerCase()).toBe(value)
     }
+  })
+})
+
+describe('flatten', () => {
+  /** One BGRA pixel. */
+  const raster = (...pixels: number[][]): Raster => ({
+    width: pixels.length,
+    height: 1,
+    data: new Uint8Array(pixels.flat())
+  })
+
+  it('fills a transparent pixel with the ground, opaque', () => {
+    expect([...flatten(raster([0, 0, 0, 0]), [255, 255, 255]).data]).toEqual([255, 255, 255, 255])
+    expect([...flatten(raster([0, 0, 0, 0]), [18, 18, 18]).data]).toEqual([18, 18, 18, 255])
+  })
+
+  it('leaves an opaque pixel as it is', () => {
+    expect([...flatten(raster([10, 20, 30, 255]), [255, 255, 255]).data]).toEqual([10, 20, 30, 255])
+  })
+
+  it('blends a premultiplied half-covered pixel over the ground', () => {
+    // Black text's anti-aliased edge: half alpha, premultiplied black is 0.
+    const [b, g, r, a] = flatten(raster([0, 0, 0, 128]), [255, 255, 255]).data
+    expect(a).toBe(255)
+    expect([b, g, r]).toEqual([127, 127, 127])
+    // Premultiplied red at half alpha over white: pink, in BGRA order.
+    expect([...flatten(raster([0, 0, 128, 128]), [255, 255, 255]).data]).toEqual([
+      127, 127, 255, 255
+    ])
+  })
+
+  it('leaves no pixel transparent', () => {
+    const flat = flatten(raster([0, 0, 0, 0], [1, 2, 3, 40], [9, 9, 9, 255]), [255, 255, 255])
+    expect([0, 1, 2].map((pixel) => flat.data[pixel * 4 + 3])).toEqual([255, 255, 255])
   })
 })

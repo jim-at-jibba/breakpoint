@@ -247,6 +247,21 @@ ${Array.from({ length: 160 }, (_, index) => `<p>Paragraph ${index}: the quick br
 </body></html>`
 
 /**
+ * Pages that paint no background, whose canvas a capture must be flattened onto (#130):
+ * `BARE.light` declares no `color-scheme`, so its canvas is white; `BARE.dark` declares
+ * `color-scheme: dark`, so its canvas is Chromium's dark one. Each draws a black block of
+ * text at the top left and leaves the rest of the page bare.
+ */
+export const BARE = { light: '/bare', dark: '/bare-dark' } as const
+
+const barePage = (scheme: 'light' | 'dark'): string => `<!doctype html>
+<html${scheme === 'dark' ? ' style="color-scheme: dark"' : ''}><head>
+<meta name="viewport" content="width=device-width"><title>bare</title></head>
+<body style="margin:0;font:16px/1.5 sans-serif;color:#000">
+<p style="margin:8px">Black text on whatever the canvas is.</p>
+</body></html>`
+
+/**
  * The layout checks' pages (#111), one case each, every one on the same plain page. The
  * first two are findings below `LAYOUT_MOBILE_MAX` CSS px wide and nowhere else; the last
  * three are never findings at any width.
@@ -565,6 +580,14 @@ function respond(
         'cache-control': 'no-store'
       })
       response.end(ROUTE_PAGE)
+      return
+    }
+    if (target.pathname === BARE.light || target.pathname === BARE.dark) {
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store'
+      })
+      response.end(barePage(target.pathname === BARE.dark ? 'dark' : 'light'))
       return
     }
     if (target.pathname === '/socket') {
