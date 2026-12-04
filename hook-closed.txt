@@ -1,0 +1,15 @@
+--- hook ---
+#!/bin/sh
+# .git/hooks/pre-commit
+breakpoint check
+status=$?
+[ "$status" -eq 3 ] && exit 0
+exit "$status"
+--- app closed ---
+breakpoint: APP_NOT_RUNNING: the app is not running
+check exit=3
+breakpoint: APP_NOT_RUNNING: the app is not running
+[master (root-commit) 78eb304] closed
+ 1 file changed, 1 insertion(+)
+ create mode 100644 f
+commit exit=0

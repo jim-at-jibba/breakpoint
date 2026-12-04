@@ -1,0 +1,5 @@
+$ breakpoint agent-guide | wc -l
+42
+$ agent-guide --json | node parse
+[ 'guide' ] 43
+exit=0

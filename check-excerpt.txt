@@ -1,0 +1,4 @@
+ ✓ src/shared/cli-reference.test.ts (28 tests) 19ms
+ ✓ src/shared/agent-guide.test.ts (10 tests) 14ms
+ Test Files  62 passed (62)
+      Tests  1709 passed (1709)

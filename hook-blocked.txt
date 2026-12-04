@@ -1,0 +1,16 @@
+$ breakpoint check
+page overflow  :root  Mobile 1020px, Tablet 1020px, Desktop 560px
+  widest in Mobile: div 1020px
+  widest in Tablet: div 1020px
+  widest in Desktop: div 560px
+3 findings in 3 panes.
+Cursor 23
+check exit=1
+$ git commit
+page overflow  :root  Mobile 1020px, Tablet 1020px, Desktop 560px
+  widest in Mobile: div 1020px
+  widest in Tablet: div 1020px
+  widest in Desktop: div 560px
+3 findings in 3 panes.
+Cursor 23
+commit exit=1

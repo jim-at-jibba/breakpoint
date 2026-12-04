@@ -1,0 +1,50 @@
+07:54:47 [content] Syncing content
+07:54:47 [WARN] [starlight-i18n-loader] The base directory "/home/jamesgbest/Projects/breakpoint/feature-118-breakpoint-agent-guide-and-the-git-hook/sites/web/src/content/i18n/" does not exist.
+07:54:47 [content] Synced content
+07:54:47 [types] Generated 351ms
+07:54:47 [build] output: "static"
+07:54:47 [build] mode: "static"
+07:54:47 [build] directory: /home/jamesgbest/Projects/breakpoint/feature-118-breakpoint-agent-guide-and-the-git-hook/sites/web/dist-proof/
+07:54:47 [build] Collecting build info...
+07:54:47 [build] ✓ Completed in 451ms.
+07:54:47 [build] Building static entrypoints...
+07:54:48 [WARN] [vite] [33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use astro:head-inject" in "src/content/docs/docs/agent-guide.mdx?astroPropagatedAssets" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m src/content/docs/docs/agent-guide.mdx?astroPropagatedAssets:2:6 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m2 │[0m [38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m"use astro:head-inject";
+ [38;5;240m  │[0m               ────────────┬───────────  
+ [38;5;240m  │[0m                           ╰───────────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+07:54:48 [vite] ✓ built in 318ms
+07:54:48 [vite] ✓ built in 33ms
+07:54:48 [build] Rearranging server assets...
+
+ generating static routes 
+07:54:48 [WARN] [content] The collection "i18n" does not exist or is empty. Please check your content config file for errors.
+07:54:48   ├─ /404.html07:54:48 [WARN] [content] Entry docs → 404 was not found.
+ (+13ms) 
+07:54:48   ├─ /index.html (+10ms) 
+07:54:48   ├─ /docs/index.html (+5ms) 
+07:54:48   ├─ /docs/agent-guide/index.html (+26ms) 
+07:54:48   ├─ /docs/cli/index.html (+3ms) 
+07:54:48   ├─ /docs/install/index.html (+5ms) 
+07:54:48   ├─ /docs/quickstart/index.html (+3ms) 
+07:54:48 ✓ Completed in 94ms.
+
+ generating optimized images 
+07:54:48   ▶ /_astro/demo-canvas.9bLl6-d8_Z2qX55M.webp (reused cache entry) (+1ms) (1/4)
+07:54:48   ▶ /_astro/demo-canvas.9bLl6-d8_1qWh6h.webp (reused cache entry) (+0ms) (2/4)
+07:54:48   ▶ /_astro/demo-canvas.9bLl6-d8_Z2tx0CJ.webp (reused cache entry) (+0ms) (3/4)
+07:54:48   ▶ /_astro/demo-canvas.9bLl6-d8_Z1Feljh.webp (reused cache entry) (+0ms) (4/4)
+07:54:48 ✓ Completed in 2ms.
+
+07:54:48 [build] ✓ Completed in 471ms.
+07:54:48 [starlight:pagefind] Building search index with Pagefind...
+07:54:48 [starlight:pagefind] Found 7 HTML files.
+07:54:48 [starlight:pagefind] Finished building search index in 51ms.
+07:54:48 [@astrojs/sitemap] `sitemap-index.xml` created at `dist-proof`
+07:54:48 [build] 7 page(s) built in 983ms
+07:54:48 [build] Complete!
