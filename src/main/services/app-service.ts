@@ -6,6 +6,7 @@ import {
   type ThemePreference,
   type ThemeState
 } from '../../shared/theme'
+import type { ShotNotice, ShotOutcome } from '../../shared/shot'
 import type { SwitcherState } from '../../shared/state'
 import {
   applyPanelSetting,
@@ -54,6 +55,11 @@ export class AppService {
    * nobody has asked yet.
    */
   private switcherOpen = false
+  /**
+   * The last in-app screenshot and how it went (#116). Never stored: the path it names is
+   * in the temp directory, and a confirmation is only news the moment it is made.
+   */
+  private notice: ShotNotice | null = null
   private preference: ThemePreference = DEFAULT_THEME_PREFERENCE
   /**
    * The panel's arrangement. Stored with the theme, because it is the developer's way of
@@ -114,6 +120,23 @@ export class AppService {
   /** Whether the switcher is showing; what the snapshot carries. */
   switcher(): SwitcherState {
     return { open: this.switcherOpen }
+  }
+
+  /** The last in-app screenshot and how it went; what the snapshot carries. */
+  shotNotice(): ShotNotice | null {
+    return this.notice
+  }
+
+  /**
+   * Announces an in-app screenshot: copied, with where its file is, or failed, with why.
+   * Every one is a patch, even a repeat of the last, because each is something the
+   * developer just did and the toolbar confirms each.
+   */
+  announceShot(outcome: ShotOutcome): ShotNotice {
+    const next: ShotNotice = { ...outcome, id: (this.notice?.id ?? 0) + 1 }
+    this.notice = next
+    this.feed.publish({ type: 'app.shot', shot: next })
+    return next
   }
 
   /**

@@ -9,6 +9,7 @@ import { CanvasWithPanel, PanelToggle } from '@renderer/components/canvas-with-p
 import { HistoryControls } from '@renderer/components/history-controls'
 import { ProjectSwitcher } from '@renderer/components/project-switcher'
 import { ScrollSyncToggle } from '@renderer/components/scroll-sync-toggle'
+import { ShotNoticeView } from '@renderer/components/shot-notice'
 import { TrustedCertificates } from '@renderer/components/trusted-certificates'
 import { Button } from '@renderer/components/ui/button'
 import { useAppTheme } from '@renderer/hooks/use-app-theme'
@@ -165,6 +166,9 @@ export default function App(): React.JSX.Element {
             Could not update canvas: {actionError}
           </span>
         )}
+        {/* "Copied · Reveal" after an in-app screenshot (#116), whichever surface took it:
+            the pane header's button or ⌘⇧S. The toolbar is ours, so it never covers a page. */}
+        <ShotNoticeView notice={snapshot.shot} />
         {snapshot && (
           <div className="ml-auto flex items-center gap-[var(--bp-space-3)]">
             {/* The theme and certificate trust are the app's, not a project's — a

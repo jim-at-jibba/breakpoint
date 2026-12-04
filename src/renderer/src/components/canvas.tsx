@@ -5,7 +5,7 @@ import {
   readStripHeight
 } from '@renderer/lib/canvas-chrome'
 import { usePaneHighlights } from '@renderer/lib/highlight-store'
-import { CodeXmlIcon } from 'lucide-react'
+import { CameraIcon, CodeXmlIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import {
   fitZoom,
@@ -473,9 +473,9 @@ function frameSize(pane: Pane, zoom: number, chrome: CanvasChrome): Size {
  * declares: a field whose capability is not in force is marked and keeps its number, so a
  * pane cannot quietly claim a viewport the override was refused for.
  *
- * The size fields, rotate, DevTools and remove are the developer's end of `panes.resize`,
- * `panes.rotate`, `panes.openDevTools` and `panes.remove` — no route here the terminal
- * cannot reach
+ * The size fields, screenshot, rotate, DevTools and remove are the developer's end of
+ * `panes.resize`, `shot.take`, `panes.rotate`, `panes.openDevTools` and `panes.remove` —
+ * no route here the terminal cannot reach
  * ([ADR-0005]).
  */
 function PaneHeader({
@@ -570,6 +570,24 @@ function PaneHeader({
       <div className="ml-auto flex flex-none items-center gap-[var(--bp-space-1)]">
         {paneHeaderHasActions(width, actionsWidth) && (
           <>
+            {/* To the clipboard and the temp file `shot` writes (#116). How it went is the
+                toolbar's to say, from the snapshot's shot notice, success or failure. */}
+            <PaneAction
+              label="Screenshot pane"
+              testId="pane-screenshot"
+              pane={pane.id}
+              onClick={() =>
+                void runAction(async () => {
+                  const response = await window.breakpoint.invoke('shot.take', {
+                    pane: pane.id,
+                    clipboard: true
+                  })
+                  return response.ok ? response : { ok: true }
+                })
+              }
+            >
+              <CameraIcon className="size-[var(--bp-text-micro)]" />
+            </PaneAction>
             <PaneAction
               label="Rotate"
               testId="pane-rotate"

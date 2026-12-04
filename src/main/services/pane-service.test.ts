@@ -84,6 +84,7 @@ beforeEach(async () => {
       panel: () => DEFAULT_PANEL,
       console: () => DEFAULT_CONSOLE_DISPLAY,
       scrollSync: () => ({ enabled: true }),
+      shotNotice: () => null,
       navigated: () => {}
     }
   )

@@ -96,6 +96,7 @@
   --bp-dur-fast: 130ms;     /* popover in, tab change                     */
   --bp-dur-flash: 600ms;    /* error-count flash decay                    */
   --bp-dur-highlight: 1600ms; /* inspect highlight: held, then gone         */
+  --bp-dur-notice: 4000ms;    /* toolbar confirmation, e.g. Copied · Reveal  */
   --bp-ease: cubic-bezier(0.2, 0, 0, 1);
 }
 

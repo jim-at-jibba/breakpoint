@@ -758,7 +758,8 @@ describe('the state as a terminal reads it', () => {
       switcher: { open: false },
       panel: DEFAULT_PANEL,
       console: DEFAULT_CONSOLE_DISPLAY,
-      scrollSync: { enabled: true }
+      scrollSync: { enabled: true },
+      shot: null
     }
 
     const lines = (state?.render(snapshot) ?? '').split('\n')
@@ -781,7 +782,8 @@ describe('the state as a terminal reads it', () => {
           switcher: { open: false },
           panel: DEFAULT_PANEL,
           console: DEFAULT_CONSOLE_DISPLAY,
-          scrollSync: { enabled: true }
+          scrollSync: { enabled: true },
+          shot: null
         }) ?? ''
       ).split('\n')
 
@@ -804,7 +806,8 @@ describe('the state as a terminal reads it', () => {
       switcher: { open: false },
       panel: DEFAULT_PANEL,
       console: DEFAULT_CONSOLE_DISPLAY,
-      scrollSync: { enabled: true }
+      scrollSync: { enabled: true },
+      shot: null
     }
 
     const lines = (state?.render(snapshot) ?? '').split('\n')
@@ -828,7 +831,8 @@ describe('the state as a terminal reads it', () => {
       switcher: { open: false },
       panel: DEFAULT_PANEL,
       console: DEFAULT_CONSOLE_DISPLAY,
-      scrollSync: { enabled: true }
+      scrollSync: { enabled: true },
+      shot: null
     }
 
     const lines = (state?.render(snapshot) ?? '').split('\n')
@@ -1047,7 +1051,8 @@ describe('certificate trust on the terminal', () => {
         switcher: { open: false },
         panel: DEFAULT_PANEL,
         console: DEFAULT_CONSOLE_DISPLAY,
-        scrollSync: { enabled: true }
+        scrollSync: { enabled: true },
+        shot: null
       }
       expect((state?.render(snapshot) ?? '').split('\n')).toContain(
         'Certificates: 1 trusted, 1 waiting'
@@ -1066,7 +1071,8 @@ describe('certificate trust on the terminal', () => {
       switcher: { open: false },
       panel: DEFAULT_PANEL,
       console: DEFAULT_CONSOLE_DISPLAY,
-      scrollSync: { enabled: true }
+      scrollSync: { enabled: true },
+      shot: null
     }
     expect(state?.render(snapshot)).toBe(
       'No project is open. Run `breakpoint .` in a repo, or `breakpoint open <url>`.\nCursor 9'
