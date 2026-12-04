@@ -32,6 +32,8 @@ function makeRepo(name: string, startUrl: string): StoredProject {
     allowedOrigins: [new URL(startUrl).origin],
     zoom: 100
   }
+  // Exercise one group across two affected panes while leaving Desktop unaffected.
+  project.panes[1] = { ...project.panes[1], width: LAYOUT_MOBILE_MAX - 50 }
   const projects = join(sandbox.userDataDir, 'projects')
   mkdirSync(projects, { recursive: true })
   writeFileSync(
@@ -98,7 +100,7 @@ test('the mobile overflow is listed as check finds it, and its highlight lands o
   const shop = makeRepo('shop', `${fixture.a}${LAYOUT_PAGES.overflow}`)
   expect((await runCli(sandbox, ['.', '--wait'], shop.repoPath)).code).toBe(0)
   const narrow = shop.panes.filter((pane) => pane.width <= LAYOUT_MOBILE_MAX).map((p) => p.id)
-  expect(narrow.length).toBeGreaterThan(0)
+  expect(narrow).toHaveLength(2)
 
   await openLayoutTab(page)
   // Nothing runs a check by itself: the tab waits to be asked.
