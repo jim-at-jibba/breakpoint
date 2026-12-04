@@ -1,0 +1,22 @@
+open exit=0
+clipboard before: {"hasPng":false,"hasText":true,"wlTypes":"text/plain,text/plain,text/plain;charset=utf-8,TEXT,STRING,UTF8_STRING","size":null}
+log cursor before: 16
+pane-screenshot button: title/aria=Screenshot pane cbc4e24f-8523-4af3-802b-2bc330f70e94 text=
+notice text: Copied·Reveal outcome=copied
+state.shot: {"outcome":"copied","path":"/tmp/breakpoint/127.0.0.1-32957/2026-12-04T07-55-12-296Z-cbc4e24f-8523-4af3-802b-2bc330f70e94.png","target":"cbc4e24f-8523-4af3-802b-2bc330f70e94","id":1}
+clipboard after pane: {"hasPng":true,"hasText":false} (read via Electron clipboard.read)  size={"width":820,"height":1180}
+clipboard bytes == temp file bytes: false
+temp file /tmp/breakpoint/127.0.0.1-32957/2026-12-04T07-55-12-296Z-cbc4e24f-8523-4af3-802b-2bc330f70e94.png exists=true bytes=148335
+PNG magic ok=true
+Reveal -> shell.showItemInFolder called with: ["/tmp/breakpoint/127.0.0.1-32957/2026-12-04T07-55-12-296Z-cbc4e24f-8523-4af3-802b-2bc330f70e94.png"]
+log cursor after pane shot: 16 entries=[{"cursor":1,"time":1796370909429,"pane":null,"type":"project.navigated","url":"http://127.0.0.1:32957/"},{"cursor":2,"time":1796370909471,"pane":"496b1e05-f86f-4350-9dcb-ac1f574ec96a","type":"pane.cr
+notice dismissed by itself
+real Ctrl+Shift+S keypress produced notice: false
+keypress did not reach the menu accelerator under automation; invoking the menu item (id screenshot-all) as the accelerator does
+menu item: {"label":"Screenshot All Panes","accelerator":"CommandOrControl+Shift+S"}
+state.shot: {"outcome":"copied","path":"/tmp/breakpoint/127.0.0.1-32957/2026-12-04T07-55-20-802Z-all.png","target":"all","id":2}
+clipboard after composite: {"hasPng":true,"hasText":false} (read via Electron clipboard.read)  size={"width":1279,"height":616}
+clipboard bytes == temp file bytes: false
+temp file /tmp/breakpoint/127.0.0.1-32957/2026-12-04T07-55-20-802Z-all.png exists=true bytes=360693
+log cursor after composite: 16
+log JSON: {"entries":[{"cursor":1,"time":1796370909429,"pane":null,"type":"project.navigated","url":"http://127.0.0.1:32957/"},{"cursor":2,"time":1796370909471,"pane":"496b1e05-f86f-4350-9dcb-ac1f574ec96a","type":"pane.created","url":"http://127.0.0.1:32957/"},{"cursor":3,"time":1796370909471,"pane":"496b1e05
