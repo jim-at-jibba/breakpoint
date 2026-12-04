@@ -1,0 +1,225 @@
+
+Running 10 tests using 1 worker
+
+  ✓   1 e2e/capture.spec.ts:198:5 › a pane captures as its CSS viewport, untiled, at @3x, @2x and @1x (1.7s)
+  ✘   2 e2e/capture.spec.ts:233:5 › a pane not wholly in the window is refused, not stretched (416ms)
+  ✘   3 e2e/capture.spec.ts:253:5 › breakpoint shot writes a @3x pane at its CSS viewport, untiled (430ms)
+  ✘   4 e2e/capture.spec.ts:272:5 › breakpoint shot --all writes a labelled composite to the temp directory (424ms)
+  ✘   5 e2e/capture.spec.ts:305:5 › breakpoint shot refuses a pane not wholly in the window, exiting 2 (447ms)
+  ✘   6 e2e/capture.spec.ts:333:5 › the pane header copies a pane to the clipboard, and Reveal shows its file (445ms)
+  ✘   7 e2e/capture.spec.ts:377:5 › Reveal reports a file manager failure even when the PNG exists (436ms)
+  ✘   8 e2e/capture.spec.ts:397:5 › ⌘⇧S copies the composite to the clipboard through the menu (450ms)
+  ✓   9 e2e/capture.spec.ts:441:5 › a page with no background shoots opaque and white, single and composite (1.1s)
+  ✘  10 e2e/capture.spec.ts:481:5 › a page declaring color-scheme: dark with no background shoots on the dark canvas (419ms)
+
+
+  1) e2e/capture.spec.ts:233:5 › a pane not wholly in the window is refused, not stretched ─────────
+
+    Error: expect(received).toBeCloseTo(expected, precision)
+
+    Expected: 2
+    Received: 3.200000047683716
+
+    Expected precision:    3
+    Expected difference: < 0.0005
+    Received difference:   1.2000000476837158
+
+      85 |     page = await launched.app.firstWindow()
+      86 |   }
+    > 87 |   expect(await page.evaluate(() => devicePixelRatio)).toBeCloseTo(DISPLAY_SCALE, 3)
+         |                                                       ^
+      88 |   const open = await runCli(sandbox, ['open', `${fixture.a}${path}`, '--wait', '--json'])
+      89 |   expect(open.stderr).toBe('')
+      90 |   expect(open.code).toBe(0)
+        at openFixture (/home/jamesgbest/Projects/breakpoint/feature-130-shot-a-page-with-no-background-comes-out/e2e/capture.spec.ts:87:55)
+        at /home/jamesgbest/Projects/breakpoint/feature-130-shot-a-page-with-no-background-comes-out/e2e/capture.spec.ts:234:27
+
+    Error Context: test-results/capture-a-pane-not-wholly--4ae2d-ow-is-refused-not-stretched/error-context.md
+
+    Error Context: test-results/capture-a-pane-not-wholly--4ae2d-ow-is-refused-not-stretched/error-context.md
+
+  2) e2e/capture.spec.ts:253:5 › breakpoint shot writes a @3x pane at its CSS viewport, untiled ────
+
+    Error: expect(received).toBeCloseTo(expected, precision)
+
+    Expected: 2
+    Received: 3.200000047683716
+
+    Expected precision:    3
+    Expected difference: < 0.0005
+    Received difference:   1.2000000476837158
+
+      85 |     page = await launched.app.firstWindow()
+      86 |   }
+    > 87 |   expect(await page.evaluate(() => devicePixelRatio)).toBeCloseTo(DISPLAY_SCALE, 3)
+         |                                                       ^
+      88 |   const open = await runCli(sandbox, ['open', `${fixture.a}${path}`, '--wait', '--json'])
+      89 |   expect(open.stderr).toBe('')
+      90 |   expect(open.code).toBe(0)
+        at openFixture (/home/jamesgbest/Projects/breakpoint/feature-130-shot-a-page-with-no-background-comes-out/e2e/capture.spec.ts:87:55)
+        at /home/jamesgbest/Projects/breakpoint/feature-130-shot-a-page-with-no-background-comes-out/e2e/capture.spec.ts:254:21
+
+    Error Context: test-results/capture-breakpoint-shot-wr-5d820-at-its-CSS-viewport-untiled/error-context.md
+
+    Error Context: test-results/capture-breakpoint-shot-wr-5d820-at-its-CSS-viewport-untiled/error-context.md
+
+  3) e2e/capture.spec.ts:272:5 › breakpoint shot --all writes a labelled composite to the temp directory 
+
+    Error: expect(received).toBeCloseTo(expected, precision)
+
+    Expected: 2
+    Received: 3.200000047683716
+
+    Expected precision:    3
+    Expected difference: < 0.0005
+    Received difference:   1.2000000476837158
+
+      85 |     page = await launched.app.firstWindow()
+      86 |   }
+    > 87 |   expect(await page.evaluate(() => devicePixelRatio)).toBeCloseTo(DISPLAY_SCALE, 3)
+         |                                                       ^
+      88 |   const open = await runCli(sandbox, ['open', `${fixture.a}${path}`, '--wait', '--json'])
+      89 |   expect(open.stderr).toBe('')
+      90 |   expect(open.code).toBe(0)
+        at openFixture (/home/jamesgbest/Projects/breakpoint/feature-130-shot-a-page-with-no-background-comes-out/e2e/capture.spec.ts:87:55)
+        at /home/jamesgbest/Projects/breakpoint/feature-130-shot-a-page-with-no-background-comes-out/e2e/capture.spec.ts:273:21
+
+    Error Context: test-results/capture-breakpoint-shot----60f80-osite-to-the-temp-directory/error-context.md
+
+    Error Context: test-results/capture-breakpoint-shot----60f80-osite-to-the-temp-directory/error-context.md
+
+  4) e2e/capture.spec.ts:305:5 › breakpoint shot refuses a pane not wholly in the window, exiting 2 
+
+    Error: expect(received).toBeCloseTo(expected, precision)
+
+    Expected: 2
+    Received: 3.200000047683716
+
+    Expected precision:    3
+    Expected difference: < 0.0005
+    Received difference:   1.2000000476837158
+
+      85 |     page = await launched.app.firstWindow()
+      86 |   }
+    > 87 |   expect(await page.evaluate(() => devicePixelRatio)).toBeCloseTo(DISPLAY_SCALE, 3)
+         |                                                       ^
+      88 |   const open = await runCli(sandbox, ['open', `${fixture.a}${path}`, '--wait', '--json'])
+      89 |   expect(open.stderr).toBe('')
+      90 |   expect(open.code).toBe(0)
+        at openFixture (/home/jamesgbest/Projects/breakpoint/feature-130-shot-a-page-with-no-background-comes-out/e2e/capture.spec.ts:87:55)
+        at /home/jamesgbest/Projects/breakpoint/feature-130-shot-a-page-with-no-background-comes-out/e2e/capture.spec.ts:306:27
+
+    Error Context: test-results/capture-breakpoint-shot-re-1de14-lly-in-the-window-exiting-2/error-context.md
+
+    Error Context: test-results/capture-breakpoint-shot-re-1de14-lly-in-the-window-exiting-2/error-context.md
+
+  5) e2e/capture.spec.ts:333:5 › the pane header copies a pane to the clipboard, and Reveal shows its file 
+
+    Error: expect(received).toBeCloseTo(expected, precision)
+
+    Expected: 2
+    Received: 3.200000047683716
+
+    Expected precision:    3
+    Expected difference: < 0.0005
+    Received difference:   1.2000000476837158
+
+      85 |     page = await launched.app.firstWindow()
+      86 |   }
+    > 87 |   expect(await page.evaluate(() => devicePixelRatio)).toBeCloseTo(DISPLAY_SCALE, 3)
+         |                                                       ^
+      88 |   const open = await runCli(sandbox, ['open', `${fixture.a}${path}`, '--wait', '--json'])
+      89 |   expect(open.stderr).toBe('')
+      90 |   expect(open.code).toBe(0)
+        at openFixture (/home/jamesgbest/Projects/breakpoint/feature-130-shot-a-page-with-no-background-comes-out/e2e/capture.spec.ts:87:55)
+        at /home/jamesgbest/Projects/breakpoint/feature-130-shot-a-page-with-no-background-comes-out/e2e/capture.spec.ts:334:20
+
+    Error Context: test-results/capture-the-pane-header-co-a40fb-d-and-Reveal-shows-its-file/error-context.md
+
+    Error Context: test-results/capture-the-pane-header-co-a40fb-d-and-Reveal-shows-its-file/error-context.md
+
+  6) e2e/capture.spec.ts:377:5 › Reveal reports a file manager failure even when the PNG exists ────
+
+    Error: expect(received).toBeCloseTo(expected, precision)
+
+    Expected: 2
+    Received: 3.200000047683716
+
+    Expected precision:    3
+    Expected difference: < 0.0005
+    Received difference:   1.2000000476837158
+
+      85 |     page = await launched.app.firstWindow()
+      86 |   }
+    > 87 |   expect(await page.evaluate(() => devicePixelRatio)).toBeCloseTo(DISPLAY_SCALE, 3)
+         |                                                       ^
+      88 |   const open = await runCli(sandbox, ['open', `${fixture.a}${path}`, '--wait', '--json'])
+      89 |   expect(open.stderr).toBe('')
+      90 |   expect(open.code).toBe(0)
+        at openFixture (/home/jamesgbest/Projects/breakpoint/feature-130-shot-a-page-with-no-background-comes-out/e2e/capture.spec.ts:87:55)
+        at /home/jamesgbest/Projects/breakpoint/feature-130-shot-a-page-with-no-background-comes-out/e2e/capture.spec.ts:378:20
+
+    Error Context: test-results/capture-Reveal-reports-a-f-1e9b7-re-even-when-the-PNG-exists/error-context.md
+
+    Error Context: test-results/capture-Reveal-reports-a-f-1e9b7-re-even-when-the-PNG-exists/error-context.md
+
+  7) e2e/capture.spec.ts:397:5 › ⌘⇧S copies the composite to the clipboard through the menu ────────
+
+    Error: expect(received).toBeCloseTo(expected, precision)
+
+    Expected: 2
+    Received: 3.200000047683716
+
+    Expected precision:    3
+    Expected difference: < 0.0005
+    Received difference:   1.2000000476837158
+
+      85 |     page = await launched.app.firstWindow()
+      86 |   }
+    > 87 |   expect(await page.evaluate(() => devicePixelRatio)).toBeCloseTo(DISPLAY_SCALE, 3)
+         |                                                       ^
+      88 |   const open = await runCli(sandbox, ['open', `${fixture.a}${path}`, '--wait', '--json'])
+      89 |   expect(open.stderr).toBe('')
+      90 |   expect(open.code).toBe(0)
+        at openFixture (/home/jamesgbest/Projects/breakpoint/feature-130-shot-a-page-with-no-background-comes-out/e2e/capture.spec.ts:87:55)
+        at /home/jamesgbest/Projects/breakpoint/feature-130-shot-a-page-with-no-background-comes-out/e2e/capture.spec.ts:398:20
+
+    Error Context: test-results/capture-⌘⇧S-copies-the-com-dd159--clipboard-through-the-menu/error-context.md
+
+    Error Context: test-results/capture-⌘⇧S-copies-the-com-dd159--clipboard-through-the-menu/error-context.md
+
+  8) e2e/capture.spec.ts:481:5 › a page declaring color-scheme: dark with no background shoots on the dark canvas 
+
+    Error: expect(received).toBeCloseTo(expected, precision)
+
+    Expected: 2
+    Received: 3.200000047683716
+
+    Expected precision:    3
+    Expected difference: < 0.0005
+    Received difference:   1.2000000476837158
+
+      85 |     page = await launched.app.firstWindow()
+      86 |   }
+    > 87 |   expect(await page.evaluate(() => devicePixelRatio)).toBeCloseTo(DISPLAY_SCALE, 3)
+         |                                                       ^
+      88 |   const open = await runCli(sandbox, ['open', `${fixture.a}${path}`, '--wait', '--json'])
+      89 |   expect(open.stderr).toBe('')
+      90 |   expect(open.code).toBe(0)
+        at openFixture (/home/jamesgbest/Projects/breakpoint/feature-130-shot-a-page-with-no-background-comes-out/e2e/capture.spec.ts:87:55)
+        at /home/jamesgbest/Projects/breakpoint/feature-130-shot-a-page-with-no-background-comes-out/e2e/capture.spec.ts:482:21
+
+    Error Context: test-results/capture-a-page-declaring-c-81060-d-shoots-on-the-dark-canvas/error-context.md
+
+    Error Context: test-results/capture-a-page-declaring-c-81060-d-shoots-on-the-dark-canvas/error-context.md
+
+  8 failed
+    e2e/capture.spec.ts:233:5 › a pane not wholly in the window is refused, not stretched ──────────
+    e2e/capture.spec.ts:253:5 › breakpoint shot writes a @3x pane at its CSS viewport, untiled ─────
+    e2e/capture.spec.ts:272:5 › breakpoint shot --all writes a labelled composite to the temp directory 
+    e2e/capture.spec.ts:305:5 › breakpoint shot refuses a pane not wholly in the window, exiting 2 ─
+    e2e/capture.spec.ts:333:5 › the pane header copies a pane to the clipboard, and Reveal shows its file 
+    e2e/capture.spec.ts:377:5 › Reveal reports a file manager failure even when the PNG exists ─────
+    e2e/capture.spec.ts:397:5 › ⌘⇧S copies the composite to the clipboard through the menu ─────────
+    e2e/capture.spec.ts:481:5 › a page declaring color-scheme: dark with no background shoots on the dark canvas 
+  2 passed (8.8s)

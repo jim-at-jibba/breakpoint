@@ -1,0 +1,24 @@
+[bare] shot --pane exit=0 {"path":"/home/jamesgbest/.local/state/factory/jim-at-jibba-breakpoint/130/proof/evidence/bare-pane.png","target":"6468d944-a97f-4050-9a6a-e08fb4c6b5ee","width":390,"height":844,"scale":1,"panes":[{"pane":"6468d944-a97f-4050-9a6a-e08fb4c6b5ee","name":"Mobile","width":390,"height":844,"dpr":3}]}
+[bare] shot --all exit=0
+[bare] single pane PNG: 390x844 colorType=2 (RGB, no alpha channel) minAlpha(sampled)=255
+[bare] single pane pixel (4,4)=255,255,255 centre=255,255,255 bottom-right=255,255,255
+[bare] composite PNG: 1279x616 colorType=2 minAlpha(sampled)=255
+[bare] composite pane "Mobile" centre pixel=255,255,255
+[bare] composite pane "Tablet" centre pixel=255,255,255
+[bare] composite pane "Desktop" centre pixel=255,255,255
+[dark] shot --pane exit=0 {"path":"/home/jamesgbest/.local/state/factory/jim-at-jibba-breakpoint/130/proof/evidence/dark-pane.png","target":"55fd6009-e82d-40bd-b0a9-221955295cd9","width":390,"height":844,"scale":1,"panes":[{"pane":"55fd6009-e82d-40bd-b0a9-221955295cd9","name":"Mobile","width":390,"height":844,"dpr":3}]}
+[dark] shot --all exit=0
+[dark] single pane PNG: 390x844 colorType=2 (RGB, no alpha channel) minAlpha(sampled)=255
+[dark] single pane pixel (4,4)=18,18,18 centre=18,18,18 bottom-right=18,18,18
+[dark] composite PNG: 1279x616 colorType=2 minAlpha(sampled)=255
+[dark] composite pane "Mobile" centre pixel=18,18,18
+[dark] composite pane "Tablet" centre pixel=18,18,18
+[dark] composite pane "Desktop" centre pixel=18,18,18
+[own] shot --pane exit=0 {"path":"/home/jamesgbest/.local/state/factory/jim-at-jibba-breakpoint/130/proof/evidence/own-pane.png","target":"928aab7d-9206-4129-86e4-481cfec06e94","width":390,"height":844,"scale":1,"panes":[{"pane":"928aab7d-9206-4129-86e4-481cfec06e94","name":"Mobile","width":390,"height":844,"dpr":3}]}
+[own] shot --all exit=0
+[own] single pane PNG: 390x844 colorType=2 (RGB, no alpha channel) minAlpha(sampled)=255
+[own] single pane pixel (4,4)=51,102,153 centre=51,102,153 bottom-right=51,102,153
+[own] composite PNG: 1279x616 colorType=2 minAlpha(sampled)=255
+[own] composite pane "Mobile" centre pixel=51,102,153
+[own] composite pane "Tablet" centre pixel=51,102,153
+[own] composite pane "Desktop" centre pixel=51,102,153
