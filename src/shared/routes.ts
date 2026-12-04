@@ -10,6 +10,7 @@
  */
 
 import type { CertificateKey, CertificateState } from './certificates'
+import type { AssertCleanResult } from './assert-clean'
 import type { Evaluation, Expansion } from './console'
 import type { ConsoleDisplay } from './console-floor'
 import type { EmulationChanges } from './emulation'
@@ -52,6 +53,7 @@ export const ROUTE_NAMES = [
   'panes.rotate',
   'panes.setEmulation',
   'presets.list',
+  'project.assertClean',
   'project.back',
   'project.forward',
   'project.list',
@@ -253,6 +255,19 @@ export interface RouteSignatures {
    */
   'presets.list': { params: undefined; payload: { presets: Preset[] } }
   /**
+   * The agent's single "done?" gate (#112). Runs a fresh `layout.check` in every pane, then
+   * reads the log after `since` — or within `within` ms of now — for errors and failed
+   * requests, and answers `clean: true` only when there is none of the three. "Since"
+   * narrows the log alone: a finding is what the panes show now, so one older than the
+   * cursor still fails, and an error older than it does not (#110, decision 17).
+   *
+   * Errors and failed requests are grouped by what was said, capped at `LOG_GROUPS_CAP`
+   * groups each with the rest counted in `truncated`, unless `all` is true, which lifts the
+   * check's cap too. Writes what the check writes. Nothing open is `PROJECT_NOT_OPEN`, and a
+   * `.breakpoint.json` this build will not use is `CONFIG_UNREADABLE`.
+   */
+  'project.assertClean': { params: AssertCleanRequest; payload: AssertCleanResult }
+  /**
    * Steps every pane of the open project back one entry through its own history. There
    * is no project history: each pane takes its own step, and a pane with nothing behind
    * it stays where it is while the others move. Nothing open is `PROJECT_NOT_OPEN`.
@@ -388,6 +403,16 @@ export interface EvaluationRequest {
 /** Which pane to check, every pane when none is named; and whether to lift the cap. */
 export interface CheckRequest {
   pane?: string
+  all?: boolean
+}
+
+/**
+ * Where the log is read from, as `log.read` takes it; the whole log when neither is given.
+ * And whether to lift the caps on findings, errors and failed requests.
+ */
+export interface AssertCleanRequest {
+  since?: number
+  within?: number
   all?: boolean
 }
 

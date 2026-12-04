@@ -1,4 +1,5 @@
 import { resolve } from 'node:path'
+import type { AssertCleanResult, ProblemSummary } from './assert-clean'
 import { focusedPaneOf } from './canvas'
 import { describeCertificateTrustReason, type CertificateState } from './certificates'
 import {
@@ -38,7 +39,7 @@ interface CliCommandInput {
   argument: string | undefined
   cwd: string
   values: ReadonlyMap<string, readonly string[]>
-  /** `--verbose`, for the one command whose params it changes: `check` lifts its cap. */
+  /** `--verbose`, for the commands whose params it changes: `check` and `assert-clean` lift their caps. */
   verbose: boolean
 }
 
@@ -263,6 +264,19 @@ export const CLI_COMMANDS: readonly CliCommandSpec[] = [
     exitCode: (data) => (((data as Partial<CheckResult> | undefined)?.findings ?? 0) > 0 ? 1 : 0)
   },
   {
+    name: 'assert-clean',
+    route: 'project.assertClean',
+    summary: `Run the layout checks, then exit 1 on any finding, or any error or failed request since a cursor; never launches the app`,
+    flags: [SINCE_FLAG],
+    launches: false,
+    blocksFor: () => CHECK_PANE_TIMEOUT_MS,
+    parseParams: parseAssertCleanParams,
+    render: renderAssertClean,
+    // Anything but an explicit clean is a failure: a gate that passes on a payload it could
+    // not read is no gate.
+    exitCode: (data) => ((data as Partial<AssertCleanResult> | undefined)?.clean === true ? 0 : 1)
+  },
+  {
     name: 'quit',
     route: 'app.quit',
     summary: 'Shut the app down cleanly, releasing the single-instance lock',
@@ -323,6 +337,23 @@ function parseCheckParams({
   }
   if (verbose) params.all = true
   return { ok: true, value: params }
+}
+
+/**
+ * Where to read the log from, which is required: a gate with no cursor would fail on every
+ * error the log has ever held. A cursor or a duration, as `logs` takes it.
+ */
+function parseAssertCleanParams({
+  values,
+  verbose
+}: CliCommandInput): ParsedValue<RouteParams<'project.assertClean'>> {
+  const raw = values.get(SINCE_FLAG.name)?.at(-1)
+  if (raw === undefined) {
+    return { ok: false, message: `assert-clean needs --since ${SINCE_FLAG.placeholder}` }
+  }
+  const since = parseSince(raw)
+  if (!since.ok) return since
+  return { ok: true, value: { ...since.value, ...(verbose ? { all: true } : {}) } }
 }
 
 /** A whole number of milliseconds; the route's default stands when it is not given. */
@@ -386,6 +417,26 @@ const FINDING_LABELS: Readonly<Record<FindingGroup['kind'], string>> = {
  */
 function renderCheck(data: unknown): string {
   const result = data as Partial<CheckResult> | undefined
+  const lines = describeCheck(result)
+  const findings = result?.findings ?? 0
+  const across = describeChecked(result)
+  lines.push(
+    findings === 0
+      ? `No findings in ${across}.`
+      : `${findings} ${findings === 1 ? 'finding' : 'findings'} in ${across}.`
+  )
+  lines.push(`Cursor ${result?.cursor ?? 0}`)
+  return lines.join('\n')
+}
+
+/** How many panes a check reached, as a phrase: `3 panes`. */
+function describeChecked(result: Partial<CheckResult> | undefined): string {
+  const checked = (result?.panes ?? []).filter((pane) => pane.outcome !== 'skipped').length
+  return `${checked} ${checked === 1 ? 'pane' : 'panes'}`
+}
+
+/** A check's groups, what the cap left out, and the panes incomplete or skipped. */
+function describeCheck(result: Partial<CheckResult> | undefined): string[] {
   const groups = result?.groups ?? []
   const panes = result?.panes ?? []
   const lines: string[] = []
@@ -410,14 +461,66 @@ function renderCheck(data: unknown): string {
     }
     if (pane.outcome === 'skipped') lines.push(`skipped ${pane.name}: ${pane.reason}`)
   }
-  const checked = panes.filter((pane) => pane.outcome !== 'skipped').length
-  const findings = result?.findings ?? 0
-  const across = `${checked} ${checked === 1 ? 'pane' : 'panes'}`
-  lines.push(
-    findings === 0
-      ? `No findings in ${across}.`
-      : `${findings} ${findings === 1 ? 'finding' : 'findings'} in ${across}.`
-  )
+  return lines
+}
+
+/** `3 errors`, `1 failed request`. */
+function counted(count: number, noun: string): string {
+  return `${count} ${count === 1 ? noun : `${noun}s`}`
+}
+
+/**
+ * One line per group of errors or failed requests: what was said, the URL a request asked
+ * for, then each pane it was said in with how many times. Page text, so printed and never
+ * interpreted.
+ */
+function describeProblems(label: string, summary: ProblemSummary | undefined): string[] {
+  if (!summary || summary.count === 0) return []
+  const lines = [`${label}:`]
+  for (const group of summary.groups) {
+    const where = group.panes
+      .map((pane) => (pane.count > 1 ? `${pane.name} ×${pane.count}` : pane.name))
+      .join(', ')
+    const url = group.url ? `  ${printable(group.url)}` : ''
+    lines.push(`  ${printable(group.text)}${url}  ${where}  [${group.cursor}]`)
+  }
+  if (summary.truncated > 0) {
+    lines.push(`  … and ${summary.truncated} more: --verbose lists every one`)
+  }
+  return lines
+}
+
+/**
+ * Findings, then errors, then failed requests, each grouped; then one line saying whether
+ * the slate is clean and, if not, what is on it. The cursor last, for the next `--since`.
+ */
+function renderAssertClean(data: unknown): string {
+  const result = data as Partial<AssertCleanResult> | undefined
+  const findings = result?.check?.findings ?? 0
+  const errors = result?.errors?.count ?? 0
+  const failed = result?.failedRequests?.count ?? 0
+  const window =
+    result?.since === null || result?.since === undefined
+      ? 'in that window'
+      : `since cursor ${result.since}`
+  const lines: string[] = []
+  lines.push(...describeCheck(result?.check))
+  lines.push(...describeProblems(`Errors ${window}`, result?.errors))
+  lines.push(...describeProblems(`Failed requests ${window}`, result?.failedRequests))
+  if (result?.droppedBefore !== undefined) {
+    lines.push(`Entries before cursor ${result.droppedBefore} were evicted and were not read.`)
+  }
+  const across = describeChecked(result?.check)
+  if (result?.clean === true) {
+    lines.push(`Clean: no findings in ${across}, and no errors or failed requests ${window}.`)
+  } else {
+    const failing = [
+      ...(findings > 0 ? [counted(findings, 'finding')] : []),
+      ...(errors > 0 ? [counted(errors, 'error')] : []),
+      ...(failed > 0 ? [counted(failed, 'failed request')] : [])
+    ]
+    lines.push(`Not clean: ${failing.length > 0 ? failing.join(', ') : 'nothing could be read'}.`)
+  }
   lines.push(`Cursor ${result?.cursor ?? 0}`)
   return lines.join('\n')
 }
@@ -752,7 +855,7 @@ export const EXIT_CODES: readonly ExitCodeSpec[] = [
   {
     code: 1,
     name: 'error or findings',
-    summary: 'An unexpected error, or `check` found something',
+    summary: 'An unexpected error, `check` found something, or `assert-clean` did not pass',
     status: 'used'
   },
   { code: 2, name: 'usage', summary: 'The arguments could not be parsed', status: 'used' },
@@ -962,6 +1065,8 @@ export function helpText(): string {
     '  breakpoint settle --timeout 30000',
     '  breakpoint check',
     '  breakpoint check --pane 4f1c --json',
+    '  breakpoint assert-clean --since 12',
+    '  breakpoint assert-clean --since 10m --json',
     '  breakpoint quit',
     ''
   ].join('\n')
