@@ -548,7 +548,7 @@ function PaneHeader({
         data-tier={PANE_HEADER_TIERS.indexOf(tier)}
         data-flashing={flash.flashing ? 'true' : undefined}
         // Everything the ladder took away is still here, which is what makes shedding it safe.
-        title={describePane(pane, errors, reasons)}
+        title={[describePane(pane, errors, reasons), message ?? copied].filter(Boolean).join('\n')}
       >
         <PaneTab pane={pane} index={index} carriesScheme={!tier.shows.scheme} theme={theme} />
         {tier.shows.name && (
