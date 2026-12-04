@@ -25,12 +25,14 @@ and capped, and the CLI waits on the connection for as long as the route may blo
 
 ## Consequences
 
-A request with no `webContentsId` is no pane's and is not counted. Requests a service worker
-makes on a page's behalf arrive that way, so a page behind a service worker can settle while
-its worker is still fetching. This was verified against the built app on #95: with a real
-registered worker controlling the pane and holding a 6 s fetch of its own, `settle` returned
-in about 41 ms while the server had not yet answered the worker. #97 tracks attributing those
-requests to the panes a worker controls.
+A service worker's requests carry no `webContentsId`. Found on #95: with a real registered
+worker controlling the pane and holding a 6 s fetch of its own, `settle` returned in about
+41 ms while the server had not yet answered the worker. Since #97 such a request is counted
+by its `initiatorOrigin` instead, against every pane in its session whose top-level page
+is on that origin. A same-origin pane outside the worker's scope also waits for it. That is the
+safe side for `settle` to err on, and Electron gives no way to tell which worker, and so
+which scope, made the request. A request with neither an id nor an initiator is the
+browser's own and is still no pane's.
 
 `TIMEOUT` becomes a code the app can raise, not only the CLI: `project.settle` gives up with
 it, and its details name each unsettled pane and why.
