@@ -26,7 +26,8 @@ Each decision below names its number in #110. The ADRs carry the reasoning.
 - **7.3, 7.4** — decisions 3–6: `shot [--all | --pane M] [-o file.png] [--max N]`;
   `--full` and `--selector` wait for Phase 7. The **Composite** is the panes side by side,
   labelled in their pane colours, 1,280 px on the long side. Without `-o` the file goes to
-  `$TMPDIR/breakpoint/<project>/`, never the repo. A screenshot is not a Change.
+  `$TMPDIR/breakpoint/<project>/`, never the repo. In-app captures copy the image and write
+  the same temp file (§6.7). A screenshot is not a Change.
 - **7.6, 11 Phase 4** — decisions 7–8: two checks only, the P0 pair. Against the viewport only
   horizontal overflow counts; against an ancestor, both axes, and only when it clips.
   [ADR-0034](adr/0034-off-screen-and-descendants-are-not-findings.md)
@@ -279,6 +280,10 @@ C5 is P0 because agents need file paths, not bundle offsets.
 
 S2 is P0 because it is the agent's cheapest visual check.
 
+In Phase 4, “Screenshot pane” in the pane header menu captures one pane; ⌘⇧S captures the
+Composite. Both copy the image to the clipboard, write the same temp file as `shot` (§7.3)
+and briefly show “Copied · Reveal” in the toolbar.
+
 ## 7. Agent integration
 
 ### 7.1 Principles
@@ -296,7 +301,7 @@ S2 is P0 because it is the agent's cheapest visual check.
 | Surface | Purpose | Pri |
 |---|---|---|
 | **CLI** | The primary surface. Launches the app and exposes every tool as a shell command with JSON output. Works for any harness with a shell (Claude Code, Codex and others), for scripts and hooks, and for humans. No configuration step | P0 |
-| **Agent guide** | `breakpoint agent-guide` prints a short, token-lean usage guide. "Set up for agents" offers to add it to the project's agent rules file or install it as a skill | P0 |
+| **Agent guide** | `breakpoint agent-guide` prints the static §7.4 loop in under 60 lines, mirrored on a Docs page. “Set up for agents” (rules-file or skill installation) is deferred | P0 |
 | **MCP server** | Same tools, typed. Streamable HTTP on `127.0.0.1` with a bearer token, plus `breakpoint mcp` as a stdio shim. For harnesses without a shell, or where typed tools are preferred | P1 |
 | **Send to agent** | Context packets from the UI (7.5) | P0 |
 | **Embedded terminal** | Run the agent CLI inside the window (T1) | P1 |
@@ -426,7 +431,7 @@ Deterministic detectors that run in each pane and report findings as data. This 
 | Content hidden in one pane but visible in others | Cross-pane visibility diff for the same locator | P1 |
 | Images rendered far larger or smaller than intrinsic size | Natural size against box and DPR | P2 |
 
-Each finding carries pane, locator, box, a one-line description and a stable ID so `get_changes` can report it as resolved. Findings also appear in a **Layout** tab in the panel for the developer, with click-to-highlight.
+Each finding carries pane, locator, box, a one-line description and a stable ID so `get_changes` can report it as resolved. The **Layout** tab beside Console has a count badge and a refresh button that runs a check. It groups findings by kind and locator with a chip per affected pane. Clicking a group shows the transient inspect highlight in each affected pane.
 
 The rules the P0 pair follow:
 
