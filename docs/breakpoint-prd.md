@@ -1,8 +1,8 @@
 # PRD: Breakpoint — a multi-viewport dev browser for developers and their coding agents
 
 **Working title:** Breakpoint
-**Status:** Draft v0.8 (Phase 0 spike answered; Phases 1 and 3 grilled)
-**Date:** 19 September 2026
+**Status:** Draft v0.9 (Phase 0 spike answered; Phases 1, 3 and 4 grilled)
+**Date:** 4 December 2026
 **Platform:** Electron
 **Reference products:** [Polypane](https://polypane.app/), [Sizzy](https://sizzy.co/), Responsively App
 
@@ -13,6 +13,47 @@
 Breakpoint is a desktop dev browser. You open a project and it renders your site in several viewports at once (mobile, tablet, laptop, desktop), keeps them in sync, and shows one console for every pane.
 
 It is also **agent-native**: everything a developer can see or do in the window, a coding agent can see or do through a local MCP server and CLI. The agent edits code, then uses Breakpoint to check real renders, real console output and real layout at every breakpoint, without spinning up its own headless browser. The developer watches the same panes the agent is looking at.
+
+### What changed in v0.9
+
+The Phase 4 grill (#110) settled capture and checks; spike #2 settled how a pane is captured.
+Each decision below names its number in #110. The ADRs carry the reasoning.
+
+- **6.7 S1–S2, 7.3, 11 Phase 4** — decisions 1–2: a pane is captured with its guest's own
+  `capturePage()`, not CDP, and a screenshot is one image px per CSS px whatever the pane's
+  DPR. A pane rasters at the display's scale, so there is no native-DPR option.
+  [ADR-0031](adr/0031-a-pane-is-captured-from-its-own-surface.md)
+- **7.3, 7.4** — decisions 3–6: `shot [--all | --pane M] [-o file.png] [--max N]`;
+  `--full` and `--selector` wait for Phase 7. The **Composite** is the panes side by side,
+  labelled in their pane colours, 1,280 px on the long side. Without `-o` the file goes to
+  `$TMPDIR/breakpoint/<project>/`, never the repo. A screenshot is not a Change.
+- **7.6, 11 Phase 4** — decisions 7–8: two checks only, the P0 pair. Against the viewport only
+  horizontal overflow counts; against an ancestor, both axes, and only when it clips.
+  [ADR-0034](adr/0034-off-screen-and-descendants-are-not-findings.md)
+- **7.6, 12 item 6** — decisions 9–11: off-screen elements and descendants of an offender are
+  not findings; `data-breakpoint-ignore` and `layout.ignore` skip an element and everything
+  inside it. No severity levels.
+  [ADR-0034](adr/0034-off-screen-and-descendants-are-not-findings.md)
+- **7.6** — decision 12: a **Finding** is known by its kind, its pane and its locator, and its
+  stable ID is a hash of the three. [ADR-0033](adr/0033-a-finding-is-known-by-kind-pane-and-locator.md)
+- **7.4, 7.6** — decisions 13–15: checks run on demand, never on load or HMR, and do not
+  settle first. Each run logs `layout.found` and `layout.resolved` against the previous run.
+  Output groups by kind and locator, capped at 20 with `truncated`.
+  [ADR-0032](adr/0032-checks-run-on-demand-and-resolved-is-worked-out-between-runs.md)
+- **7.3, 7.4** — decisions 16–18: `check` and `assert-clean` never launch the app and exit 3
+  when it is not running, so a hook can treat 3 as a pass. `assert-clean --since C` runs a
+  fresh check: "since" narrows the log, never the findings. Exit 1 is findings or a failed
+  assertion; `shot` never exits 1.
+  [ADR-0032](adr/0032-checks-run-on-demand-and-resolved-is-worked-out-between-runs.md)
+- **7.5, 11 Phase 4** — decisions 19–20: the Layout tab sits beside Console. A **Packet** is
+  copied as Markdown from three sources only, a console entry, a finding or a pane header, and
+  only to the clipboard. Elements, failed requests, terminal delivery and `context pop` wait
+  for Phases 6 and 7.
+- **7.2, 11 Phase 4** — decisions 21–23: `agent-guide` is static text under 60 lines and is
+  mirrored on a Docs page; "Set up for agents" is deferred. The exit check is a seeded
+  `/overflow` page in `test-apps/next-app`, run as a `factory prove` plan.
+
+`CONTEXT.md` gains **Finding**, **Composite** and **Packet**.
 
 ### What changed in v0.8
 
@@ -289,14 +330,15 @@ breakpoint changes --since <cursor>
 breakpoint reload [--hard] | back | forward [--wait]   # `open <url>` is navigation
 breakpoint settle [--timeout 10s]               # simple heuristic first
 # Phase 4
-breakpoint shot [--all | --pane M] [--selector …] [--full] [-o file.png]
-breakpoint check [--pane M] [--selector …]      # layout findings
-breakpoint assert-clean --since <cursor>
+breakpoint shot [--all | --pane M] [-o file.png] [--max N]   # CSS px; path printed
+breakpoint check [--pane M]                     # layout findings, on demand
+breakpoint assert-clean --since <cursor>        # fresh check + log since cursor
 breakpoint agent-guide
 # Phase 6 and later
 breakpoint click|type|press|scroll|hover …      # act tier
 breakpoint panes set … | emulate …              # act tier
 breakpoint eval --pane M '<expr>'               # evaluate tier
+breakpoint shot --full | --selector …          # S3
 breakpoint element <selector>
 breakpoint outline [--pane M]
 breakpoint network [--failed] [--since …]
@@ -305,9 +347,9 @@ breakpoint network [--failed] [--since …]
 **Conventions**
 
 - Human-readable output on a TTY; `--json` (automatic when piped) gives the same schema as the MCP tool result, including the new cursor.
-- Screenshots are written to a file and the path is printed, so harnesses that can read images do so by path and text-only ones skip them.
-- Exit codes: `0` success or clean, `1` findings or assertion failed, `2` usage error, `3` app not running or unreachable, `4` denied by permission tier, `5` paused by user.
-- `breakpoint check` and `assert-clean` are designed for non-AI use too: pre-push hooks, npm scripts, or a harness's post-edit hook.
+- Screenshots are written to a file and the path is printed (`path` in `--json`), so harnesses that can read images do so by path and text-only ones skip them. Without `-o` the file goes to `$TMPDIR/breakpoint/<project>/<timestamp>-<pane|all>.png`, never the repo. They are CSS pixels, one image px per CSS px whatever the pane's DPR ([ADR-0031](adr/0031-a-pane-is-captured-from-its-own-surface.md)), and `shot` writes nothing to the event log.
+- Exit codes: `0` success or clean, `1` findings or assertion failed, `2` usage error, `3` app not running or unreachable, `4` denied by permission tier, `5` paused by user. `shot` exits 0, 2 or 3, never 1; with `--json`, an exit of 1 still prints the full result.
+- `breakpoint check` and `assert-clean` are designed for non-AI use too: pre-push hooks, npm scripts, or a harness's post-edit hook. They never launch the app and exit `3` when it is not running, so a hook that treats `3` as a pass never blocks a commit while Breakpoint is closed. They check what the panes show now.
 - `--help` is short and example-led. The agent guide is under 60 lines.
 
 **Permissions.** Until Phase 6 there is one switch: "Allow CLI access", off by default, prompting once the first time a command is refused. It covers everything shipped before then, all of which is read-only apart from navigation and reload, and those are held to the project's origin allow-list from the start. The three-tier model (Observe, Act, Evaluate in 7.7) arrives in Phase 6 together with the first commands that need it; a denied command exits `4` and says which toggle is off. Tier toggles live in user-level app settings only. They are never read from `.breakpoint.json`, so cloning a repo cannot grant an agent control of the browser.
@@ -323,11 +365,11 @@ Tool names below are the MCP names; the CLI equivalents are listed in 7.3.
 | `get_state()` | Project, URL, panes (id, name, size, DPR, scheme, session), sync settings, latest cursor |
 | `get_console({ pane?, level?, since?, limit? })` | Deduped entries with pane list, repo-relative source location, trimmed stack |
 | `get_network({ pane?, failedOnly?, since? })` | Requests with status, timing and failure reason |
-| `get_changes({ since })` | Everything new since a cursor: errors, failed requests, navigations, reloads, layout findings, resolved findings |
-| `check_layout({ pane?, selector? })` | Structured layout findings per pane (7.6) |
+| `get_changes({ since })` | Everything new since a cursor: errors, failed requests, navigations, reloads, layout findings, resolved findings. Findings are logged only when a check runs ([ADR-0032](adr/0032-checks-run-on-demand-and-resolved-is-worked-out-between-runs.md)) |
+| `check_layout({ pane? })` | Runs the layout checks now, in every pane or one, and returns findings grouped by kind and locator (7.6). `selector` waits for Phase 7 |
 | `get_element({ selector })` | Per pane: exists, visible, box, overflow state, key computed styles, text |
 | `get_page_outline({ pane })` | Compact accessibility-tree outline: landmarks, headings, interactive elements with locators |
-| `screenshot({ pane? , all?, selector?, fullPage?, maxSize? })` | Image, downscaled by default. `all` returns one labelled composite. `selector` returns that element cropped from every pane side by side |
+| `screenshot({ pane? , all?, selector?, fullPage?, maxSize? })` | Image in CSS pixels, downscaled by default. `all` returns one labelled composite. `selector` returns that element cropped from every pane side by side. `selector` and `fullPage` are Phase 7 |
 
 **Act** (separate toggle, off by default)
 
@@ -349,7 +391,7 @@ Tool names below are the MCP names; the CLI equivalents are listed in 7.3.
 | Tool | Notes |
 |---|---|
 | `baseline({ name })`, `compare({ name })` | Per-pane screenshots stored, then pixel-diffed; returns changed regions and percentages per pane, with a diff image on request |
-| `assert_clean({ since })` | Pass or fail: no new errors, failed requests or layout findings since the cursor |
+| `assert_clean({ since })` | Pass or fail: no errors or failed requests since the cursor, and no layout finding now. Runs a fresh check; "since" narrows the log, never the findings. Ships in Phase 4 as `assert-clean` |
 
 The intended agent loop, in CLI form: `breakpoint . --wait --json` → edit code → `breakpoint settle` → `breakpoint changes --since $CURSOR` → `breakpoint check` → `breakpoint shot --all` only if needed → done when `breakpoint assert-clean` exits `0`.
 
@@ -365,11 +407,13 @@ Right-click a console entry, an element, a failed request or a pane header and c
 
 Delivery, in order of preference: pasted as a prompt into the focused embedded terminal, queued for pickup (`breakpoint context pop`, or `get_pending_context()` over MCP), or copied to the clipboard as Markdown with image paths. With agent access off, only the clipboard option is shown, labelled "Copy as Markdown".
 
+Phase 4 ships the clipboard only, from three sources: a console entry, a layout finding and a pane header. A finding's packet carries each affected pane's box. Packets from an element or a failed request, terminal delivery and the queue wait for Phases 6 and 7, and the computed-style difference waits for inspect mode.
+
 P2: map an element to its component source file when the project's dev build exposes it (for example via a source-location Babel or SWC plugin). React 19 no longer exposes this by default, so it needs opt-in tooling.
 
 ### 7.6 Layout checks
 
-Deterministic detectors that run in each pane and report findings as data. This is what lets an agent find responsive bugs without vision.
+Deterministic detectors that run in each pane and report findings as data. This is what lets an agent find responsive bugs without vision. Phase 4 ships the two P0 checks; the rest wait for Phase 7.
 
 | Finding | Detection | Pri |
 |---|---|---|
@@ -383,6 +427,13 @@ Deterministic detectors that run in each pane and report findings as data. This 
 | Images rendered far larger or smaller than intrinsic size | Natural size against box and DPR | P2 |
 
 Each finding carries pane, locator, box, a one-line description and a stable ID so `get_changes` can report it as resolved. Findings also appear in a **Layout** tab in the panel for the developer, with click-to-highlight.
+
+The rules the P0 pair follow:
+
+- **What counts** ([ADR-0034](adr/0034-off-screen-and-descendants-are-not-findings.md)). Against the viewport, only horizontal overflow; a page overflow names up to 3 of the widest offenders. Against an ancestor, both axes, but only when it clips (`overflow: hidden | clip`); `scroll` and `auto` are deliberate scroll areas. An element with no overlap with the viewport, `display: none`, `visibility: hidden` or zero size is skipped. Only the outermost offender is reported. `data-breakpoint-ignore` on an element, or a selector in `layout.ignore` in `.breakpoint.json`, skips it and everything inside it. There are no severity levels.
+- **Identity** ([ADR-0033](adr/0033-a-finding-is-known-by-kind-pane-and-locator.md)). Kind + pane + locator, where the locator is `#id`, else `[data-testid=…]`, else the shortest unique CSS path. The stable ID is a hash of the three.
+- **When** ([ADR-0032](adr/0032-checks-run-on-demand-and-resolved-is-worked-out-between-runs.md)). On demand only: `check`, `assert-clean` and the Layout tab's refresh, never on load or HMR, and without settling first. Each run writes `layout.found` and `layout.resolved` worked out against the previous run. A crashed or still-loading pane is reported `skipped` with a reason.
+- **Size** (§10). Output groups by kind and locator with the panes affected and each pane's overflow in px, capped at 20 with an explicit `truncated: n`; `--verbose` lifts the cap.
 
 ### 7.7 Human in the loop
 
@@ -567,11 +618,11 @@ This keeps the CLI from becoming a project of its own, and makes it the test har
 | **1. Panes and projects** (1.5 weeks) | Foundations above, PaneHost, emulation, presets, layouts, projects, certs | `breakpoint .`, `open`, `state`, `quit`, `--wait`, `--no-launch`, best-effort `--background`, `--json` | Three panes render localhost at 50% zoom with each pane's **rendered element size** matching its declared size × zoom, verified host-side, plus a hit test near a pane's bottom edge ([ADR-0004](adr/0004-pane-geometry-is-verified-host-side.md)); DPR and scheme correct; project restores; `breakpoint . --wait --json` from a terminal prints the pane set |
 | **2. Console** (1 week) | Console pipeline on the event log, source maps, console UI, filters, dedupe, REPL, DevTools button | `logs`, `changes` | A CORS error and a mobile-only exception appear with repo-relative paths, in the UI and in `breakpoint logs --errors --json` |
 | **3. Sync** (3 days) | Navigation and scroll sync, origin allow-list | `reload`, `back`, `forward`, `settle` (every pane ready, nothing in flight, 500 ms quiet) | Works on a Next.js app and a Vite SPA; `breakpoint open` moves all panes |
-| **4. Capture and checks** (1 week) | Pane and composite screenshots, P0 layout checks, Layout tab, "Copy as Markdown" context packets | `shot`, `check`, `assert-clean`, `agent-guide`, exit codes 0–3 | Claude Code in a terminal, with no MCP configured, fixes a seeded mobile overflow bug using only observe commands, navigation and one composite screenshot. `breakpoint check` works in a git hook |
+| **4. Capture and checks** (1 week) | Pane and composite screenshots in CSS pixels ([ADR-0031](adr/0031-a-pane-is-captured-from-its-own-surface.md)), the two P0 layout checks run on demand, Layout tab, "Copy as Markdown" packets from a console entry, a finding or a pane header | `shot` (no `--full` or `--selector`), `check`, `assert-clean`, `agent-guide`, exit codes 0–3 | A fresh Claude Code session in a terminal, with no MCP configured and only the app's `AGENTS.md` and `agent-guide`, fixes a seeded mobile overflow on `test-apps/next-app`'s `/overflow` page using only observe commands, navigation and at most one composite screenshot, judged from the commands it ran. A pre-commit hook running `breakpoint check` blocks the commit with the bug present and allows it once fixed |
 | **5. Polish** (1 week) | Shortcuts, settings, crash overlay, "Install command line tool", packaging, notarisation | None | Daily-driver quality on macOS |
 | **v1 ships here** | | | Roughly six weeks. Standalone-complete, and agent-usable for observe, navigate and verify |
 | **6. Agent control** | Input sync (N8) and its locator and dispatch path first, then act commands on top of it; three permission tiers; Agent tab, presence borders, stop control; "Send to agent" delivery to terminal and queue; hardened `--background` and `--headless` | `click`, `type`, `press`, `scroll`, `hover`, `panes set`, `emulate`, `eval`, `context pop`, exit codes 4–5 | An agent reproduces a bug that needs a form filled in, while the developer watches and can stop it with `Esc Esc` |
-| **7. Fast follows** | Sessions, inspect mode, network panel, terminal and processes, remaining layout checks, baseline and compare, palette, MCP server and stdio shim | `element`, `outline`, `network`, `baseline`, `compare`, `mcp` | |
+| **7. Fast follows** | Sessions, inspect mode, network panel, terminal and processes, remaining layout checks, full-page and element screenshots, baseline and compare, palette, MCP server and stdio shim | `element`, `outline`, `network`, `shot --full` and `--selector`, `baseline`, `compare`, `mcp` | |
 | **Later** | Agent workspace, component source mapping, throttling, breakpoint detection, HMR-aware `settle` | | |
 
 ### Deliberately deferred, and why
@@ -594,7 +645,7 @@ This keeps the CLI from becoming a project of its own, and makes it the test har
 | 3 | ~~Emulation overrides across cross-origin navigations and process swaps~~ **Answered:** overrides survive process swaps untouched ([ADR-0002](adr/0002-no-reapply-on-process-swap.md)). Note `innerWidth` is *not* sufficient evidence — it reports the emulated viewport whether or not it is rendered ([ADR-0004](adr/0004-pane-geometry-is-verified-host-side.md)) | | |
 | 4 | `Input.dispatch*` events land correctly in a CSS-scaled, emulated `<webview>` | Act tools and click sync | Dispatch via element-centre coordinates computed in page space; fall back to `element.click()` with a warning |
 | 5 | `settle` reliability across Vite, Next and Webpack HMR | The agent loop depends on it | v1 ships the simple heuristic (network idle plus log quiet). If it proves flaky, add an optional per-project hook into the dev server's HMR websocket |
-| 6 | Layout check false positives (carousels, intentional overflow, off-canvas menus) | Noise makes agents chase non-bugs | Ignore list in `.breakpoint.json`; `data-breakpoint-ignore`; severity levels |
+| 6 | Layout check false positives (carousels, intentional overflow, off-canvas menus) | Noise makes agents chase non-bugs | Ignore list in `.breakpoint.json` and `data-breakpoint-ignore` ship in Phase 4, with off-screen elements, scroll areas and descendants of an offender skipped; no severity levels ([ADR-0034](adr/0034-off-screen-and-descendants-are-not-findings.md)) |
 | 7 | Locator stability across breakpoints when DOM differs per viewport | Sync, `get_element`, packets | Locator fallback chain; report "no match in pane X" as data, which is itself useful |
 | 8 | CDP event volume with 6+ panes | Main-process responsiveness | Enable `Network` lazily; move CDP handling to a utility process |
 | 9 | Prompt injection via page content | Agent safety | Controls in 7.8; act tier off by default |

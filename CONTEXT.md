@@ -195,6 +195,35 @@ The position below which one window shows nothing. What Clear sets. It belongs t
 no read consults it, and the log is untouched by it.
 _Avoid_: clear, truncate, filter
 
+### Capture and checks
+
+**Finding**:
+One layout problem one check saw in one pane at its last run: an element overflowing the
+viewport horizontally or overflowing an ancestor that clips. Known by its kind, its pane and
+its element's locator, and its stable ID is a hash of the three, so the same bug in the same
+pane keeps its ID across runs ([ADR-0033](docs/adr/0033-a-finding-is-known-by-kind-pane-and-locator.md)).
+Its box and overflow are what it says, not what it is. Exists only because a check ran; found
+and resolved are worked out between runs ([ADR-0032](docs/adr/0032-checks-run-on-demand-and-resolved-is-worked-out-between-runs.md)).
+An element off-screen, inside another offender, in a scroll area or ignored is never one
+([ADR-0034](docs/adr/0034-off-screen-and-descendants-are-not-findings.md)). The same element
+overflowing at three widths is three findings, shown together as one bug.
+_Avoid_: issue, error, violation, warning, problem
+
+**Composite**:
+One image of every pane side by side, top-aligned, each labelled with its name, size and DPR
+in its pane colour, and downscaled to 1,280 px on the long side by default. The agent's
+cheapest picture of all widths at once, and confirmation rather than diagnosis: findings come
+first. Every pane in it is in CSS pixels ([ADR-0031](docs/adr/0031-a-pane-is-captured-from-its-own-surface.md)).
+Taking one is not a change.
+_Avoid_: montage, contact sheet, grid, collage, screenshot (unqualified — that may be one pane)
+
+**Packet**:
+A bug report built from something on screen — a console entry, a finding or a pane header — for
+pasting into an agent: what happened; where, as the URL and the panes affected and not, with
+size, DPR and scheme; a pane screenshot's path; and for a finding, each pane's box. Copied as
+Markdown. Delivery to a terminal or a queue is a later way of sending the same thing.
+_Avoid_: context, report, bundle, prompt, snippet
+
 ### State
 
 **Snapshot**:
