@@ -1,5 +1,6 @@
 import {
   chooseLocator,
+  OVERFLOW_TOLERANCE_PX,
   overflowPast,
   shortestUniquePath,
   type Axes,
@@ -23,7 +24,11 @@ import {
  *   Inside a `scroll` or `auto` ancestor nothing is reported: a scroll area is deliberate.
  *   `html` and `body` never bound anything: their overflow is the viewport's.
  * - `display: none` skips the element and everything in it; `visibility: hidden`, a zero
- *   size, or no overlap with the page skips the element alone.
+ *   size, or no overlap with the page skips the element alone. The one exception is an
+ *   element wholly past the edge the page scrolls towards — the right, or the left in a
+ *   right-to-left page — that is held to the viewport and neither fixed nor inside
+ *   something fixed: it widens the document, so it is reported `offscreen`, to be named
+ *   as an offender of the page overflow and nothing more (#131).
  * - A page whose `html`, or `body` where `html`'s overflow is visible, hides horizontal
  *   overflow does not scroll sideways, so its scroll width is reported as the viewport's.
  *   What it cuts off is an element overflowing the viewport instead.
@@ -46,6 +51,7 @@ export const LAYOUT_WORLD = '__breakpoint_layout'
 interface DetectorInput {
   ignore: readonly string[]
   maxCandidates: number
+  tolerance: number
 }
 
 /** What bounds descendants outside scroll areas: the viewport (null) or a clipping box. */
@@ -132,11 +138,24 @@ function detect(
     flow: Bound
     absolute: Bound
     parent: number | null
+    canWiden: boolean
   }
-  const stack: Visit[] = [{ element: root, flow: null, absolute: null, parent: null }]
+  const rootStyle = getComputedStyle(root)
+  const rtl = rootStyle.direction === 'rtl'
+  // The viewport takes body's overflow only when the root's is visible.
+  const viewportX =
+    rootStyle.overflowX === 'visible' && doc.body
+      ? getComputedStyle(doc.body).overflowX
+      : rootStyle.overflowX
+  const scrollWidth =
+    viewportX === 'hidden' || viewportX === 'clip' ? viewport.width : root.scrollWidth
+  const pageOverflows = scrollWidth - viewport.width > input.tolerance
+  const stack: Visit[] = [
+    { element: root, flow: null, absolute: null, parent: null, canWiden: pageOverflows }
+  ]
   let visited = 0
   while (stack.length > 0 && candidates.length < input.maxCandidates) {
-    const { element, flow, absolute, parent } = stack.pop()!
+    const { element, flow, absolute, parent, canWiden } = stack.pop()!
     visited += 1
     if (ignored(element)) continue
     const style = getComputedStyle(element)
@@ -144,17 +163,23 @@ function detect(
     const position = style.position
     const bound: Bound = position === 'fixed' ? null : position === 'absolute' ? absolute : flow
     let nearest = parent
+    const canWidenPage = canWiden && position !== 'fixed'
     const rect = element.getBoundingClientRect()
-    const shown =
+    const drawn =
       style.display !== 'contents' &&
       style.visibility !== 'hidden' &&
       rect.width > 0 &&
       rect.height > 0 &&
-      rect.right > 0 &&
-      rect.left < viewport.width &&
       rect.bottom > -scrollTop &&
       rect.top < pageHeight - scrollTop
-    if (shown && element !== root && element !== doc.body) {
+    const across = rect.right > 0 && rect.left < viewport.width
+    // Wholly past the edge the document scrolls towards, and able to widen it.
+    const offscreen =
+      canWidenPage &&
+      !across &&
+      bound === null &&
+      (rtl ? rect.right <= 0 : rect.left >= viewport.width)
+    if (drawn && (across || offscreen) && element !== root && element !== doc.body) {
       const box = { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
       const overflow =
         bound === null
@@ -166,7 +191,8 @@ function detect(
           locator: locate(element),
           box,
           container: bound === null ? null : bound.box,
-          axes: bound === null ? 'x' : bound.axes
+          axes: bound === null ? 'x' : bound.axes,
+          ...(offscreen ? { offscreen: true as const } : {})
         })
         nearest = candidates.length - 1
       }
@@ -179,21 +205,17 @@ function detect(
     // block, so a clip that is not one passes it by.
     const childAbsolute = contains ? childFlow : absolute
     const children = Array.from(element.children)
+    const childrenCanWiden = canWidenPage && !/\b(paint|strict|content)\b/.test(style.contain)
     for (let index = children.length - 1; index >= 0; index -= 1) {
       stack.push({
         element: children[index],
         flow: childFlow,
         absolute: childAbsolute,
-        parent: nearest
+        parent: nearest,
+        canWiden: childrenCanWiden
       })
     }
   }
-  // A page that hides its horizontal overflow does not scroll sideways, however wide its
-  // content: the viewport takes `html`'s overflow, or `body`'s when `html`'s is visible.
-  const rootX = getComputedStyle(root).overflowX
-  const viewportX = rootX === 'visible' && doc.body ? getComputedStyle(doc.body).overflowX : rootX
-  const scrollWidth =
-    viewportX === 'hidden' || viewportX === 'clip' ? viewport.width : root.scrollWidth
   // Anything left to visit is what the limit kept the detector from checking.
   const stoppedEarly = stack.length > 0 ? { visited } : null
   return { viewport, scrollWidth, candidates, invalidSelectors, stoppedEarly }
@@ -204,7 +226,11 @@ function detect(
  * project's ignore list and the helpers it shares with the pure module.
  */
 export function detectorExpression(ignore: readonly string[]): string {
-  const input: DetectorInput = { ignore, maxCandidates: MAX_CANDIDATES }
+  const input: DetectorInput = {
+    ignore,
+    maxCandidates: MAX_CANDIDATES,
+    tolerance: OVERFLOW_TOLERANCE_PX
+  }
   return `(${detect.toString()})(${JSON.stringify(input)}, ${chooseLocator.toString()}, ${shortestUniquePath.toString()}, ${overflowPast.toString()})`
 }
 

@@ -248,10 +248,13 @@ ${Array.from({ length: 160 }, (_, index) => `<p>Paragraph ${index}: the quick br
 
 /**
  * The layout checks' pages (#111), one case each, every one on the same plain page. The
- * first two are findings below `LAYOUT_MOBILE_MAX` CSS px wide and nowhere else; the last
+ * first three are findings below `LAYOUT_MOBILE_MAX` CSS px wide and nowhere else; the last
  * three are never findings at any width.
  *
  * - `overflow`: a banner 600px wide below the breakpoint, so the page scrolls sideways.
+ * - `row`: a row of fixed-width items below the breakpoint whose last, the Apply button,
+ *   sits wholly past the right edge and is what widens the page (#131). Beside it, a fixed
+ *   drawer parked wholly off the right edge, which widens nothing and is never named.
  * - `clipped`: a 300px line inside a 200px `overflow: hidden` box, below the breakpoint.
  * - `drawer`: a fixed menu translated wholly off the left edge.
  * - `carousel`: a strip of slides wider than the viewport inside `overflow-x: auto`.
@@ -266,6 +269,20 @@ const LAYOUT_CASES: Readonly<Record<string, string>> = {
   @media (max-width: ${LAYOUT_MOBILE_MAX}px) { #banner { width: 600px } }
 </style>
 <div id="banner"></div>`,
+  row: `<style>
+  .row { display: flex; gap: 12px }
+  .row > * { flex: 1 1 0; min-width: 0; height: 40px; background: #c33 }
+  @media (max-width: ${LAYOUT_MOBILE_MAX}px) {
+    .row > * { flex: none }
+    .row > .label { width: 72px }
+    .row > .code { width: 300px }
+    .row > .apply { width: 120px }
+  }
+</style>
+<div class="row"><span class="label">Coupon</span><span class="code"></span><button class="apply">Apply</button></div>
+<div style="contain: paint; height: 20px"><span style="position: absolute; left: 200vw">Clipped</span></div>
+<nav class="drawer" style="position: fixed; top: 0; right: 0; width: 280px; height: 100vh;
+  transform: translateX(100%); background: #333"><a href="#">Home</a></nav>`,
   clipped: `<style>
   .box { width: 400px; max-width: 100%; height: 60px; overflow: hidden; background: #eee }
   .line { width: 300px; height: 20px; background: #36c }
@@ -287,7 +304,8 @@ const LAYOUT_CASES: Readonly<Record<string, string>> = {
   body { overflow-x: hidden }
   .marquee { width: 2000px; height: 30px; background: #fc3 }
 </style>
-<div class="marquee" data-breakpoint-ignore></div>`
+<div class="marquee" data-breakpoint-ignore></div>
+<div style="position: absolute; left: 200vw; white-space: nowrap">${'<span>Hidden</span>'.repeat(1001)}</div>`
 }
 
 export const LAYOUT_PAGES: Readonly<Record<string, string>> = Object.fromEntries(
