@@ -148,9 +148,9 @@ describe("the Docs' CLI reference", () => {
   // The deliberate omission the ticket asks for: a command added to the code and not to
   // the docs is a failure here, and so is the same command's docs outliving the code.
   it('fails a command added to the CLI without a heading in the reference', () => {
-    const added = { ...DECLARED_SURFACE, commands: [...DECLARED_SURFACE.commands, 'shot'] }
+    const added = { ...DECLARED_SURFACE, commands: [...DECLARED_SURFACE.commands, 'agent-guide'] }
     expect(referenceDrift(reference, added)).toEqual([
-      'command `shot` is declared but the docs reference does not document it'
+      'command `agent-guide` is declared but the docs reference does not document it'
     ])
   })
 

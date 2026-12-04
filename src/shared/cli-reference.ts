@@ -32,7 +32,11 @@ export const DECLARED_SURFACE: DeclaredSurface = {
   commands: CLI_COMMANDS.map((command) => command.name),
   flags: [
     ...CLI_FLAGS.flatMap((flag) => [flag.name, ...(flag.aliases ?? [])]),
-    ...new Set(CLI_COMMANDS.flatMap((command) => (command.flags ?? []).map((flag) => flag.name)))
+    ...new Set(
+      CLI_COMMANDS.flatMap((command) =>
+        (command.flags ?? []).flatMap((flag) => [flag.name, ...(flag.aliases ?? [])])
+      )
+    )
   ],
   exitCodes: EXIT_CODES.map((exit) => exit.code),
   errorCodes: ERROR_CODES,
