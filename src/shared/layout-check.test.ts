@@ -151,6 +151,63 @@ describe('findings from a measurement', () => {
   })
 })
 
+describe('an offender wholly past the edge (#131)', () => {
+  // The coupon row at 390px: the input sticks out 30px, the Apply button sits wholly past.
+  const input = candidate({ locator: '#coupon', box: { x: 100, y: 0, width: 320, height: 40 } })
+  const apply = candidate({
+    locator: 'form > button',
+    box: { x: 432, y: 0, width: 120, height: 40 },
+    offscreen: true
+  })
+
+  it('is named as the widest offender of the page overflow it causes', () => {
+    const [finding, ...rest] = findingsOf(
+      'm',
+      measurement({ scrollWidth: 552, candidates: [input, apply] })
+    )
+    expect(rest).toEqual([])
+    expect(finding).toMatchObject({
+      kind: 'page-overflow',
+      overflow: 162,
+      offenders: [
+        { locator: 'form > button', overflow: 162 },
+        { locator: '#coupon', overflow: 30 }
+      ]
+    })
+  })
+
+  it('is never a finding of its own, even in a page that does not scroll', () => {
+    expect(findingsOf('m', measurement({ candidates: [apply] }))).toEqual([])
+    const findings = findingsOf('m', measurement({ candidates: [input, apply] }))
+    expect(findings.map((each) => [each.kind, each.locator])).toEqual([
+      ['element-overflow', '#coupon']
+    ])
+  })
+
+  it('does not hide an offender inside it from an element overflow', () => {
+    const inside = candidate({
+      parent: 0,
+      locator: '.drawer .pulled-back',
+      box: { x: 300, y: 0, width: 200, height: 10 }
+    })
+    const findings = findingsOf('m', measurement({ candidates: [apply, inside] }))
+    expect(findings.map((each) => [each.kind, each.locator])).toEqual([
+      ['element-overflow', '.drawer .pulled-back']
+    ])
+  })
+
+  it('stands for the offenders inside it in a page overflow', () => {
+    const label = candidate({
+      parent: 0,
+      locator: 'form > button > span',
+      box: { x: 440, y: 0, width: 100, height: 20 },
+      offscreen: true
+    })
+    const [finding] = findingsOf('m', measurement({ scrollWidth: 552, candidates: [apply, label] }))
+    expect(finding.offenders?.map((each) => each.locator)).toEqual(['form > button'])
+  })
+})
+
 describe('locator choice', () => {
   const escape = (value: string): string => value.replace(/ /g, '\\ ')
 
@@ -283,9 +340,26 @@ describe('reading what the page answered', () => {
     ['a string', 'clean'],
     ['no viewport', { scrollWidth: 1, candidates: [], invalidSelectors: [] }],
     ['a parent after its child', measurement({ candidates: [candidate({ parent: 0 })] })],
-    ['an empty locator', measurement({ candidates: [candidate({ locator: '' })] })]
+    ['an empty locator', measurement({ candidates: [candidate({ locator: '' })] })],
+    [
+      'an offscreen flag that is not true',
+      measurement({ candidates: [{ ...candidate(), offscreen: false as unknown as true }] })
+    ],
+    [
+      'an offscreen candidate held to a container',
+      measurement({
+        candidates: [
+          candidate({ offscreen: true, container: { x: 0, y: 0, width: 10, height: 10 } })
+        ]
+      })
+    ]
   ])('refuses %s', (_name, value) => {
     expect(readMeasurement(value)).toBeNull()
+  })
+
+  it('reads an offscreen candidate', () => {
+    const value = measurement({ candidates: [candidate({ offscreen: true }), candidate()] })
+    expect(readMeasurement(JSON.parse(JSON.stringify(value)))).toEqual(value)
   })
 
   it('keeps a long locator whole, and cuts only an absurd one', () => {
