@@ -6,7 +6,8 @@ import { capturePane, type Viewport } from '../src/main/capture'
 import type { Pane } from '../src/shared/project'
 import type { ShotResult } from '../src/shared/shot'
 import type { StateSnapshot } from '../src/shared/state'
-import { HIT_TARGET, startFixture, type Fixture } from './fixture'
+import { compositeLayout } from '../src/main/composite'
+import { BARE, HIT_TARGET, startFixture, type Fixture } from './fixture'
 import {
   closeApp,
   launchApp,
@@ -84,14 +85,18 @@ async function openFixture(): Promise<{ page: Page; panes: Pane[] }> {
     page = await launched.app.firstWindow()
   }
   expect(await page.evaluate(() => devicePixelRatio)).toBeCloseTo(DISPLAY_SCALE, 3)
-  const open = await runCli(sandbox, ['open', `${fixture.a}/`, '--wait', '--json'])
+  return { page, panes: await openPanes('/') }
+}
+
+async function openPanes(path: string): Promise<Pane[]> {
+  const open = await runCli(sandbox, ['open', `${fixture.a}${path}`, '--wait', '--json'])
   expect(open.stderr).toBe('')
   expect(open.code).toBe(0)
   const state = await runCli(sandbox, ['state', '--json'])
   const panes = (JSON.parse(state.stdout) as StateSnapshot).project!.panes
   // Mobile @3x, Tablet @2x, Desktop @1x: above, at and below the display's scale.
   expect(panes.map((pane) => pane.dpr)).toEqual([3, 2, 1])
-  return { page, panes }
+  return panes
 }
 
 function guestId(page: Page, pane: string): Promise<number> {
@@ -414,4 +419,78 @@ test('⌘⇧S copies the composite to the clipboard through the menu', async () 
   } finally {
     rmSync(path, { force: true })
   }
+})
+
+/**
+ * A page that paints no background (#130): `capturePage()` leaves it transparent, which
+ * the composite drew black and a pane's PNG left see-through. Every capture is flattened
+ * onto the canvas the pane shows behind the page: white, or Chromium's dark canvas for a
+ * page whose `color-scheme` is dark.
+ */
+function alphaAt(captured: Captured, x: number, y: number): number {
+  return Buffer.from(captured.bitmap!, 'base64')[(y * captured.width! + x) * 4 + 3]
+}
+
+/** Some pixel in the top-left text block is dark: the text is there, not lost in black. */
+function hasText(at: (x: number, y: number) => Rgb, left: number, top: number): boolean {
+  for (let y = top; y < top + 30; y++) {
+    for (let x = left; x < left + 120; x++) if (at(x, y).every((c) => c < 96)) return true
+  }
+  return false
+}
+
+test('a page with no background shoots opaque and white, single and composite', async () => {
+  launched = await launchApp(sandbox)
+  const panes = await openPanes(BARE.light)
+  const mobile = panes.find((pane) => pane.dpr === 3)!
+  const out = join(sandbox.userDataDir, 'bare.png')
+
+  const single = await runCli(sandbox, ['shot', '--pane', mobile.id, '-o', out, '--json'])
+  expect(single.code).toBe(0)
+  const captured = await readPng(out)
+  const at = pixels(captured)
+  expect(hasText(at, 0, 0), 'the text is drawn').toBe(true)
+  // Behind the text, and on the bare page below it.
+  expect(at(4, 4), 'behind the text').toEqual([255, 255, 255])
+  expect(at(mobile.width / 2, mobile.height / 2)).toEqual([255, 255, 255])
+  for (const [x, y] of [
+    [0, 0],
+    [mobile.width / 2, mobile.height / 2],
+    [mobile.width - 1, mobile.height - 1]
+  ]) {
+    expect(alphaAt(captured, x, y), `alpha at ${x},${y}`).toBe(255)
+  }
+
+  const all = await runCli(sandbox, ['shot', '--all', '--json'])
+  expect(all.code).toBe(0)
+  const result = JSON.parse(all.stdout) as ShotResult
+  try {
+    const composite = await readPng(result.path)
+    const atComposite = pixels(composite)
+    const layout = compositeLayout(panes, 1280)
+    for (const [index, { image }] of layout.panes.entries()) {
+      const middle = atComposite(
+        image.x + Math.floor(image.width / 2),
+        image.y + Math.floor(image.height / 2)
+      )
+      expect(middle, `${panes[index].name} in the composite`).toEqual([255, 255, 255])
+    }
+  } finally {
+    rmSync(result.path, { force: true })
+  }
+})
+
+test('a page declaring color-scheme: dark with no background shoots on the dark canvas', async () => {
+  launched = await launchApp(sandbox)
+  const panes = await openPanes(BARE.dark)
+  const mobile = panes.find((pane) => pane.dpr === 3)!
+  const out = join(sandbox.userDataDir, 'bare-dark.png')
+
+  const shot = await runCli(sandbox, ['shot', '--pane', mobile.id, '-o', out, '--json'])
+
+  expect(shot.code).toBe(0)
+  const captured = await readPng(out)
+  const middle = pixels(captured)(mobile.width / 2, mobile.height / 2)
+  expect(middle, 'the dark canvas').toEqual([18, 18, 18])
+  expect(alphaAt(captured, mobile.width / 2, mobile.height / 2)).toBe(255)
 })

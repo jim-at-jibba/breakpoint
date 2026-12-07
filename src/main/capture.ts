@@ -69,3 +69,60 @@ export async function capturePane(
       : raw.resize({ width: viewport.width, height: viewport.height, quality: 'best' })
   return { ok: true, image, scale: displayScale }
 }
+
+/**
+ * The colour a pane shows behind a page that paints no background: the page's canvas
+ * (#130). `capturePage()` leaves those pixels transparent, where the pane on screen shows
+ * them as the canvas, so every capture is flattened onto it before it is written or
+ * composited. White, unless the page's used `color-scheme` is dark, when it is Chromium's
+ * dark canvas.
+ */
+export type CanvasScheme = 'light' | 'dark'
+
+/** RGB. Chromium's own canvas colours, not tokens of ours: the page's ground, not ours. */
+export const CANVAS_RGB: Readonly<Record<CanvasScheme, readonly [number, number, number]>> = {
+  light: [255, 255, 255],
+  dark: [18, 18, 18]
+}
+
+/** What the guest reports for `canvasScheme` to resolve. */
+export interface CanvasFacts {
+  /** The root element's computed `color-scheme`, `normal` when it declares none. */
+  declared: string
+  /** The `<meta name="color-scheme">` content, or empty. */
+  meta: string
+  /** Whether the pane prefers dark, as its emulation has it. */
+  prefersDark: boolean
+}
+
+/**
+ * Run in the guest's isolated world: the facts, read without touching the page.
+ * The root's computed `color-scheme` stays `normal` when only the meta tag declares one,
+ * so both are read.
+ */
+export const CANVAS_FACTS_SCRIPT = `(() => {
+  const root = document.documentElement
+  const meta = document.querySelector('meta[name="color-scheme" i]')
+  return {
+    declared: root ? getComputedStyle(root).colorScheme : 'normal',
+    meta: meta ? meta.getAttribute('content') || '' : '',
+    prefersDark: matchMedia('(prefers-color-scheme: dark)').matches
+  }
+})()`
+
+/**
+ * The used `color-scheme` of the root, as CSS Color Adjust resolves it: the preferred
+ * scheme when the page supports it, else the first it lists, else light. The property
+ * wins over the meta tag, which only counts when the property is `normal`.
+ */
+export function canvasScheme(facts: CanvasFacts): CanvasScheme {
+  const listed = (value: string): CanvasScheme[] =>
+    value
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((word): word is CanvasScheme => word === 'light' || word === 'dark')
+  const schemes = listed(facts.declared === 'normal' ? facts.meta : facts.declared)
+  const preferred: CanvasScheme = facts.prefersDark ? 'dark' : 'light'
+  if (schemes.includes(preferred)) return preferred
+  return schemes[0] ?? 'light'
+}

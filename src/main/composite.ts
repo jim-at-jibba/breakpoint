@@ -206,6 +206,28 @@ export function drawComposite(
   return raster
 }
 
+/**
+ * A capture made opaque on `ground`, in place: what the pane shows behind the page where
+ * the page paints nothing (#130). `capturePage()` leaves those pixels transparent, and
+ * copied as they are into an opaque raster or a PNG they come out black or see-through.
+ *
+ * Chromium's bitmaps are premultiplied, so each channel already carries its alpha and
+ * the ground fills only what is left: `c + ground × (1 − a)`.
+ */
+export function flatten(raster: Raster, ground: Rgb): Raster {
+  const { data } = raster
+  const [r, g, b] = ground
+  for (let offset = 0; offset < data.length; offset += 4) {
+    const rest = 255 - data[offset + 3]
+    if (rest === 0) continue
+    data[offset] = Math.min(255, data[offset] + Math.round((b * rest) / 255))
+    data[offset + 1] = Math.min(255, data[offset + 1] + Math.round((g * rest) / 255))
+    data[offset + 2] = Math.min(255, data[offset + 2] + Math.round((r * rest) / 255))
+    data[offset + 3] = 255
+  }
+  return raster
+}
+
 export function hexRgb(hex: string): Rgb {
   const value = parseInt(hex.slice(1), 16)
   return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff]

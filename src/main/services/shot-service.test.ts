@@ -1,7 +1,8 @@
 import type { NativeImage } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
 import type { Pane, Project } from '../../shared/project'
-import { COMPOSITE_MAX_DEFAULT, type Raster } from '../composite'
+import type { CanvasFacts } from '../capture'
+import { COMPOSITE_MAX_DEFAULT, compositeLayout, pixelAt, type Raster } from '../composite'
 import { RouteError } from '../route-error'
 import type { ShotNotice } from '../../shared/shot'
 import { ShotService, type ShotDependencies, type ShotGuest } from './shot-service'
@@ -11,25 +12,46 @@ interface Size {
   height: number
 }
 
-/** An image that records its size and becomes a PNG naming it. */
-function image(size: Size): NativeImage {
+/**
+ * An image that records its size, every pixel `pixel` (BGRA, premultiplied). Opaque grey
+ * unless a test says otherwise.
+ */
+function image(size: Size, pixel: readonly number[] = [0x80, 0x80, 0x80, 0xff]): NativeImage {
   return {
     getSize: () => size,
-    resize: (to: Size) => image({ width: to.width, height: to.height }),
-    toBitmap: () => Buffer.alloc(size.width * size.height * 4, 0x80),
-    toPNG: () => Buffer.from(`png ${size.width}x${size.height}`)
+    resize: (to: Size) => image({ width: to.width, height: to.height }, pixel),
+    toBitmap: () => {
+      const data = Buffer.alloc(size.width * size.height * 4)
+      for (let offset = 0; offset < data.length; offset += 4) data.set(pixel, offset)
+      return data
+    }
   } as unknown as NativeImage
 }
 
+const NO_SCHEME: CanvasFacts = { declared: 'normal', meta: '', prefersDark: false }
+
 /** A guest whose surface is its viewport at `displayScale`, or `surface` when given. */
-function guest(viewport: Size, displayScale = 2, surface?: Size): ShotGuest {
+function guest(
+  viewport: Size,
+  displayScale = 2,
+  surface?: Size,
+  pixel?: readonly number[],
+  facts: CanvasFacts = NO_SCHEME
+): ShotGuest {
   return {
     capturePage: async () =>
       image(
-        surface ?? { width: viewport.width * displayScale, height: viewport.height * displayScale }
+        surface ?? { width: viewport.width * displayScale, height: viewport.height * displayScale },
+        pixel
       ),
-    displayScale: async () => displayScale
+    displayScale: async () => displayScale,
+    canvasFacts: async () => facts
   }
+}
+
+/** The BGRA bytes of a raster's first pixel. */
+function firstPixel(raster: Raster): number[] {
+  return [...raster.data.subarray(0, 4)]
 }
 
 function pane(id: string, name: string, width: number, height: number, dpr: number): Pane {
@@ -80,7 +102,7 @@ function service(overrides: Partial<ShotDependencies> = {}): {
     now: () => new Date('2026-12-04T10:15:30.123Z'),
     encode: (raster) => {
       encoded.push(raster)
-      return Buffer.from(`composite ${raster.width}x${raster.height}`)
+      return Buffer.from(`png ${raster.width}x${raster.height}`)
     },
     write: async (path, data) => {
       written.set(path, data)
@@ -135,6 +157,65 @@ describe('ShotService', () => {
 
     expect(result).toMatchObject({ width: 720, height: 450, scale: 0.5 })
     expect(png.toString()).toBe('png 720x450')
+  })
+
+  describe('flattening onto the page canvas (#130)', () => {
+    const TRANSPARENT = [0, 0, 0, 0]
+    function transparentGuests(facts?: CanvasFacts): Partial<ShotDependencies> {
+      const guests = new Map(PANES.map((p) => [p.id, guest(p, 2, undefined, TRANSPARENT, facts)]))
+      return { guestOf: (id) => guests.get(id) }
+    }
+
+    it('writes a page with no background as opaque white, not transparent', async () => {
+      const { shots, encoded } = service(transparentGuests())
+
+      const { png } = await shots.take({ pane: 'mobile' })
+
+      expect(png.toString()).toBe('png 390x844')
+      expect(encoded).toHaveLength(1)
+      expect(firstPixel(encoded[0])).toEqual([255, 255, 255, 255])
+      expect(encoded[0].data.every((byte) => byte === 255)).toBe(true)
+    })
+
+    it("writes it on Chromium's dark canvas when the page's color-scheme is dark", async () => {
+      const facts = { declared: 'dark', meta: '', prefersDark: false }
+      const { shots, encoded } = service(transparentGuests(facts))
+
+      await shots.take({ pane: 'mobile', max: 200 })
+
+      expect(firstPixel(encoded[0])).toEqual([18, 18, 18, 255])
+    })
+
+    it('falls back to white when the page cannot say', async () => {
+      const failing = guest(PANES[0], 2, undefined, TRANSPARENT)
+      failing.canvasFacts = async () => {
+        throw new Error('navigating')
+      }
+      const { shots, encoded } = service({ guestOf: () => failing })
+
+      await shots.take({ pane: 'mobile' })
+
+      expect(firstPixel(encoded[0])).toEqual([255, 255, 255, 255])
+    })
+
+    it('leaves a page with its own background unchanged', async () => {
+      const { shots, encoded } = service()
+
+      await shots.take({ pane: 'mobile' })
+
+      expect(firstPixel(encoded[0])).toEqual([0x80, 0x80, 0x80, 0xff])
+    })
+
+    it('draws a page with no background white in the composite, not black', async () => {
+      const { shots, encoded } = service(transparentGuests())
+
+      await shots.take()
+
+      const layout = compositeLayout(PANES, COMPOSITE_MAX_DEFAULT)
+      for (const { image: box } of layout.panes) {
+        expect(pixelAt(encoded[0], box.x + 1, box.y + 1)).toEqual([255, 255, 255])
+      }
+    })
   })
 
   it('composites every pane within 1,280 px by default', async () => {
@@ -222,6 +303,7 @@ describe('ShotService', () => {
         id === 'mobile'
           ? {
               displayScale: async () => 2,
+              canvasFacts: async () => NO_SCHEME,
               capturePage: async () => {
                 throw new Error('guest destroyed')
               }

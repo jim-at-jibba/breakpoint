@@ -26,6 +26,7 @@ import { CertificateHost } from './certificate-host'
 import { PaneService } from './services/pane-service'
 import { SettleService } from './services/settle-service'
 import { ShotService } from './services/shot-service'
+import { CANVAS_FACTS_SCRIPT } from './capture'
 import { writeShot } from './shot-file'
 import { AssertCleanService } from './services/assert-clean-service'
 import { CheckService, loadRepoConfig } from './services/check-service'
@@ -288,7 +289,25 @@ if (!hasSingleInstanceLock) {
           capturePage: () => guest.capturePage(),
           // The host renderer's, because that is the scale the guest is rastered at
           // whatever it emulates ([ADR-0031]). Asked per shot: a window can change displays.
-          displayScale: async () => Number(await window.executeJavaScript('devicePixelRatio'))
+          displayScale: async () => Number(await window.executeJavaScript('devicePixelRatio')),
+          // The page's own word on its canvas, so a capture is flattened onto it (#130).
+          canvasFacts: async () => {
+            const probe = await host.probe(pane, CANVAS_FACTS_SCRIPT)
+            if (!probe.ok) throw new Error(probe.reason)
+            const facts = probe.value
+            if (
+              !facts ||
+              typeof facts !== 'object' ||
+              !('declared' in facts) ||
+              typeof facts.declared !== 'string' ||
+              !('meta' in facts) ||
+              typeof facts.meta !== 'string' ||
+              !('prefersDark' in facts) ||
+              typeof facts.prefersDark !== 'boolean'
+            )
+              throw new Error('Invalid canvas facts')
+            return { declared: facts.declared, meta: facts.meta, prefersDark: facts.prefersDark }
+          }
         }
       },
       theme: () => appService.theme().active,
