@@ -58,9 +58,15 @@ function run(
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
 
-describe('the documented pre-commit hooks', () => {
-  it('are found, one for check and one for assert-clean on each page', () => {
-    expect(hooks()).toHaveLength(4)
+describe.skipIf(process.platform === 'win32')('the documented pre-commit hooks', () => {
+  it.each(DOCS)('%s: invokes check and assert-clean with the documented window', (page) => {
+    const commands = hooks()
+      .filter((hook) => hook.page === page)
+      .map(
+        ({ script }) =>
+          run(`breakpoint() { printf '%s\\n' "$@"; }\n${script}`, { status: 0 }).stdout
+      )
+    expect(commands.sort()).toEqual(['assert-clean\n--since\n10m\n', 'check\n'])
   })
 
   it.each(hooks())('$page: lets a commit through when Breakpoint is closed', ({ script }) => {
@@ -87,7 +93,8 @@ describe('the documented pre-commit hooks', () => {
   })
 
   it.each(hooks())('$page: blocks on any other error', ({ script }) => {
-    const stderr = 'breakpoint: CONFIG_UNREADABLE: cannot read /work/PROJECT_NOT_OPEN/.breakpoint.json\n'
+    const stderr =
+      'breakpoint: CONFIG_UNREADABLE: cannot read /work/PROJECT_NOT_OPEN/.breakpoint.json\n'
     const result = run(script, { status: 1, stderr })
     expect(result.status).toBe(1)
     expect(result.stderr).toBe(stderr)
