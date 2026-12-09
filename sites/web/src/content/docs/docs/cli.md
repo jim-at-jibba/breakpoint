@@ -748,20 +748,29 @@ finding nothing. An incomplete pane writes what it found and resolves nothing, f
 same reason.
 
 `check` never starts the app. When Breakpoint is not running it exits `3` with
-`APP_NOT_RUNNING` straight away, as every command does under `--no-launch`. A git hook
-can treat that as a pass, so a closed Breakpoint never blocks a commit:
+`APP_NOT_RUNNING` straight away, as every command does under `--no-launch`. With nothing
+open it exits `1` with `PROJECT_NOT_OPEN`, and `--pane` naming a pane the project does not
+have exits `1` with `PANE_NOT_FOUND`.
+
+A git hook can treat both `APP_NOT_RUNNING` and `PROJECT_NOT_OPEN` as a pass, so a
+Breakpoint that is closed, or open on nothing, never blocks a commit. Nothing was checked,
+so there is nothing to block on. The hook reads the code from the error line on stderr
+and lets the findings on stdout through as they are:
 
 ```sh
 #!/bin/sh
 # .git/hooks/pre-commit
-breakpoint check
+exec 3>&1
+error=$(breakpoint check 2>&1 >&3)
 status=$?
-[ "$status" -eq 3 ] && exit 0
+exec 3>&-
+[ -n "$error" ] && printf '%s\n' "$error" >&2
+case "$status:$error" in
+  3:*) exit 0 ;;                  # Breakpoint is not running
+  1:'breakpoint: PROJECT_NOT_OPEN:'*) exit 0 ;; # no project is open
+esac
 exit "$status"
 ```
-
-With nothing open it exits `1` with `PROJECT_NOT_OPEN`, and `--pane` naming a pane the
-project does not have exits `1` with `PANE_NOT_FOUND`.
 
 In the app, the panel's **Layout** tab runs the same check when you press Refresh, and
 lists the same groups `check --json` prints, each with a chip per pane in that pane's
@@ -831,21 +840,27 @@ if the layout check and retained entries are clean, it still exits `0`.
 both clean and dirty runs; route errors are written to stderr.
 
 `assert-clean` never starts the app. When Breakpoint is not running it exits `3` with
-`APP_NOT_RUNNING` straight away. A pre-commit hook treats that as a pass, so a closed
-Breakpoint never blocks a commit:
+`APP_NOT_RUNNING` straight away. With nothing open it exits `1` with `PROJECT_NOT_OPEN`,
+and a `.breakpoint.json` it will not use exits `1` with `CONFIG_UNREADABLE`, as `check`
+does. Leaving out `--since` is a usage error, exit `2`.
+
+A pre-commit hook treats `APP_NOT_RUNNING` and `PROJECT_NOT_OPEN` as a pass, as the `check`
+hook does, so a Breakpoint that is closed or open on nothing never blocks a commit:
 
 ```sh
 #!/bin/sh
 # .git/hooks/pre-commit
-breakpoint assert-clean --since 10m
+exec 3>&1
+error=$(breakpoint assert-clean --since 10m 2>&1 >&3)
 status=$?
-[ "$status" -eq 3 ] && exit 0
+exec 3>&-
+[ -n "$error" ] && printf '%s\n' "$error" >&2
+case "$status:$error" in
+  3:*) exit 0 ;;                  # Breakpoint is not running
+  1:'breakpoint: PROJECT_NOT_OPEN:'*) exit 0 ;; # no project is open
+esac
 exit "$status"
 ```
-
-With nothing open it exits `1` with `PROJECT_NOT_OPEN`, and a `.breakpoint.json` it will
-not use exits `1` with `CONFIG_UNREADABLE`, as `check` does. Leaving out `--since` is a
-usage error, exit `2`.
 
 ### `breakpoint quit`
 
