@@ -767,7 +767,7 @@ exec 3>&-
 [ -n "$error" ] && printf '%s\n' "$error" >&2
 case "$status:$error" in
   3:*) exit 0 ;;                  # Breakpoint is not running
-  1:*PROJECT_NOT_OPEN*) exit 0 ;; # it is running with no project open
+  1:'breakpoint: PROJECT_NOT_OPEN:'*) exit 0 ;; # no project is open
 esac
 exit "$status"
 ```
@@ -857,7 +857,7 @@ exec 3>&-
 [ -n "$error" ] && printf '%s\n' "$error" >&2
 case "$status:$error" in
   3:*) exit 0 ;;                  # Breakpoint is not running
-  1:*PROJECT_NOT_OPEN*) exit 0 ;; # it is running with no project open
+  1:'breakpoint: PROJECT_NOT_OPEN:'*) exit 0 ;; # no project is open
 esac
 exit "$status"
 ```

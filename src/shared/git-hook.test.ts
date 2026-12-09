@@ -87,8 +87,10 @@ describe('the documented pre-commit hooks', () => {
   })
 
   it.each(hooks())('$page: blocks on any other error', ({ script }) => {
-    const answer = { status: 1, stderr: 'breakpoint: CONFIG_UNREADABLE: bad .breakpoint.json\n' }
-    expect(run(script, answer).status).toBe(1)
+    const stderr = 'breakpoint: CONFIG_UNREADABLE: cannot read /work/PROJECT_NOT_OPEN/.breakpoint.json\n'
+    const result = run(script, { status: 1, stderr })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toBe(stderr)
   })
 
   it.each(hooks())('$page: blocks on a usage error', ({ script }) => {
