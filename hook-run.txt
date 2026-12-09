@@ -1,0 +1,111 @@
+##### 0. app NOT running
+breakpoint: APP_NOT_RUNNING: the app is not running
+check exit 3
+$ git commit -m 'proof' (app closed, hook = cli-check.sh)
+  | breakpoint: APP_NOT_RUNNING: the app is not running
+  | [master (root-commit) c912234] proof
+  |  1 file changed, 1 insertion(+)
+  |  create mode 100644 f
+  git commit exit: 0
+  commits in repo: 1
+
+##### 1. app running, NO project open
+No project is open. Run `breakpoint .` in a repo, or `breakpoint open <url>`.
+Cursor 0
+state exit 0
+No project is open. Run `breakpoint .` in a repo, or `breakpoint open <url>`.
+Cursor 0
+state exit 0
+breakpoint: PROJECT_NOT_OPEN: no project is open, so nothing can be checked
+check exit 1
+breakpoint: PROJECT_NOT_OPEN: no project is open, so nothing can be checked
+assert-clean exit 1
+$ git commit -m 'proof' (app open, no project, hook = cli-check.sh)
+  | breakpoint: PROJECT_NOT_OPEN: no project is open, so nothing can be checked
+  | [master (root-commit) 603a827] proof
+  |  1 file changed, 1 insertion(+)
+  |  create mode 100644 f
+  git commit exit: 0
+  commits in repo: 1
+$ git commit -m 'proof' (app open, no project, hook = cli-assert-clean.sh)
+  | breakpoint: PROJECT_NOT_OPEN: no project is open, so nothing can be checked
+  | [master (root-commit) 603a827] proof
+  |  1 file changed, 1 insertion(+)
+  |  create mode 100644 f
+  git commit exit: 0
+  commits in repo: 1
+$ git commit -m 'proof' (app open, no project, hook = guide-check.sh)
+  | breakpoint: PROJECT_NOT_OPEN: no project is open, so nothing can be checked
+  | [master (root-commit) 603a827] proof
+  |  1 file changed, 1 insertion(+)
+  |  create mode 100644 f
+  git commit exit: 0
+  commits in repo: 1
+$ git commit -m 'proof' (app open, no project, hook = guide-assert-clean.sh)
+  | breakpoint: PROJECT_NOT_OPEN: no project is open, so nothing can be checked
+  | [master (root-commit) 603a827] proof
+  |  1 file changed, 1 insertion(+)
+  |  create mode 100644 f
+  git commit exit: 0
+  commits in repo: 1
+
+##### 2. project open, finding present
+Pointed 3 panes at http://127.0.0.1:43549/layout/overflow
+open exit 0
+{"revision":19,"cursor":16,"project":{"name":"127.0.0.1:43549","repoPath":null,"startUrl":"http://127.0.0.1:43549/layout/overflow","allowedOrigins":["http://127.0.0.1:43549"],"panes":[{"name":"Mobile","width":390,"height":844,"dpr":3,"mobile":true,"touch":true,"userAgent":null,"colorScheme":"system","preset":"mobile","id":"ba490774-d651-4bfb-8ff0-c90fe21f0526","session":"default"},{"name":"Tablet","width":820,"height":1180,"dpr":2,"mobile":true,"touch":true,"userAgent":null,"colorScheme":"system","preset":"tablet","id":"98669a7f-baeb-4b8d-a942-8e98a67b91a4","session":"default"},{"name":"Desktop","width":1440,"height":900,"dpr":1,"mobile":false,"touch":false,"userAgent":null,"colorScheme":"system","preset":"desktop","id":"2f2d48e5-fc2d-4289-9786-681f09f0c057","session":"default"}],"layout":"horizontal","zoom":"fit","focusedPane":null,"sessions":[{"id":"default","name":"Default"}]},"panes":{"ba490774-d651-4bfb-8ff0-c90fe21f0526":{"attachment":"attached","load":"loaded","geometry":"ok","emulation":{"viewport":"applied","userAgent":"applied","touch":"applied","colorScheme":"applied"},"degraded":[],"errors":0,"history":{"back":false,"forward":false}},"98669a7f-baeb-4b8d-a942-8e98a67b91a4":{"attachment":"attached","load":"loaded","geometry":"ok","emulation":{"viewport":"applied","userAgent":"applied","touch":"applied","colorScheme":"applied"},"degraded":[],"errors":0,"history":{"back":false,"forward":false}},"2f2d48e5-fc2d-4289-9786-681f09f0c057":{"attachment":"attached","load":"lo
+page overflow  :root  Mobile 210px
+  widest in Mobile: #banner 210px
+1 finding in 3 panes.
+Cursor 17
+check exit 1
+page overflow  :root  Mobile 210px
+  widest in Mobile: #banner 210px
+Not clean: 1 finding.
+Cursor 17
+assert-clean exit 1
+$ git commit -m 'proof' (project open, finding, hook = cli-check.sh)
+  | page overflow  :root  Mobile 210px
+  |   widest in Mobile: #banner 210px
+  | 1 finding in 3 panes.
+  | Cursor 17
+  git commit exit: 1
+  commits in repo: 0
+$ git commit -m 'proof' (project open, finding, hook = cli-assert-clean.sh)
+  | page overflow  :root  Mobile 210px
+  |   widest in Mobile: #banner 210px
+  | Not clean: 1 finding.
+  | Cursor 17
+  git commit exit: 1
+  commits in repo: 0
+$ git commit -m 'proof' (project open, finding, hook = guide-check.sh)
+  | page overflow  :root  Mobile 210px
+  |   widest in Mobile: #banner 210px
+  | 1 finding in 3 panes.
+  | Cursor 17
+  git commit exit: 1
+  commits in repo: 0
+$ git commit -m 'proof' (project open, finding, hook = guide-assert-clean.sh)
+  | page overflow  :root  Mobile 210px
+  |   widest in Mobile: #banner 210px
+  | Not clean: 1 finding.
+  | Cursor 17
+  git commit exit: 1
+  commits in repo: 0
+
+##### 3. project open, clean page
+Pointed 3 panes at http://127.0.0.1:43549/layout/drawer
+open exit 0
+No findings in 3 panes.
+Cursor 22
+check exit 0
+$ git commit -m 'proof' (project open, clean, hook = cli-check.sh)
+  | No findings in 3 panes.
+  | Cursor 22
+  | [master (root-commit) 82d229c] proof
+  |  1 file changed, 1 insertion(+)
+  |  create mode 100644 f
+  git commit exit: 0
+  commits in repo: 1
+
+Breakpoint is quitting.
+quit exit 0
